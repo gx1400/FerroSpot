@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { getConfigStatus, getHealth, type ConfigStatus, type Health } from '../api.ts'
 import { useConnectionLost, useStatusFeed } from '../connection.ts'
 import type { Call, Feed, Snapshot } from '../feed.ts'
@@ -28,11 +28,14 @@ import {
   type Load,
   type Status,
 } from '../status.ts'
+import { HttpsPanel } from '../HttpsPanel.tsx'
+import { httpsStatus, type HttpsStatus } from '../https.ts'
 import Callsign from '../tiles/Callsign.tsx'
 import StatusChip from '../tiles/StatusChip.tsx'
 import Tile from '../tiles/Tile.tsx'
 import TileBoundary from '../tiles/TileBoundary.tsx'
 import { useNow } from '../ticker.ts'
+import { useHttps } from '../useHttps.ts'
 
 /** How often REST status is re-fetched (also on window focus). */
 export const REFRESH_MS = 30_000
@@ -256,7 +259,7 @@ const Radio = memo(function Radio({ feed, stale }: { feed: Feed; stale: boolean 
 
 /** System health: one "All OK" line while healthy; expanded, highlighted and
  * moved to the top of the page when anything is degraded. */
-function System({ rows }: { rows: [string, Status, string][] }) {
+function System({ rows, children }: { rows: [string, Status, string][]; children?: ReactNode }) {
   const summary = summaryStatus(rows.map(([, s]) => s))
   const degraded = isDegraded(summary)
   // Open on trouble, fold again when fixed; the user can still toggle in between.
@@ -284,6 +287,7 @@ function System({ rows }: { rows: [string, Status, string][] }) {
             <StatusRow key={testId} label={label} status={status} testId={testId} />
           ))}
         </dl>
+        {children}
       </details>
     </section>
   )
@@ -294,19 +298,29 @@ function SystemTile({
   health,
   config,
   feed,
+  https,
+  reloadHttps,
 }: {
   health: Load<Health>
   config: Load<ConfigStatus>
   feed: Feed
+  https: Load<HttpsStatus>
+  reloadHttps: () => void
 }) {
+  // The 1 Hz clock lives in this leaf, as in the other tiles (#62).
+  const now = useNow()
   return (
     <System
       rows={[
         ['Backend', healthStatus(health), 'health'],
         ['Configuration', configStatus(config), 'config'],
         ['Live feed', feedStatus(feed), 'feed'],
+        ['HTTPS', httpsStatus(https, now), 'https'],
       ]}
-    />
+    >
+      {/* Moves to the config or system page once those are filled in (#40, #28). */}
+      <HttpsPanel load={https} now={now} reload={reloadHttps} />
+    </System>
   )
 }
 
@@ -317,6 +331,7 @@ export default function Dashboard() {
   const feed = useStatusFeed()
   // Only once there are values to call stale.
   const stale = useConnectionLost() && feed.snapshot !== undefined
+  const [https, reloadHttps] = useHttps()
 
   return (
     <>
@@ -334,8 +349,14 @@ export default function Dashboard() {
         <TileBoundary title="Last heard" className="wide" resetKey={feed.snapshot}>
           <LastHeard feed={feed} stale={stale} />
         </TileBoundary>
-        <TileBoundary title="System" className="system" resetKey={[health, config, feed]}>
-          <SystemTile health={health} config={config} feed={feed} />
+        <TileBoundary title="System" className="system" resetKey={[health, config, feed, https]}>
+          <SystemTile
+            health={health}
+            config={config}
+            feed={feed}
+            https={https}
+            reloadHttps={reloadHttps}
+          />
         </TileBoundary>
       </div>
     </>

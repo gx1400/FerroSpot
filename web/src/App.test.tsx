@@ -169,9 +169,25 @@ describe('live feed', () => {
 })
 
 describe('radio and system split', () => {
+  const httpsOff = {
+    mode: 'off',
+    state: 'off',
+    port: null,
+    redirect_http: false,
+    overridden_by_env: [],
+    certificate: null,
+    next_renewal: null,
+    last_error: null,
+    last_error_at: null,
+    activity: null,
+    dns_secret_set: false,
+    challenge_port: null,
+    saved: null,
+  }
   const healthy = {
     '/api/v1/health': { status: 'ok', version: '0.1.0' },
     '/api/v1/config/status': { present: true, valid: true },
+    '/api/v1/https': httpsOff,
   }
 
   it('folds System to one line while everything is healthy', async () => {
@@ -190,7 +206,10 @@ describe('radio and system split', () => {
   })
 
   it('opens and highlights System when something is degraded', async () => {
-    mockFetch({ '/api/v1/config/status': { present: true, valid: true } })
+    mockFetch({
+      '/api/v1/config/status': { present: true, valid: true },
+      '/api/v1/https': httpsOff,
+    })
     render(<App />)
     FakeEventSource.last?.emit('status', SNAPSHOT)
     expect(await screen.findByText('1 problem')).toBeInTheDocument()
@@ -229,14 +248,14 @@ describe('radio and system split', () => {
     expect(details.open).toBe(true)
   })
 
-  it('re-fetches health and config status when the window regains focus', async () => {
+  it('re-fetches health, config and HTTPS status when the window regains focus', async () => {
     mockFetch(healthy)
     render(<App />)
     await screen.findByText('Online')
     const calls = () => vi.mocked(fetch).mock.calls.length
     const before = calls()
     fireEvent.focus(window)
-    await waitFor(() => expect(calls()).toBe(before + 2))
+    await waitFor(() => expect(calls()).toBe(before + 3))
   })
 })
 

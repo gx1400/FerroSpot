@@ -110,6 +110,22 @@ pub struct Diagnostic {
 }
 
 impl Diagnostic {
+    /// A validation error with its kind and hint but no location, for
+    /// settings that didn't come from a TOML text (`PUT /api/v1/https/settings`).
+    #[must_use]
+    pub fn of(err: &ValidationError) -> Self {
+        let (kind, hint) = validation_hint(err);
+        Self {
+            path: err.path.clone(),
+            message: err.message.clone(),
+            kind,
+            line: None,
+            column: None,
+            excerpt: None,
+            hint: Some(hint),
+        }
+    }
+
     /// The same diagnostic without the excerpt, for responses that must not
     /// quote the file at all (`GET /api/v1/config/status`).
     #[must_use]
@@ -375,6 +391,9 @@ fn validation_hint(err: &ValidationError) -> (Kind, String) {
         None => format!("`{leaf}`"),
     };
     let message = err.message.as_str();
+    if let Some(hint) = https_hint(leaf, message) {
+        return (Kind::InvalidValue, hint.to_owned());
+    }
     if err.path.is_empty() {
         let hint = if message == "enable at least one mode" {
             "Set `enabled = true` under [dmr] or [ysf].".to_owned()
@@ -402,6 +421,24 @@ fn validation_hint(err: &ValidationError) -> (Kind, String) {
         format!("Change {subject}: {message}.")
     };
     (kind, hint)
+}
+
+/// Hints for the HTTPS settings whose fix isn't just "change the value".
+fn https_hint(leaf: &str, message: &str) -> Option<&'static str> {
+    match leaf {
+        "cert_file" | "key_file" | "ca_file" if message.contains("/config/tls") => Some(
+            "Put the file in ./config/tls on the host (/config/tls in the container) and \
+             enter its name, such as `cert.pem`.",
+        ),
+        "directory_url" if message.contains("FSP_ACME_ALLOW_PRIVATE_DIRECTORY") => Some(
+            "Use the ACME server's public name. For a private ACME server on your network, \
+             set `FSP_ACME_ALLOW_PRIVATE_DIRECTORY=1` in the container's environment.",
+        ),
+        "directory_url" if message.contains("user name or password") => {
+            Some("Remove the user name and password from the URL.")
+        }
+        _ => None,
+    }
 }
 
 /// 1-based line and character column of byte `offset` (clamped to `source`).
@@ -1305,6 +1342,57 @@ mod tests {
             .1,
             "Change the config: it is odd."
         );
+    }
+
+    #[test]
+    fn https_mistakes_say_where_the_file_goes_and_how_to_allow_a_private_ca() {
+        let text = format!(
+            "{BASE}\n[web.https]\nmode = \"files\"\ncert_file = \"/etc/ssl/x.pem\"\n\
+             key_file = \"../key.pem\"\n[web.https.acme]\ndomains = [\"a.example.org\"]\n\
+             accept_terms = true\ndirectory_url = \"https://10.0.0.1/dir\"\n\
+             [web.https.acme.dns]\nprovider = \"rfc2136\"\nserver = \"192.0.2.53\"\nzone = \"example.org\"\n\
+             tsig_key_name = \"acme-key\"\n"
+        );
+        let d = crate::load_toml(&text).unwrap_err().diagnostics(&text);
+        let by_path = |p: &str| d.errors.iter().find(|e| e.path == p).cloned().unwrap();
+        let cert = by_path("web.https.cert_file");
+        assert_eq!(
+            cert.excerpt.as_deref(),
+            Some("cert_file = \"/etc/ssl/x.pem\"")
+        );
+        assert!(cert.line.is_some() && cert.column.is_some());
+        assert!(
+            cert.hint
+                .as_deref()
+                .unwrap()
+                .starts_with("Put the file in ./config/tls")
+        );
+        // `key_file` looks secret: its value is hidden in the excerpt.
+        let key = by_path("web.https.key_file");
+        assert_eq!(key.excerpt.as_deref(), Some("key_file = [hidden]"));
+        let url = by_path("web.https.acme.directory_url");
+        assert!(
+            url.hint
+                .as_deref()
+                .unwrap()
+                .contains("FSP_ACME_ALLOW_PRIVATE_DIRECTORY=1")
+        );
+        assert_eq!(url.kind, Kind::InvalidValue);
+        // Without a source text: the same hint, no location.
+        let plain = Diagnostic::of(&ValidationError {
+            path: "web.https.acme.directory_url".into(),
+            message: "must not contain a user name or password".into(),
+        });
+        assert_eq!(
+            plain.hint.as_deref(),
+            Some("Remove the user name and password from the URL.")
+        );
+        assert_eq!((plain.line, plain.excerpt), (None, None));
+        let other = Diagnostic::of(&ValidationError {
+            path: "web.https.port".into(),
+            message: "must be between 1 and 65535".into(),
+        });
+        assert_eq!(other.kind, Kind::OutOfRange);
     }
 
     #[test]

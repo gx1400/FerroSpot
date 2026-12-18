@@ -10,10 +10,10 @@ fn allowlist(listen: &str) -> Allowlist {
 #[test]
 fn specific_ipv6_listen_address_is_allowed_in_brackets() {
     let a = allowlist("[2001:db8::5]:8080");
-    assert!(a.allows("[2001:db8::5]:8080"));
-    assert!(a.allows("[2001:DB8::5]:8080"));
-    assert!(!a.allows("2001:db8::5:8080"));
-    assert!(!a.allows("[2001:db8::5]:8081"));
+    assert!(a.allows("[2001:db8::5]:8080", false));
+    assert!(a.allows("[2001:DB8::5]:8080", false));
+    assert!(!a.allows("2001:db8::5:8080", false));
+    assert!(!a.allows("[2001:db8::5]:8081", false));
 }
 
 #[test]
@@ -30,9 +30,12 @@ fn malformed_bracketed_hosts_are_rejected() {
         "[::1]:8080\u{0}",
         "local host:8080",
     ] {
-        assert!(!a.allows(bad), "{bad:?}");
+        assert!(!a.allows(bad, false), "{bad:?}");
     }
-    assert!(a.allows(" [::1]:8080 "), "surrounding spaces are trimmed");
+    assert!(
+        a.allows(" [::1]:8080 ", false),
+        "surrounding spaces are trimmed"
+    );
 }
 
 #[test]
@@ -41,7 +44,7 @@ fn invalid_allowlist_entries_are_ignored() {
         "127.0.0.1:8080".parse().unwrap(),
         "[::1]x, a/b, user@h, ok.example",
     );
-    assert!(a.allows("ok.example:1"));
-    assert!(!a.allows("a/b"));
+    assert!(a.allows("ok.example:1", false));
+    assert!(!a.allows("a/b", false));
     assert!(!a.allows_any());
 }

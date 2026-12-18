@@ -43,8 +43,17 @@ jobs:
       # Runs the whole test suite with coverage. The floor sits a little below
       # the line coverage when it was set (91.2 %; docs/methodology.md, "Coverage").
       - name: cargo test with coverage
+        run: cargo llvm-cov --workspace --locked --no-report
+      # The ACME tests (#100) need Pebble and a Knot DNS server (Docker, images
+      # pinned in the script); they run here so their lines count for coverage.
+      - name: ACME tests against Pebble and Knot, with coverage
         run: >-
-          cargo llvm-cov --workspace --locked
+          scripts/pebble-test.sh
+          cargo llvm-cov -p ferrospot --locked --no-report
+          -- pebble_ --test-threads=1
+      - name: Coverage report
+        run: >-
+          cargo llvm-cov report
           --lcov --output-path lcov.info
           --fail-under-lines 90
       - name: Coverage summary
@@ -154,6 +163,16 @@ jobs:
       - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
         with:
           dockerfile: Dockerfile
+      # .gitleaks.toml skips target/ (Cargo's gitignored build output), so make
+      # sure nothing under it is ever committed (git add -f): the secret scan
+      # then still covers every tracked file (decision 24, #102).
+      - name: Nothing committed under target/
+        run: |
+          if [ -n "$(git ls-files -- target)" ]; then
+            echo "::error::files under target/ are committed; remove them (gitleaks skips target/)"
+            git ls-files -- target
+            exit 1
+          fi
       - name: shellcheck
         run: |
           shellcheck --version

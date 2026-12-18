@@ -53,6 +53,17 @@ services:
       # authentication (#10) lands, any reverse proxy exposing FerroSpot beyond
       # loopback MUST enforce authentication and terminate TLS. See docs/architecture.md.
       # FSP_ALLOWED_HOSTS: ferrospot.example.lan
+      # HTTPS is optional and off by default; turn it on in the dashboard
+      # (System -> HTTPS). It listens on FSP_LISTEN's address, port 8443 by
+      # default; plain HTTP keeps working. These override the dashboard's
+      # settings (see README "HTTPS"); keys and certificates go in /data/tls.
+      # ACME http-01 adds a challenge-only listener on port 8081 (all
+      # addresses), open only while a certificate is being requested; forward
+      # router port 80 there, never to the dashboard port.
+      # dns-01 (recommended) opens no port.
+      # FSP_HTTPS_MODE: self_signed
+      # FSP_HTTPS_PORT: "8443"
+      # FSP_HTTPS_REDIRECT_HTTP: "false"
       # Embedded MQTT broker (see README "MQTT"). Loopback by default; the
       # default ACL lets only the hotspot's own services publish.
       # FSP_MQTT_BIND: 192.168.1.50

@@ -16,4 +16,8 @@ size_max_growth_percent = 10
 image_gzip_bytes_amd64 = 46929003
 image_gzip_bytes_arm64 = 47814394
 image_gzip_bytes_armv7 = 41882710
-web_gzip_bytes = 73897
+# #100 (HTTPS, PR #102): the HTTPS status panel and settings form add about
+# 6 KB gzipped over main (about 81.2 KB after #118, #119, #120 and #121).
+# Value measured by CI's size job (Resources, "Measure sizes") on the PR's
+# head 7371fc6.
+web_gzip_bytes = 87575

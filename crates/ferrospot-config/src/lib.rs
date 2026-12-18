@@ -12,7 +12,11 @@ use std::borrow::Cow;
 
 pub use diagnostic::{Diagnostic, ParseError};
 pub use model::Config;
-pub use validate::{ValidationError, validate};
+pub use validate::{
+    ALLOW_PRIVATE_DIRECTORY_ENV, DNS01_ALLOW_ANY_PORT_ENV, USER_TLS_DIR, ValidationError,
+    dns01_any_port_allowed, is_flag_on, is_never_a_dns_server, is_public,
+    private_directory_allowed, user_tls_name, validate, validate_https, validate_https_with,
+};
 
 /// Errors raised while loading a configuration file.
 #[derive(thiserror::Error)]
@@ -84,6 +88,70 @@ pub fn load_toml(text: &str) -> Result<Config, LoadError> {
     } else {
         Err(LoadError::Invalid(errors))
     }
+}
+
+/// Replace `[web.https]` in a config document, keeping the rest of the text
+/// (and its comments) as it is. Every `[web...]` table is removed and the new
+/// settings are appended. If the result doesn't parse back to exactly the old
+/// config with the new HTTPS settings (for example `web` was written as an
+/// inline table), the whole document is written out again instead, which
+/// drops its comments.
+pub fn set_https(text: &str, https: &model::Https) -> Result<String, LoadError> {
+    let old = load_toml(text)?;
+    let mut want = old.clone();
+    want.web.https = https.clone();
+    let errors = validate(&want);
+    if !errors.is_empty() {
+        return Err(LoadError::Invalid(errors));
+    }
+
+    let mut kept = String::with_capacity(text.len());
+    let mut in_web = false;
+    for line in text.split_inclusive('\n') {
+        if let Some(first) = table_header_first_key(line) {
+            in_web = first == "web";
+        }
+        if !in_web {
+            kept.push_str(line);
+        }
+    }
+    let mut out = kept.trim_end().to_owned();
+    out.push_str("\n\n");
+    out.push_str(&https_section(https));
+    match toml::from_str::<Config>(&out) {
+        Ok(parsed) if parsed == want => Ok(out),
+        _ => toml::to_string(&want).map_err(|_| {
+            // coverage: ignore-start toml::to_string can't fail for Config (plain structs, string keys)
+            LoadError::Invalid(vec![ValidationError {
+                path: String::new(),
+                message: "the config can't be written back as TOML".into(),
+            }])
+        }),
+        // coverage: ignore-end
+    }
+}
+
+/// `[web.https]` (and its sub-tables) as TOML.
+fn https_section(https: &model::Https) -> String {
+    #[derive(serde::Serialize)]
+    struct Doc<'a> {
+        web: Web<'a>,
+    }
+    #[derive(serde::Serialize)]
+    struct Web<'a> {
+        https: &'a model::Https,
+    }
+    toml::to_string(&Doc { web: Web { https } }).unwrap_or_default()
+}
+
+/// First dotted key of a `[table]` or `[[array]]` header line, unquoted.
+fn table_header_first_key(line: &str) -> Option<String> {
+    let line = line.trim();
+    let inner = line.strip_prefix('[')?;
+    let inner = inner.strip_prefix('[').unwrap_or(inner);
+    let end = inner.find(']')?;
+    let first = inner[..end].split('.').next()?.trim();
+    Some(first.trim_matches(['"', '\'']).to_owned())
 }
 
 /// JSON Schema for the configuration file, for editors and the web UI.
@@ -219,5 +287,89 @@ mod tests {
         assert!(!debug.contains("fixture-tgif-password"));
         assert!(!debug.contains(mqtt_pw));
         assert!(debug.contains("<redacted>"));
+    }
+
+    fn self_signed() -> model::Https {
+        model::Https {
+            mode: model::HttpsMode::SelfSigned,
+            port: 9443,
+            redirect_http: true,
+            extra_names: vec!["hotspot.lan".into()],
+            ..model::Https::default()
+        }
+    }
+
+    #[test]
+    fn set_https_appends_and_keeps_comments() {
+        let base = include_str!("../../../examples/ferrospot.toml");
+        let out = set_https(base, &self_signed()).unwrap();
+        assert!(out.starts_with(base.trim_end()), "rest of the file kept");
+        assert!(out.contains("# MQTT: the embedded broker is the default"));
+        let parsed = load_toml(&out).unwrap();
+        assert_eq!(parsed.web.https, self_signed());
+        // Setting it again replaces the section instead of adding another.
+        let again = set_https(&out, &model::Https::default()).unwrap();
+        assert_eq!(again.lines().filter(|l| *l == "[web.https]").count(), 1);
+        assert_eq!(
+            load_toml(&again).unwrap().web.https,
+            model::Https::default()
+        );
+    }
+
+    #[test]
+    fn set_https_replaces_every_web_table_in_place() {
+        let base = include_str!("../../../examples/ferrospot.toml");
+        let text = format!(
+            "{base}\n[web]\n[ \"web\" . https ]\nmode = \"acme\"\n[web.https.acme]\ndomains = [\"h.example.org\"]\naccept_terms = true\n\n[mqtt]\nmode = \"embedded\"\n"
+        );
+        let out = set_https(&text, &self_signed()).unwrap();
+        assert!(!out.contains("h.example.org"), "{out}");
+        assert!(out.contains("[mqtt]\nmode = \"embedded\""));
+        assert_eq!(load_toml(&out).unwrap().web.https, self_signed());
+    }
+
+    #[test]
+    fn set_https_rewrites_the_document_when_it_must() {
+        // An inline `web` table can't be cut out line by line.
+        let base = include_str!("../../../examples/ferrospot.toml");
+        let (head, tail) = base.split_once("[station]").unwrap();
+        let text = format!("{head}web = {{ https = {{ port = 9000 }} }}\n[station]{tail}");
+        assert_eq!(load_toml(&text).unwrap().web.https.port, 9000);
+        let out = set_https(&text, &self_signed()).unwrap();
+        let parsed = load_toml(&out).unwrap();
+        assert_eq!(parsed.web.https, self_signed());
+        assert_eq!(parsed.station, load_toml(base).unwrap().station);
+    }
+
+    #[test]
+    fn set_https_refuses_invalid_input_or_settings() {
+        let base = include_str!("../../../examples/ferrospot.toml");
+        assert!(matches!(
+            set_https("not toml [", &self_signed()),
+            Err(LoadError::Parse(_))
+        ));
+        let bad = model::Https {
+            port: 0,
+            ..model::Https::default()
+        };
+        assert!(matches!(
+            set_https(base, &bad),
+            Err(LoadError::Invalid(e)) if e[0].path == "web.https.port"
+        ));
+    }
+
+    #[test]
+    fn table_headers_are_recognised() {
+        assert_eq!(table_header_first_key("[web]\n").as_deref(), Some("web"));
+        assert_eq!(
+            table_header_first_key("  [[ 'web'.x ]]").as_deref(),
+            Some("web")
+        );
+        assert_eq!(
+            table_header_first_key("[station]").as_deref(),
+            Some("station")
+        );
+        assert_eq!(table_header_first_key("mode = \"x\""), None);
+        assert_eq!(table_header_first_key("[unclosed"), None);
     }
 }

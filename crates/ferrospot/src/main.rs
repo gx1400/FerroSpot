@@ -12,6 +12,7 @@ mod app;
 mod apply;
 mod feed;
 mod host;
+mod tls;
 
 /// FerroSpot config API and dashboard server.
 #[derive(Debug, Parser)]
@@ -51,6 +52,10 @@ struct Args {
     /// listen port are always accepted. `*` disables the check.
     #[arg(long, env = "FSP_ALLOWED_HOSTS", default_value = "")]
     allowed_hosts: String,
+
+    /// Private HTTPS state (certificates, ACME account, DNS secret).
+    #[arg(long, env = "FSP_TLS_DIR", default_value = "/data/tls")]
+    tls_dir: PathBuf,
 }
 
 #[tokio::main]
@@ -115,11 +120,26 @@ async fn main() -> anyhow::Result<()> {
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     let state = app::State::with_shutdown(paths, services, shutdown_rx);
     tokio::spawn(feed::run(Arc::clone(&state.feed), state.broker.subscribe()));
-    let router = app::router(state).layer(axum::middleware::from_fn_with_state(allow, host::check));
-    axum::serve(listener, router)
+
+    // coverage: ignore-start process wiring, run by scripts/smoke-test.sh (docs/methodology.md)
+    // Optional HTTPS listener (#100); all of its logic is in tls/.
+    tls::settings::warn_opt_ins(|k| std::env::var(k).ok());
+    let https_settings = state.https.subscribe();
+    let https = tls::Https::new(
+        tls::Options::new(args.listen, args.tls_dir),
+        Arc::clone(&allow),
+    );
+    let router = app::router_with(state, https.router())
+        .layer(axum::middleware::from_fn_with_state(allow, host::check));
+    let router = https.start(https_settings, router);
+
+    let served = axum::serve(listener, router)
         .with_graceful_shutdown(shutdown_signal(shutdown_tx))
         .await
-        .context("server error")
+        .context("server error");
+    https.shutdown().await;
+    served
+    // coverage: ignore-end
 }
 
 async fn shutdown_signal(shutdown_tx: tokio::sync::watch::Sender<bool>) {

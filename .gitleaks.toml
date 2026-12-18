@@ -1,0 +1,11 @@
+# gitleaks: the default rules, plus one allowlist for Cargo's build output.
+# `target/` is gitignored, so `gitleaks git` (CI) never sees it; `gitleaks dir .`
+# (the local gate in AGENTS.md) does, and dependency metadata there contains
+# sample keys (e.g. the `pem` crate, pulled in by `rcgen` for HTTPS, #100).
+# CI's lint job fails if anything under target/ is ever committed.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Cargo build output (gitignored)"
+paths = ['''^target/''']

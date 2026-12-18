@@ -213,7 +213,7 @@ the run as the `rust-lcov` and `web-lcov` artifacts (14 days).
 
 | What | Command | Floor (fails below) |
 |---|---|---|
-| Rust | `cargo llvm-cov --workspace --locked --lcov --output-path lcov.info` (cargo-llvm-cov 0.9.4, needs the `llvm-tools-preview` component) | 90 % of lines (91.2 % when set) |
+| Rust | `cargo llvm-cov --workspace --locked --no-report`, then the ACME tests with `scripts/pebble-test.sh cargo llvm-cov -p ferrospot --locked --no-report -- pebble_ --test-threads=1` (Docker), then `cargo llvm-cov report --lcov --output-path lcov.info` (cargo-llvm-cov 0.9.4, needs the `llvm-tools-preview` component) | 90 % of lines (91.2 % when set) |
 | Web | `npm run coverage` in `web/` (`@vitest/coverage-v8`) | statements 98 %, branches 96 %, functions 98 %, lines 98 % (all 100 % when set) |
 | Changed lines | `node scripts/diff-coverage.mjs --lcov lcov.info --lcov web/coverage/lcov.info=web` | every changed coverable line |
 

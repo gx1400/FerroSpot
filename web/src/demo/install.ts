@@ -3,6 +3,7 @@
 // status stream are faked; nothing leaves the browser. Loaded by `main.tsx`
 // in `vite build --mode demo` only, so normal builds don't contain it.
 import type { ConfigStatus, Health } from '../api.ts'
+import type { HttpsStatus } from '../https.ts'
 import { STREAM_URL } from '../feed.ts'
 import { snapshotAt } from './scenario.ts'
 
@@ -14,6 +15,22 @@ const TICK_MS = 1000
 
 const health: Health = { status: 'ok', version: 'demo' }
 const configStatus: ConfigStatus = { present: true, valid: true }
+/** HTTPS off, as on a fresh install; the settings form still opens. */
+const https: HttpsStatus = {
+  mode: 'off',
+  state: 'off',
+  port: null,
+  redirect_http: false,
+  overridden_by_env: [],
+  certificate: null,
+  next_renewal: null,
+  last_error: null,
+  last_error_at: null,
+  activity: null,
+  dns_secret_set: false,
+  challenge_port: null,
+  saved: { mode: 'off', port: 8443, redirect_http: false, extra_names: [] },
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -33,12 +50,14 @@ export function demoResponse(method: string, path: string, now = Date.now()): Re
         return json(configStatus)
       case '/api/v1/status':
         return json(snapshotAt(now))
+      case '/api/v1/https':
+        return json(https)
     }
   }
   if (m === 'POST' && path === '/api/v1/config/validate') {
     return json({ valid: true, errors: [] })
   }
-  if (m === 'PUT' && path === '/api/v1/config') {
+  if ((m === 'PUT' && path === '/api/v1/config') || path.startsWith('/api/v1/https/')) {
     return json({ error: 'This is a demo: nothing is saved.' }, 403)
   }
   return json({ error: 'Not available in the demo' }, 404)

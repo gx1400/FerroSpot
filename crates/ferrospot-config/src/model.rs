@@ -20,6 +20,8 @@ pub struct Config {
     pub ysf: Ysf,
     #[serde(default)]
     pub mqtt: Mqtt,
+    #[serde(default)]
+    pub web: Web,
 }
 
 /// Which MQTT broker the services publish to.
@@ -313,4 +315,194 @@ fn default_ysf_suffix() -> String {
 
 const fn default_ysf_inactivity() -> u32 {
     10
+}
+
+/// The web UI and API server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Web {
+    #[serde(default)]
+    pub https: Https,
+}
+
+/// Optional HTTPS for the web UI and API (`[web.https]`). Off by default;
+/// plain HTTP keeps working when it is on. HTTPS listens on the same address
+/// as `FSP_LISTEN`, so it is reachable from the network only when HTTP is.
+/// `FSP_HTTPS_MODE`, `FSP_HTTPS_PORT`, `FSP_HTTPS_REDIRECT_HTTP`,
+/// `FSP_HTTPS_CERT_FILE` and `FSP_HTTPS_KEY_FILE` override these settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Https {
+    /// Where the certificate comes from: `off` (the default), `self_signed`,
+    /// `files` (your own certificate) or `acme` (Let's Encrypt or another
+    /// ACME server).
+    #[serde(default)]
+    pub mode: HttpsMode,
+    /// HTTPS port (1 to 65535, default 8443). A non-root process can't use
+    /// 443 without a change on the host.
+    #[serde(default = "default_https_port")]
+    pub port: u16,
+    /// Redirect plain HTTP requests to HTTPS once HTTPS is serving. Off by
+    /// default: HTTP keeps serving as before. `/api/v1/health` is never
+    /// redirected (decision 24).
+    #[serde(default)]
+    pub redirect_http: bool,
+    /// Extra names (hostnames or IP addresses) for the self-signed
+    /// certificate and the `Host` check, at most 16. The hostname,
+    /// `<hostname>.local`, `localhost` and the host's addresses are included
+    /// automatically.
+    #[serde(default)]
+    pub extra_names: Vec<String>,
+    /// `files` mode: absolute path of the PEM certificate (chain), at most
+    /// 4096 bytes. Re-read when it changes on disk.
+    #[serde(default)]
+    pub cert_file: Option<String>,
+    /// `files` mode: absolute path of the PEM private key, at most 4096 bytes.
+    #[serde(default)]
+    pub key_file: Option<String>,
+    /// `acme` mode settings.
+    #[serde(default)]
+    pub acme: Option<Acme>,
+}
+
+impl Default for Https {
+    fn default() -> Self {
+        Self {
+            mode: HttpsMode::Off,
+            port: default_https_port(),
+            redirect_http: false,
+            extra_names: Vec::new(),
+            cert_file: None,
+            key_file: None,
+            acme: None,
+        }
+    }
+}
+
+const fn default_https_port() -> u16 {
+    8443
+}
+
+/// Certificate source for HTTPS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum HttpsMode {
+    #[default]
+    Off,
+    SelfSigned,
+    Files,
+    Acme,
+}
+
+/// A certificate from an ACME server such as Let's Encrypt
+/// (`[web.https.acme]`). The ACME server is contacted only in this mode.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Acme {
+    /// Domain names for the certificate (1 to 10), e.g. `hotspot.example.org`.
+    /// A wildcard (`*.example.org`) needs the `dns-01` challenge.
+    pub domains: Vec<String>,
+    /// Optional contact email for expiry notices from the ACME server.
+    #[serde(default)]
+    pub contact_email: Option<String>,
+    /// ACME directory URL (`https://`, at most 2048 bytes). The default is
+    /// Let's Encrypt production; its staging directory is
+    /// `https://acme-staging-v02.api.letsencrypt.org/directory`.
+    #[serde(default = "default_acme_directory")]
+    pub directory_url: String,
+    /// PEM file of the CA that signs the ACME server's own HTTPS certificate,
+    /// for a private ACME server. Absolute path; empty uses the system's CAs.
+    #[serde(default)]
+    pub ca_file: Option<String>,
+    /// You accept the ACME server's terms of service (Let's Encrypt:
+    /// the Subscriber Agreement). Required.
+    #[serde(default)]
+    pub accept_terms: bool,
+    /// How the ACME server checks that you control the domains.
+    #[serde(default)]
+    pub challenge: AcmeChallenge,
+    /// Port of the separate HTTP-01 challenge listener (default 8081). It
+    /// opens only while an ACME order with the `http-01` challenge is in
+    /// progress, on every address, and serves nothing but that order's
+    /// `/.well-known/acme-challenge/` answers: forward port 80 on your
+    /// router to this port, never to the dashboard's port (decision 24).
+    #[serde(default = "default_http01_port")]
+    pub http01_port: u16,
+    /// Renew this many days before the certificate expires (1 to 60,
+    /// default 30).
+    #[serde(default = "default_renew_days")]
+    pub renew_days_before: u16,
+    /// DNS update settings for the `dns-01` challenge.
+    #[serde(default)]
+    pub dns: Option<DnsProvider>,
+}
+
+fn default_acme_directory() -> String {
+    "https://acme-v02.api.letsencrypt.org/directory".into()
+}
+
+const fn default_http01_port() -> u16 {
+    8081
+}
+
+const fn default_renew_days() -> u16 {
+    30
+}
+
+/// ACME challenge type.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum AcmeChallenge {
+    /// The ACME server fetches a file over plain HTTP on port 80 of each
+    /// domain: port 80 must reach this hotspot's HTTP port from the internet.
+    #[default]
+    #[serde(rename = "http-01")]
+    Http01,
+    /// A TXT record is added to your DNS; works for a hotspot that stays on
+    /// the LAN.
+    #[serde(rename = "dns-01")]
+    Dns01,
+}
+
+/// How `dns-01` TXT records are published.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "provider", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DnsProvider {
+    /// RFC 2136 dynamic update signed with a TSIG key (BIND, Knot,
+    /// `PowerDNS` and most self-hosted DNS). The TSIG secret is not stored
+    /// here: it is set from the UI and kept in `/data/tls`.
+    Rfc2136 {
+        /// Primary DNS server for the zone: hostname or IP address, without
+        /// a port.
+        server: String,
+        #[serde(default = "default_dns_port")]
+        port: u16,
+        /// The zone to update, e.g. `example.org`.
+        zone: String,
+        /// TSIG key name, e.g. `ferrospot-acme`.
+        tsig_key_name: String,
+        #[serde(default)]
+        tsig_algorithm: TsigAlgorithm,
+        /// Seconds to wait after the update before asking for validation
+        /// (0 to 600, default 30), so secondary servers catch up.
+        #[serde(default = "default_propagation_secs")]
+        propagation_secs: u32,
+    },
+}
+
+const fn default_dns_port() -> u16 {
+    53
+}
+
+const fn default_propagation_secs() -> u32 {
+    30
+}
+
+/// TSIG algorithm (RFC 8945).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum TsigAlgorithm {
+    #[default]
+    #[serde(rename = "hmac-sha256")]
+    HmacSha256,
+    #[serde(rename = "hmac-sha512")]
+    HmacSha512,
 }

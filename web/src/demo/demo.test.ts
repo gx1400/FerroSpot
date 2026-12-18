@@ -67,10 +67,15 @@ describe('demo API', () => {
     expect(await demoResponse('GET', '/api/v1/config/status').json()).toEqual({ present: true, valid: true })
     const status = (await demoResponse('GET', '/api/v1/status', at(5)).json()) as { connected: boolean }
     expect(status.connected).toBe(true)
+    const https = (await demoResponse('GET', '/api/v1/https').json()) as { state: string }
+    expect(https.state).toBe('off')
   })
 
   it('never pretends to save, and 404s everything else', () => {
     expect(demoResponse('PUT', '/api/v1/config').status).toBe(403)
+    expect(demoResponse('PUT', '/api/v1/https/settings').status).toBe(403)
+    expect(demoResponse('POST', '/api/v1/https/retry').status).toBe(403)
+    expect(demoResponse('PUT', '/api/v1/https/dns-secret').status).toBe(403)
     expect(demoResponse('GET', '/api/v1/config').status).toBe(404)
     expect(demoResponse('DELETE', '/api/v1/health').status).toBe(404)
   })

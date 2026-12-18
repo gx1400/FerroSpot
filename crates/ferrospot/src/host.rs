@@ -8,16 +8,21 @@
 //! authentication exists, as cheap defence in depth.
 //!
 //! Allowed by default: `127.0.0.1`, `localhost` and `[::1]` on the listen
-//! port (with omitted port also matching listen port 80), plus the listen
+//! port (an omitted port matching port 80, or 443 over TLS), plus the listen
 //! address itself when it is a specific IP. More names come from
 //! `FSP_ALLOWED_HOSTS` (comma-separated; an entry without a port matches any
 //! port, e.g. a reverse-proxy hostname). `*` disables the allowlist check.
 //! Duplicate `Host` headers and a `Host` that differs from the URI
 //! `:authority` are rejected with `400 Bad Request`.
+//! With HTTPS on (#100), the HTTPS port's loopback names and the
+//! certificate's names are added at runtime ([`Allowlist::set_runtime`]).
+//! Those count only for requests that came in over TLS (marked with
+//! [`ViaTls`] by the HTTPS listener): a certificate's public name, e.g. an
+//! ACME domain, must never open the plain HTTP listener's API.
 //! Requests without a `Host` header pass: browsers always send one.
 
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
@@ -35,12 +40,22 @@ pub struct Authority {
     pub port: Option<u16>,
 }
 
+/// (lowercase host, optional port). `None` matches any port. A host
+/// starting with `*.` matches exactly one more label.
+pub type Entry = (String, Option<u16>);
+
+/// Request extension set by the HTTPS listener on every request it serves.
+#[derive(Debug, Clone, Copy)]
+pub struct ViaTls;
+
 /// Hosts the server answers to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub struct Allowlist {
     any: bool,
-    /// (lowercase host, optional port). `None` matches any port.
-    entries: Vec<(String, Option<u16>)>,
+    entries: Vec<Entry>,
+    /// Entries that change while running (HTTPS port and certificate
+    /// names). They apply to requests over TLS only.
+    runtime: RwLock<Vec<Entry>>,
 }
 
 impl Allowlist {
@@ -67,7 +82,33 @@ impl Allowlist {
                 tracing::warn!(entry = item, "ignoring invalid FSP_ALLOWED_HOSTS entry");
             }
         }
-        Self { any, entries }
+        Self {
+            any,
+            entries,
+            runtime: RwLock::default(),
+        }
+    }
+
+    /// Replace the entries added while running.
+    pub fn set_runtime(&self, entries: Vec<Entry>) {
+        *self
+            .runtime
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = entries;
+    }
+
+    /// An entry for a hostname or IP address (IPv6 without brackets), or
+    /// `None` if it is neither.
+    #[must_use]
+    pub fn entry(name: &str, port: Option<u16>) -> Option<Entry> {
+        let host = match name.parse::<IpAddr>() {
+            Ok(ip) => format_ip(ip),
+            Err(_) => name.to_ascii_lowercase(),
+        };
+        let bare = host.strip_prefix("*.").unwrap_or(&host);
+        split_host(bare)
+            .filter(|(_, p)| p.is_none())
+            .map(|_| (host, port))
     }
 
     /// Whether the check is disabled (`*`).
@@ -76,23 +117,40 @@ impl Allowlist {
         self.any
     }
 
-    /// Whether a `Host` header value is acceptable.
+    /// Whether a `Host` header value is acceptable, for a request that came
+    /// in over TLS (`tls`) or plain HTTP.
     #[must_use]
-    pub fn allows(&self, host_header: &str) -> bool {
+    pub fn allows(&self, host_header: &str, tls: bool) -> bool {
         if self.any {
             return true;
         }
         let Some((host, port)) = split_host(host_header) else {
             return false;
         };
-        self.entries.iter().any(|(h, p)| {
-            *h == host
-                && match (*p, port) {
-                    (None, _) | (Some(80), None) => true,
-                    (Some(expected), Some(actual)) => expected == actual,
-                    (Some(_), None) => false,
-                }
-        })
+        let default_port = if tls { 443 } else { 80 };
+        let matches =
+            |(h, p): &Entry| host_matches(h, &host) && port_matches(*p, port, default_port);
+        self.entries.iter().any(matches)
+            || (tls && self.runtime.read().is_ok_and(|r| r.iter().any(matches)))
+    }
+}
+
+/// An omitted port is the scheme's default (`default_port`): 80 for HTTP,
+/// 443 for HTTPS.
+fn port_matches(expected: Option<u16>, actual: Option<u16>, default_port: u16) -> bool {
+    match (expected, actual) {
+        (None, _) => true,
+        (Some(expected), None) => expected == default_port,
+        (Some(expected), Some(actual)) => expected == actual,
+    }
+}
+
+fn host_matches(pattern: &str, host: &str) -> bool {
+    match pattern.strip_prefix("*.") {
+        Some(base) => host
+            .split_once('.')
+            .is_some_and(|(label, rest)| !label.is_empty() && rest == base),
+        None => pattern == host,
     }
 }
 
@@ -140,6 +198,7 @@ pub(crate) fn split_host(value: &str) -> Option<(String, Option<u16>)> {
 /// non-allowlisted `Host` / `:authority`, and pass the accepted one on as
 /// [`Authority`].
 pub async fn check(State(allow): State<Arc<Allowlist>>, mut req: Request, next: Next) -> Response {
+    let tls = req.extensions().get::<ViaTls>().is_some();
     let mut host_headers = req.headers().get_all(header::HOST).iter();
     let host_header = host_headers.next();
     if host_headers.next().is_some() {
@@ -194,7 +253,7 @@ pub async fn check(State(allow): State<Arc<Allowlist>>, mut req: Request, next: 
 
     let authority = host_str.or(uri_authority);
     if let Some(effective) = authority
-        && !allow.allows(effective)
+        && !allow.allows(effective, tls)
     {
         tracing::warn!(
             host = effective,
@@ -238,7 +297,7 @@ mod tests {
             "LOCALHOST:8080",
             "[::1]:8080",
         ] {
-            assert!(a.allows(ok), "{ok}");
+            assert!(a.allows(ok, false), "{ok}");
         }
         for bad in [
             "evil.example:8080",
@@ -256,8 +315,30 @@ mod tests {
             "[127.0.0.1]:8080",
             "[]",
         ] {
-            assert!(!a.allows(bad), "{bad}");
+            assert!(!a.allows(bad, false), "{bad}");
         }
+    }
+
+    #[test]
+    fn omitted_port_means_443_over_tls_and_80_over_http() {
+        let a = Allowlist::new(listen("127.0.0.1:80"), "");
+        assert!(a.allows("localhost", false));
+        assert!(!a.allows("localhost", true), "TLS default is 443, not 80");
+        a.set_runtime(vec![
+            ("localhost".to_owned(), Some(443)),
+            ("hotspot.lan".to_owned(), Some(8443)),
+        ]);
+        assert!(a.allows("localhost", true));
+        assert!(a.allows("localhost:443", true));
+        assert!(a.allows("hotspot.lan:8443", true));
+        assert!(
+            !a.allows("hotspot.lan", true),
+            "omitted port is 443, not 8443"
+        );
+        assert!(
+            !a.allows("hotspot.lan:8443", false),
+            "runtime names need TLS"
+        );
     }
 
     #[test]
@@ -271,19 +352,19 @@ mod tests {
             "[::1]",
             "[::1]:80",
         ] {
-            assert!(a.allows(ok), "{ok}");
+            assert!(a.allows(ok, false), "{ok}");
         }
-        assert!(!a.allows("localhost:8080"));
-        assert!(!a.allows("evil.example"));
+        assert!(!a.allows("localhost:8080", false));
+        assert!(!a.allows("evil.example", false));
     }
 
     #[test]
     fn specific_listen_ip_is_allowed() {
         let a = Allowlist::new(listen("192.168.1.50:8080"), "");
-        assert!(a.allows("192.168.1.50:8080"));
-        assert!(!a.allows("192.168.1.51:8080"));
+        assert!(a.allows("192.168.1.50:8080", false));
+        assert!(!a.allows("192.168.1.51:8080", false));
         let unspecified = Allowlist::new(listen("0.0.0.0:8080"), "");
-        assert!(!unspecified.allows("0.0.0.0:8080"));
+        assert!(!unspecified.allows("0.0.0.0:8080", false));
     }
 
     #[test]
@@ -292,23 +373,23 @@ mod tests {
             listen("127.0.0.1:8080"),
             " FerroSpot.nas.example , 10.0.0.5:9000,[fd00::1]:8080, bad entry , 2001:db8::1, [not-ipv6]:8080, host:+8080 ",
         );
-        assert!(a.allows("ferrospot.nas.example"));
-        assert!(a.allows("ferrospot.nas.example:443"));
-        assert!(a.allows("10.0.0.5:9000"));
-        assert!(!a.allows("10.0.0.5:9001"));
-        assert!(a.allows("[fd00::1]:8080"));
-        assert!(!a.allows("bad"));
-        assert!(!a.allows("2001:db8::1"));
-        assert!(!a.allows("[2001:db8::1]"));
-        assert!(!a.allows("[not-ipv6]:8080"));
-        assert!(!a.allows("host:8080"));
+        assert!(a.allows("ferrospot.nas.example", false));
+        assert!(a.allows("ferrospot.nas.example:443", false));
+        assert!(a.allows("10.0.0.5:9000", false));
+        assert!(!a.allows("10.0.0.5:9001", false));
+        assert!(a.allows("[fd00::1]:8080", false));
+        assert!(!a.allows("bad", false));
+        assert!(!a.allows("2001:db8::1", false));
+        assert!(!a.allows("[2001:db8::1]", false));
+        assert!(!a.allows("[not-ipv6]:8080", false));
+        assert!(!a.allows("host:8080", false));
     }
 
     #[test]
     fn star_disables_the_check() {
         let a = Allowlist::new(listen("127.0.0.1:8080"), "*");
         assert!(a.allows_any());
-        assert!(a.allows("anything.example"));
+        assert!(a.allows("anything.example", false));
     }
 
     fn app_with(extra: &str) -> Router {
@@ -419,6 +500,77 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(status_for(mismatch).await, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn runtime_entries_are_added_and_replaced() {
+        let a = Allowlist::new(listen("127.0.0.1:8080"), "");
+        assert!(!a.allows("127.0.0.1:8443", true));
+        a.set_runtime(vec![
+            Allowlist::entry("127.0.0.1", Some(8443)).unwrap(),
+            Allowlist::entry("Hotspot.Example.org", None).unwrap(),
+            Allowlist::entry("fd00::5", Some(8443)).unwrap(),
+            Allowlist::entry("*.example.net", None).unwrap(),
+        ]);
+        assert!(a.allows("127.0.0.1:8443", true));
+        assert!(a.allows("hotspot.example.org", true));
+        assert!(a.allows("hotspot.example.org:8443", true));
+        assert!(a.allows("[fd00::5]:8443", true));
+        assert!(a.allows("a.example.net:8443", true));
+        assert!(!a.allows("example.net", true));
+        assert!(!a.allows("a.b.example.net", true));
+        assert!(!a.allows(".example.net", true));
+        // Over plain HTTP, runtime names never count: a public certificate
+        // name must not reach the plain listener's API.
+        for name in [
+            "hotspot.example.org",
+            "hotspot.example.org:8080",
+            "a.example.net",
+        ] {
+            assert!(!a.allows(name, false), "{name}");
+        }
+        // The static list holds on both.
+        assert!(a.allows("localhost:8080", false) && a.allows("localhost:8080", true));
+        a.set_runtime(Vec::new());
+        assert!(!a.allows("hotspot.example.org", true));
+        assert!(a.allows("localhost:8080", false));
+    }
+
+    #[tokio::test]
+    async fn certificate_names_pass_the_check_over_tls_only() {
+        let allow = Arc::new(Allowlist::new(listen("127.0.0.1:8080"), ""));
+        allow.set_runtime(vec![Allowlist::entry("hotspot.example.org", None).unwrap()]);
+        let app = Router::new()
+            .route("/api/v1/config", get(|| async { "secret config" }))
+            .layer(axum::middleware::from_fn_with_state(
+                Arc::clone(&allow),
+                check,
+            ));
+        let req = |tls: bool| {
+            let mut r = axum::http::Request::get("/api/v1/config")
+                .header(header::HOST, "hotspot.example.org:8080")
+                .body(Body::empty())
+                .unwrap();
+            if tls {
+                r.extensions_mut().insert(ViaTls);
+            }
+            r
+        };
+        let plain = app.clone().oneshot(req(false)).await.unwrap();
+        assert_eq!(plain.status(), StatusCode::FORBIDDEN);
+        let tls = app.oneshot(req(true)).await.unwrap();
+        assert_eq!(tls.status(), StatusCode::OK);
+    }
+
+    #[test]
+    fn entry_refuses_things_that_are_not_names() {
+        for bad in ["", "a b", "x:80", "user@x", "a/b"] {
+            assert_eq!(Allowlist::entry(bad, None), None, "{bad}");
+        }
+        assert_eq!(
+            Allowlist::entry("10.0.0.1", Some(1)),
+            Some(("10.0.0.1".into(), Some(1)))
+        );
     }
 }
 
