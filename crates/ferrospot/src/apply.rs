@@ -793,7 +793,13 @@ pub(crate) mod tests {
         std::fs::write(&t.paths.config, EXAMPLE).unwrap();
         let s = station_config(&t.paths).unwrap();
         assert_eq!(s.radio.rx_frequency_hz, 438_800_000);
+        assert_eq!(s.radio.dmr_color_code, Some(1));
         assert!(s.modes["DMR"]);
+        // No colour code without DMR.
+        let mut config = ferrospot_config::load_toml(EXAMPLE).unwrap();
+        config.dmr.enabled = false;
+        let s = crate::feed::StationConfig::from_config(&config);
+        assert_eq!(s.radio.dmr_color_code, None);
     }
 
     #[test]

@@ -130,6 +130,10 @@ pub struct Radio {
     pub rx_frequency_hz: u64,
     pub tx_frequency_hz: u64,
     pub duplex: bool,
+    /// The DMR colour code, while DMR is enabled (the status bar's DMR
+    /// pill, #186).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dmr_color_code: Option<u8>,
 }
 
 /// One mode's state.
@@ -164,6 +168,7 @@ impl StationConfig {
                 rx_frequency_hz: config.rf.rx_frequency_hz,
                 tx_frequency_hz: config.rf.tx_frequency_hz,
                 duplex: config.station.duplex,
+                dmr_color_code: config.dmr.enabled.then_some(config.dmr.color_code),
             },
             // The modes FerroSpot configures, by MMDVM-Host's name for them.
             modes: [
@@ -470,6 +475,7 @@ mod tests {
                 rx_frequency_hz: 438_800_000,
                 tx_frequency_hz: if duplex { 431_200_000 } else { 438_800_000 },
                 duplex,
+                dmr_color_code: dmr.then_some(1),
             },
             modes: [("DMR".to_owned(), dmr), ("YSF".to_owned(), ysf)].into(),
         }
@@ -963,6 +969,7 @@ mod tests {
                 "reason": "startup", "reflector": "FCS00120", "protocol": "fcs"}}),
         );
         s.connected = true;
+        s.host = Some("ferro-pi5".to_owned());
         let mut text = serde_json::to_string_pretty(&s).unwrap();
         text.push('\n');
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -989,6 +996,7 @@ mod tests {
                 rx_frequency_hz: 2_000_000_000,
                 tx_frequency_hz: 2_000_000_000,
                 duplex: true,
+                dmr_color_code: Some(15),
             },
             modes: [("DMR".to_owned(), true), ("YSF".to_owned(), true)].into(),
         }));

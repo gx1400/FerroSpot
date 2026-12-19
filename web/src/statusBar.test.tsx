@@ -5,6 +5,7 @@ import type { Link } from './connection.ts'
 import type { Call, Feed, Snapshot } from './feed.ts'
 import StatusBar from './StatusBar.tsx'
 import { linkPills, modeKey, nowSlot, statusBarModel } from './statusBar.ts'
+import { resetPillCache, STATUS_BAR_KEY } from './statusBarPrefs.ts'
 
 // The shared connection (connection.ts) is replaced by a fixed feed.
 const conn = vi.hoisted(() => ({
@@ -310,5 +311,118 @@ describe('Live pill (#187)', () => {
     expect(within(sheet).getByText('Connected since').nextSibling).toHaveTextContent('Not connected yet')
     expect(within(sheet).getByText('Clock').nextSibling).toHaveTextContent('Not known yet')
     expect(within(sheet).getByText('Hotspot version').nextSibling).toHaveTextContent('Not known yet')
+  })
+})
+
+describe('radio pills (#186)', () => {
+  const radio = { rx_frequency_hz: 438_650_000, tx_frequency_hz: 433_650_000, duplex: true, dmr_color_code: 1 }
+  const full = () =>
+    open(
+      snap({
+        host: 'ferro-pi5',
+        radio,
+        dmr_networks: { BM: { action: 'linking', state: 'logged_in', since: 't' } },
+        last_heard: [{ ...active('network'), to: 'TG 313136', state: 'end' }],
+      }),
+    )
+  const show = (feed: Feed) => {
+    conn.feed = feed
+    return render(<StatusBar onSearch={() => {}} />)
+  }
+  const setWidth = (px: number | undefined) => {
+    if (px === undefined) {
+      // @ts-expect-error jsdom has no matchMedia; tests add and remove it.
+      delete window.matchMedia
+      return
+    }
+    window.matchMedia = ((q: string) => ({
+      matches: Number(/min-width: (\d+)px/.exec(q)?.[1] ?? 0) <= px,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia
+  }
+  afterEach(() => {
+    setWidth(undefined)
+    window.localStorage.clear()
+    resetPillCache()
+  })
+
+  it('shows host, frequency and mode values, each with a detail sheet', () => {
+    show(full())
+    const host = screen.getByRole('button', { name: 'Hotspot ferro-pi5' })
+    expect(host).toHaveTextContent('ferro-pi5')
+    const freq = screen.getByRole('button', { name: 'Transmit 433.650 MHz, receive 438.650 MHz' })
+    expect(freq).toHaveTextContent('TX 433.650 · RX 438.650 MHz')
+    expect(screen.getByTestId('sb-link-dmr')).toHaveTextContent('DMRBM· CC1· TS2 313136')
+    expect(screen.getByTestId('sb-link-ysf')).toHaveTextContent('YSFDEMO-REFLECTOR')
+    expect(screen.queryByTestId('sb-more')).toBeNull()
+
+    fireEvent.click(freq)
+    const sheet = screen.getByRole('dialog', { name: 'Frequency' })
+    expect(within(sheet).getByText('Your radio transmits').nextSibling).toHaveTextContent('438.650 MHz')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: /^DMR BM, colour code 1/ }))
+    const dmr = screen.getByRole('dialog', { name: 'DMR' })
+    expect(within(dmr).getByText('Time slot 2').nextSibling).toHaveTextContent('TG 313136')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(host)
+    expect(within(screen.getByRole('dialog', { name: 'This hotspot' })).getByText('ferro-pi5')).toBeInTheDocument()
+  })
+
+  it('leaves pills out that it has nothing for', () => {
+    show(open(snap({ modes: { DMR: { enabled: true }, YSF: { enabled: false } } })))
+    expect(screen.queryByTestId('sb-host')).toBeNull()
+    expect(screen.queryByTestId('sb-freq')).toBeNull()
+    expect(screen.queryByTestId('sb-link-ysf')).toBeNull()
+    expect(screen.getByTestId('sb-link-dmr')).toBeInTheDocument()
+  })
+
+  it('turns pills off per browser and back on, from the bar and from a pill sheet', () => {
+    show(full())
+    fireEvent.click(screen.getByRole('button', { name: 'Customise status bar' }))
+    const prefs = screen.getByRole('dialog', { name: 'Customise status bar' })
+    const showAll = within(prefs).getByRole('button', { name: 'Show all' })
+    expect(showAll).toBeDisabled()
+    fireEvent.click(within(prefs).getByRole('checkbox', { name: 'Frequency' }))
+    fireEvent.click(within(prefs).getByRole('checkbox', { name: 'Live connection' }))
+    fireEvent.click(within(prefs).getByRole('checkbox', { name: 'Modem' }))
+    expect(screen.queryByTestId('sb-freq')).toBeNull()
+    expect(screen.queryByTestId('sb-live')).toBeNull()
+    expect(screen.queryByTestId('sb-modem')).toBeNull()
+    expect(window.localStorage.getItem(STATUS_BAR_KEY)).toBe('["live","freq","modem"]')
+    fireEvent.click(showAll)
+    expect(screen.getByTestId('sb-freq')).toBeInTheDocument()
+    expect(window.localStorage.getItem(STATUS_BAR_KEY)).toBeNull()
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    // A pill's sheet leads to the same place.
+    fireEvent.click(screen.getByTestId('sb-host'))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Customise status bar' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Hotspot name' }))
+    expect(screen.queryByTestId('sb-host')).toBeNull()
+  })
+
+  it('folds what a phone cannot show into +N on the health pill, whose sheet lists it', () => {
+    setWidth(360)
+    show(full())
+    expect(screen.getByTestId('sb-host')).toBeInTheDocument()
+    // Frequency, modem, DMR and YSF.
+    expect(screen.getByTestId('sb-more')).toHaveTextContent('+4')
+    const pill = screen.getByTestId('health-pill')
+    expect(pill).toHaveTextContent(/, 4 more/)
+    fireEvent.click(pill)
+    const sheet = screen.getByRole('dialog', { name: 'Hotspot status' })
+    expect(within(sheet).getByText('Hotspot').nextSibling).toHaveTextContent('ferro-pi5')
+    expect(within(sheet).getByText('Frequency').nextSibling).toHaveTextContent('TX 433.650 · RX 438.650 MHz')
+    expect(within(sheet).getByText('DMR').nextSibling).toHaveTextContent('CC1 · TS2 313136')
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Customise status bar' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'YSF (room)' }))
+    expect(screen.getByTestId('sb-more')).toHaveTextContent('+3')
+  })
+
+  it('folds less on a tablet', () => {
+    setWidth(800)
+    show(full())
+    expect(screen.getByTestId('sb-more')).toHaveTextContent('+3')
   })
 })

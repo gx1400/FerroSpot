@@ -124,14 +124,29 @@ Always at the top of every page except the kiosk view, 48 px:
 | Live | First in the bar on every screen size (#187): whether this page is in contact with its hotspot right now, from the stream's `heartbeat` event (every 5 s). **Live** (green dot that pulses once, ~300 ms, on each heartbeat; nothing moves in between or with `prefers-reduced-motion`), **Stale** (amber, no event for two intervals: values may be out of date, the live cards get the *Not live* styling), **Offline** (red, contact lost after the grace period, or no event for 30 s: the page reopens the stream with backoff), **Reconnecting** (within the grace period) and **Connecting**. Always icon + words. Accessible name *Live connection, last update 2 seconds ago*; a polite live region announces only going stale and coming back. Tapping it opens a sheet: last heartbeat, connected since, reconnects, the hotspot's clock against this device's, hotspot version, the interval, and *Retry now* when not live. |
 | Station | Callsign (and hotspot name if set). Not shown yet: the API doesn't provide the callsign (see [Requirements found](#requirements-found), item 2). |
 | Now | Idle, or the active call: **RX** (green) or **TX** (red, the ham convention), mode, caller, target and a running timer. A subtle pulse while active; nothing moves when idle. |
+| Host | Which hotspot this is (#186): the snapshot's `host` (the host name; with host networking the Pi's own), later the radio's display name from the current-radio context (decision 32, #181). Neutral styling, accessible name *Hotspot ferro-pi5*; it also leads the page title (`ferro-pi5 · FerroSpot`) so browser tabs and windows of two hotspots differ. Its sheet explains where the name comes from. |
+| Frequency | Simplex `438.750 MHz`; split or duplex `TX 433.650 · RX 438.650 MHz`, the hotspot's side as in the config, tabular figures, neutral. Below 1024 px the short form `433.650 ↔ 438.650`; hidden on phones (folded, below). Accessible name *Transmit 433.650 MHz, receive 438.650 MHz*. Its sheet adds what to program in a radio (radio RX = hotspot TX, radio TX = hotspot RX) and the radio's offset. |
 | Modem | Open / closed / problem pill. |
-| Links | Pills per network: DMR the logged-in network's name (*BM*), *Login failed* (red) or *Not logged in* (amber, e.g. while DMRGateway restarts), with the reason and a next step in the detail; *Gateway up* or *No report* before DMRGateway names a network (#193). YSF the linked *reflector* or *Unlinked*. |
+| Mode pills | One per enabled mode (#186; the link pills grew into them), toned by the link state, then the values an operator checks first. **DMR**: the logged-in network's name (*BM*), *Login failed* (red) or *Not logged in* (amber, e.g. while DMRGateway restarts) with the reason and a next step; *Gateway up* or *No report* before DMRGateway names a network (#193); then the colour code and the talkgroups heard per slot, newest first: `DMR BM · CC1 · TS2 313136 +1`. The hotspot doesn't learn BrandMeister's static talkgroups, so the sheet lists the talkgroups heard per slot and says statics show once traffic arrives on them. **YSF**: the linked room or *Unlinked*, the protocol in the sheet. D-Star/M17 module and reflector when those modes land (#13, #16). |
 | Feed problem | Replaced by the Live pill for the connection itself (#187). A *Feed* pill shows only for a problem behind a live stream: *Broker unreachable* or *Unreadable update*. The lost-contact banner stays the message when contact is lost. |
 | Applying | The service-activity slot that already exists (#33). |
 
-Below 1024 px (phones and tablets) the bar shows the Live pill, Now and one
-combined health pill; tapping it opens a sheet with Now, the modem, the link pills, the live
-feed and the theme toggle.
+Below 1024 px (phones and tablets) the bar shows the Live pill, the host
+pill (and the short frequency pill from 600 px), Now and one combined health
+pill. What doesn't fit folds into a `+N` on the health pill (fixed per
+device class, so nothing is measured and nothing scrolls sideways at
+360 px); tapping it opens a sheet with the host, frequency, Now, the modem,
+the mode pills, the live feed, the theme toggle and *Customise status bar*.
+
+**Customise status bar** (#186): every pill (Live, host, frequency, modem,
+each mode) can be turned off; all are on by default. It's a display
+preference, so it's kept per browser in `localStorage`
+(`ferrospot.statusbar.hidden`), applied at once and followed across tabs; no
+server state or auth scope. Reached from the gear button at the end of the
+desktop bar, from every pill's sheet and from the phone status sheet; the
+display settings sheet (#178) gets the same control when it lands, and a
+hotspot-wide default can come with Settings (#125). Problems (the *Feed*
+pill, the lost-contact banner) can't be turned off.
 
 **Lost-contact banner** (#111): after 2 s without contact with the hotspot, a
 `role="alert"` banner sits directly under the status bar, above the page (on

@@ -87,6 +87,7 @@ impl State {
         let broker = watch::Sender::new(apply::broker_target(&paths));
         let feed = Arc::new(Feed::default());
         feed.set_config(apply::station_config(&paths).as_ref());
+        feed.set_host(crate::feed::host_name());
         Self {
             config_path: paths.config.clone(),
             paths,

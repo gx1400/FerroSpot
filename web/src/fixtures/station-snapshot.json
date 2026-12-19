@@ -1,5 +1,6 @@
 {
   "connected": true,
+  "host": "ferro-pi5",
   "mode": "idle",
   "modem_open": true,
   "ysf_link": "FCS00120",
@@ -41,7 +42,8 @@
   "radio": {
     "rx_frequency_hz": 438800000,
     "tx_frequency_hz": 431200000,
-    "duplex": true
+    "duplex": true,
+    "dmr_color_code": 1
   },
   "modes": {
     "DMR": {

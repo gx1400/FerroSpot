@@ -17,6 +17,16 @@ const YSF_UNLINKED = { from: 118, to: 132 }
  * #193), logged in since the page's day began. */
 export const DMR_NETWORK = 'BM'
 
+/** The demo hotspot's name and radio (#186): a duplex hotspot on made-up
+ * frequencies, DMR colour code 1. */
+export const DEMO_HOST = 'demo-hotspot'
+export const DEMO_RADIO = {
+  rx_frequency_hz: 438_650_000,
+  tx_frequency_hz: 433_650_000,
+  duplex: true,
+  dmr_color_code: 1,
+} as const
+
 /** The simulated modem dropout: MMDVM-Host loses its modem, then recovers. */
 export const MODEM_DROPOUT = { from: 150, to: 166 }
 
@@ -112,6 +122,7 @@ export function snapshotAt(nowMs: number): Snapshot {
 
   return {
     connected: true,
+    host: DEMO_HOST,
     mode,
     modem_open: !dropout,
     ...(dropout && { modem_problem: 'No reply from the modem (simulated fault)' }),
@@ -124,6 +135,14 @@ export function snapshotAt(nowMs: number): Snapshot {
         since: iso(Math.floor(nowMs / 86_400_000) * 86_400_000),
       },
     },
+    radio: DEMO_RADIO,
+    // During the dropout every enabled mode is faulted, as the server does.
+    modes: Object.fromEntries(
+      (['DMR', 'YSF'] as const).map((m) => [
+        m,
+        { enabled: true, supported: true, ...(dropout && { fault: 'modem_closed' }) },
+      ]),
+    ),
     services,
     last_heard,
   }

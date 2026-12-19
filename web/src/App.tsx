@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import ConnectionBanner from './ConnectionBanner.tsx'
-import { useConnectionLost } from './connection.ts'
+import { feedSlice, useConnectionLost, useFeedSlice } from './connection.ts'
+import { radioName, useCurrentRadio } from './currentRadio.ts'
 import ErrorBoundary from './ErrorBoundary.tsx'
 import { replace, usePathname } from './location.ts'
 import Palette from './Palette.tsx'
@@ -19,6 +20,8 @@ import StatusBar from './StatusBar.tsx'
 // chunk; their routes keep the placeholder page.
 const Prototype =
   import.meta.env.MODE === 'demo' ? lazy(() => import('./demo/prototypes/index.tsx')) : undefined
+
+const HOST = feedSlice('host')
 
 function Page({ route, path }: { route?: Route; path: string }) {
   if (route === undefined) {
@@ -61,9 +64,12 @@ export default function App() {
     if (to) replace(to + window.location.search + window.location.hash)
   }, [path])
 
+  // The hotspot's name leads the title (#186), so tabs and windows of two
+  // hotspots differ: `ferro-pi5 · FerroSpot`.
+  const name = radioName(useCurrentRadio(), useFeedSlice(HOST).snapshot?.host)
   useEffect(() => {
-    document.title = documentTitle(route)
-  }, [route])
+    document.title = documentTitle(route, name)
+  }, [route, name])
 
   // After in-app navigation, move focus to the new page's heading so screen
   // readers announce it and Tab starts from the page, as on a full load.

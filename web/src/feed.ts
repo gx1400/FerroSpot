@@ -84,6 +84,8 @@ export interface Radio {
   rx_frequency_hz: number
   tx_frequency_hz: number
   duplex: boolean
+  /** The DMR colour code, while DMR is enabled (#186). */
+  dmr_color_code?: number
 }
 
 /** One mode's state: enabled in the config, supported and faults from MMDVM-Host. */
@@ -98,6 +100,8 @@ export interface ModeState {
 export interface Snapshot {
   /** Whether the server's feed is connected to the MQTT broker. */
   connected: boolean
+  /** The hotspot's host name (#186): the host pill and the page title. */
+  host?: string
   mode?: string
   modem_open?: boolean
   modem_problem?: string

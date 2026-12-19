@@ -1,1 +1,1 @@
-Captured 2026-12-19T12:11Z from image `localhost/ferrospot:live` at commit `2ff0b2f`.
+Captured 2026-12-19T12:22Z from image `localhost/ferrospot:pills` at commit `c6296c2`.

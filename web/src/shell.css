@@ -482,6 +482,119 @@ main[data-kiosk] {
   }
 }
 
+/* Radio pills (#186): host and frequency are neutral (status colours stay
+ * for status), mode pills carry their link state's tone. Each is a 44 px
+ * button that opens its sheet. */
+.sb-pill-button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.pill-neutral {
+  color: var(--fg);
+  background: var(--sunken);
+  border-color: var(--border);
+}
+
+.sb-host {
+  flex: 0 1 auto;
+}
+
+.sb-host .pill {
+  max-width: 9rem;
+}
+
+.sb-host .pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-freq,
+.sb-long {
+  display: none;
+}
+
+.pill-value {
+  font-weight: 500;
+}
+
+.sb-more {
+  margin-left: 0.25rem;
+}
+
+.sb-customise {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.sb-customise:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+
+.pill-prefs {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pill-prefs legend {
+  margin-bottom: var(--space-2);
+  color: var(--muted);
+}
+
+.pill-pref {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+}
+
+.pill-pref input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+@media (min-width: 600px) {
+  .sb-freq {
+    display: inline-flex;
+  }
+}
+
+@media (min-width: 1024px) {
+  .sb-long {
+    display: inline;
+  }
+
+  .sb-short {
+    display: none;
+  }
+
+  .sb-host .pill {
+    max-width: 14rem;
+  }
+}
+
 /* A 44 px target around a pill the size of the others. */
 .sb-health {
   flex: none;
@@ -619,9 +732,19 @@ main[data-kiosk] {
   color: var(--hue, var(--mode-other));
 }
 
+/* Phones: with the Live and host pills in the bar, Now keeps the direction
+ * and the caller; the mode is in the Now card and the status sheet (#186). */
+.sb-now .mode-tag {
+  display: none;
+}
+
 @media (min-width: 600px) {
   .sb-target {
     display: inline;
+  }
+
+  .sb-now .mode-tag {
+    display: inline-flex;
   }
 }
 

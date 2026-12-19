@@ -229,6 +229,7 @@ const radioDecoder = object<Radio>({
   rx_frequency_hz: count,
   tx_frequency_hz: count,
   duplex: bool,
+  dmr_color_code: optional(count),
 })
 
 const modeStateDecoder = object<ModeState>({
@@ -239,6 +240,7 @@ const modeStateDecoder = object<ModeState>({
 
 const snapshotDecoder = object<Snapshot>({
   connected: bool,
+  host: optional(text()),
   mode: optional(text()),
   modem_open: optional(bool),
   modem_problem: optional(text()),
