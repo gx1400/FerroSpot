@@ -119,10 +119,10 @@ describe('live feed', () => {
     mockFetch({})
     render(<App />)
     const es = FakeEventSource.last
-    expect(es?.url).toBe('/api/v1/status/stream')
+    expect(es?.url).toBe('/api/v1/stream')
     expect(within(screen.getByTestId('feed')).getByText('Connecting')).toBeInTheDocument()
 
-    es?.emit('status', SNAPSHOT)
+    es?.emit('snapshot', { status: SNAPSHOT })
     expect(within(screen.getByTestId('feed')).getByText('Live')).toBeInTheDocument()
     expect(within(screen.getByTestId('modem')).getByText('Open')).toBeInTheDocument()
     expect(within(screen.getByTestId('mode')).getByText('DMR')).toBeInTheDocument()
@@ -157,7 +157,7 @@ describe('live feed', () => {
     mockFetch({})
     render(<App />)
     const es = FakeEventSource.last
-    es?.emit('status', { connected: false, services: {}, last_heard: [] })
+    es?.emit('snapshot', { status: { connected: false, services: {}, last_heard: [] } })
     expect(within(screen.getByTestId('feed')).getByText('Broker unreachable')).toBeInTheDocument()
     expect(screen.getByText('No radio activity yet.')).toBeInTheDocument()
     es?.emit('error')
@@ -191,7 +191,7 @@ describe('services card', () => {
       },
     })
     render(<App />)
-    FakeEventSource.last?.emit('status', SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     const row = (id: string) => screen.getByTestId(`service-${id}`)
     expect(
       await within(await screen.findByTestId('service-mqtt-broker')).findByText('Running'),
@@ -233,7 +233,7 @@ describe('radio and system split', () => {
   it('folds System to one line while everything is healthy', async () => {
     mockFetch(healthy)
     render(<App />)
-    FakeEventSource.last?.emit('status', SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     const summary = await screen.findByText('All OK')
     expect(summary.closest('[data-testid="system-summary"]')).toHaveAttribute('data-tone', 'ok')
     const system = screen.getByTestId('system')
@@ -248,7 +248,7 @@ describe('radio and system split', () => {
   it('opens and highlights System when something is degraded', async () => {
     mockFetch({ '/api/v1/config/status': { present: true, valid: true } })
     render(<App />)
-    FakeEventSource.last?.emit('status', SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     expect(await screen.findByText('1 problem')).toBeInTheDocument()
     const system = screen.getByTestId('system')
     expect(system).toHaveAttribute('data-degraded', 'true')
@@ -259,7 +259,7 @@ describe('radio and system split', () => {
   it('keeps a manual fold until the degraded state changes', async () => {
     mockFetch(healthy)
     render(<App />)
-    FakeEventSource.last?.emit('status', SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     await screen.findByText('All OK')
     const details = screen.getByTestId('system').querySelector('details')
     if (!details) throw new Error('System has no <details>')
@@ -269,19 +269,19 @@ describe('radio and system split', () => {
     }
     expect(details.open).toBe(false)
 
-    FakeEventSource.last?.emit('status', { ...SNAPSHOT, connected: false })
+    FakeEventSource.last?.emit('snapshot', { status: { ...SNAPSHOT, connected: false } })
     expect(details.open).toBe(true)
 
     // Still degraded: a new event must not undo the user's choice.
     toggle(false)
-    FakeEventSource.last?.emit('status', { ...SNAPSHOT, connected: false, mode: 'YSF' })
+    FakeEventSource.last?.emit('snapshot', { status: { ...SNAPSHOT, connected: false, mode: 'YSF' } })
     expect(details.open).toBe(false)
 
     toggle(true)
-    FakeEventSource.last?.emit('status', SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     expect(details.open).toBe(false)
 
-    FakeEventSource.last?.emit('status', { ...SNAPSHOT, connected: false })
+    FakeEventSource.last?.emit('snapshot', { status: { ...SNAPSHOT, connected: false } })
     expect(details.open).toBe(true)
   })
 

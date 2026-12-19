@@ -66,7 +66,7 @@ const BASE: Snapshot = {
   last_heard: [CALL],
 }
 
-const frame = (s: Snapshot) => FakeEventSource.last?.emit('status', s)
+const frame = (s: Snapshot) => FakeEventSource.last?.emit('snapshot', { status: s })
 const CARDS = ['now', 'activity', 'radio', 'networks', 'services', 'health'] as const
 
 /** Which cards rendered since the last call. */

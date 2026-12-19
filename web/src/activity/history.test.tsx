@@ -73,6 +73,22 @@ describe('the feed history', () => {
     expect(callHistory.get()).toEqual({ calls: [], ready: false, stream: 'connecting' })
   })
 
+  it('starts from the server history the stream sends (#146)', () => {
+    const stop = callHistory.subscribe(() => {})
+    const latest = makeCall(10)
+    const hour = [makeCall(10), makeCall(600, { from: 'K1ABC' }), makeCall(3000, { from: 'W1AW' })]
+    FakeEventSource.last!.emit('snapshot', {
+      status: { connected: true, services: {}, last_heard: [latest] },
+      history: { calls: hour },
+    })
+    expect(callHistory.get().calls.map((c) => c.from)).toEqual(['N0CALL', 'K1ABC', 'W1AW'])
+    // Later changes to the recent calls keep the older history.
+    const next = makeCall(1, { from: 'N0NEW' })
+    sendCalls([next, latest])
+    expect(callHistory.get().calls.map((c) => c.from)).toEqual(['N0NEW', 'N0CALL', 'K1ABC', 'W1AW'])
+    stop()
+  })
+
   it('useKeepHistory records without re-rendering; useCallHistory reads it', () => {
     let keeperRenders = 0
     function Keeper() {

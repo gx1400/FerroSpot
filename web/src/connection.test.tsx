@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { BACK_TEXT, LOST_TEXT, LOST_TITLE } from './ConnectionBanner.tsx'
-import { GRACE_MS } from './connection.ts'
+import { feedSource, GRACE_MS } from './connection.ts'
 import { isReachable, reportContact, subscribeContact } from './contact.ts'
 import { navigate } from './location.ts'
 
@@ -87,7 +87,7 @@ describe('lost-contact banner', () => {
   it('appears after the grace period with plain words and a next step', async () => {
     render(<App />)
     es().emit('open')
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     es().drop()
     await advance(GRACE_MS - 1)
     expect(banner()).toBeNull()
@@ -108,7 +108,7 @@ describe('lost-contact banner', () => {
 
   it('marks the live cards as not live while it shows', async () => {
     render(<App />)
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     expect(screen.queryAllByText('Not live: last known values')).toHaveLength(0)
     es().drop()
     await advance(GRACE_MS)
@@ -221,7 +221,7 @@ describe('lost-contact banner', () => {
     await advance(GRACE_MS * 2)
     expect(banner()).not.toBeNull()
     expect(screen.getByTestId('connection-status')).not.toHaveTextContent(BACK_TEXT)
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     expect(banner()).toBeNull()
     expect(screen.getByTestId('connection-status')).toHaveTextContent(BACK_TEXT)
   })
@@ -262,7 +262,7 @@ describe('heartbeat watchdog (#187)', () => {
   it('stays live while heartbeats arrive, with the details in its sheet', async () => {
     render(<App />)
     es().emit('open')
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     for (let i = 0; i < 4; i++) {
       await advance(5000)
       beat()
@@ -281,7 +281,7 @@ describe('heartbeat watchdog (#187)', () => {
   it('goes stale after two intervals, marks the cards, and recovers on the next event', async () => {
     render(<App />)
     es().emit('open')
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     await advance(9_999)
     expect(pill()).toHaveTextContent('Live')
     await advance(1)
@@ -312,7 +312,7 @@ describe('heartbeat watchdog (#187)', () => {
     render(<App />)
     const first = es()
     first.emit('open')
-    first.emit('status', SNAPSHOT)
+    first.emit('snapshot', { status: SNAPSHOT })
     await advance(30_000)
     expect(pill()).toHaveTextContent('Offline')
     // The browser never noticed: we closed it and reconnect with backoff.
@@ -338,7 +338,7 @@ describe('heartbeat watchdog (#187)', () => {
   it('Retry now reopens a silent stream at once', async () => {
     render(<App />)
     es().emit('open')
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     await advance(30_000)
     const stalled = FakeEventSource.all.length
     // Pretend our reconnect got as far as an open, silent stream.
@@ -391,7 +391,7 @@ describe('API contact', () => {
     render(<App />)
     await advance(0)
     expect(isReachable()).toBe(false)
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     expect(isReachable()).toBe(true)
   })
 
@@ -454,5 +454,57 @@ describe('contact store', () => {
     reportContact(false)
     expect(fn).toHaveBeenCalledTimes(2)
     reportContact(true)
+  })
+})
+
+describe('typed stream extras (#146)', () => {
+  const CALL = {
+    mode: 'DMR',
+    source: 'rf',
+    slot: 2,
+    from: 'N0CALL',
+    to: 'TG 91',
+    started: '2026-12-19T10:00:00Z',
+    duration_s: 3,
+    state: 'end',
+  }
+
+  it('keeps the history, and shows pushed health and config status without polling', async () => {
+    render(<App />)
+    es().emit('open')
+    await advance(0)
+    const asked = fetchMock.mock.calls.length
+    es().emit('snapshot', {
+      status: SNAPSHOT,
+      history: { calls: [CALL] },
+      health: { status: 'ok', version: '9.9.9', broker_connected: true },
+      config: { present: true, valid: false, error: 'Pushed: the config has a mistake.' },
+    })
+    expect(feedSource.get().history).toEqual([CALL])
+    await advance(0)
+    expect(screen.getAllByText(/Pushed: the config has a mistake/).length).toBeGreaterThan(0)
+    // A later status keeps the history it doesn't carry.
+    es().emit('snapshot', { status: { ...SNAPSHOT, mode: 'YSF' } })
+    expect(feedSource.get().history).toEqual([CALL])
+    // Health and config status aren't polled: no request for them in the
+    // next minutes (the services' run state still is, every 3 s).
+    const polled = () =>
+      fetchMock.mock.calls.filter(([p]) => p === '/api/v1/health' || p === '/api/v1/config/status')
+        .length
+    const before = polled()
+    await advance(120_000)
+    expect(polled()).toBe(before)
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(asked)
+  })
+
+  it('refreshes the run state when an apply finishes', async () => {
+    render(<App />)
+    es().emit('snapshot', { status: SNAPSHOT })
+    await advance(0)
+    const services = () => fetchMock.mock.calls.filter(([p]) => p === '/api/v1/services').length
+    const before = services()
+    es().emit('apply', { applied: true, restarted: ['dmrgateway'] })
+    await advance(0)
+    expect(services()).toBe(before + 1)
   })
 })

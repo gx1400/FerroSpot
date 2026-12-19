@@ -1,16 +1,41 @@
-// The live feed's connection: one EventSource, frames checked by
-// `decodeSnapshot`, and a reconnect of our own when the browser gives up.
+// The live feed's connection: one EventSource on the typed stream (#146,
+// decision 44), events applied to the last snapshot (events.ts) and checked
+// by the decoders, and a reconnect of our own when the browser gives up.
+//
+// The server sends a `snapshot` first, then only what changed (`call`,
+// `modem`, `link`, `health`, `service`, `config`, `apply`) and a `heartbeat`
+// every 5 s. Changes are applied as they come and decoded once per animation
+// frame, so a burst of RSSI updates costs one render. When the browser
+// reconnects by itself it sends the last event id back (`Last-Event-ID`) and
+// the server replays what was missed, or sends a fresh snapshot.
 //
 // Browsers retry an EventSource by themselves after a network drop, but not
 // after an error reply (a proxy's 502, a 503 while the Pi starts): then the
 // source is CLOSED for good. Without a retry here, the page would say
-// "Reconnecting" forever (#62).
-import { decodeHeartbeat, decodeSnapshot } from './decode.ts'
-import type { Heartbeat, Snapshot, StreamState } from './feed.ts'
+// "Reconnecting" forever (#62). That new source starts with a fresh snapshot.
+import type { ConfigStatus, Health } from './api.ts'
+import {
+  decodeConfigStatus,
+  decodeHealth,
+  decodeHeartbeat,
+  decodeHistoryCalls,
+  decodeSnapshot,
+} from './decode.ts'
+import { applyEvent, STATUS_EVENTS, type RawStatus } from './events.ts'
+import type { Call, Heartbeat, Snapshot, StreamState } from './feed.ts'
 
 export interface StreamHandlers {
-  /** A frame that passed the checks. */
+  /** The status after a `snapshot` event, or after the changes of one frame,
+   * once it passed the checks. */
   snapshot(s: Snapshot): void
+  /** The call history a `snapshot` event carries (#146), newest first. */
+  history?(calls: Call[]): void
+  /** The hotspot's health, from a `snapshot` or `health` event. */
+  health?(h: Health): void
+  /** The config status, from a `snapshot` or `config` event. */
+  config?(c: ConfigStatus): void
+  /** A config apply finished (`apply` event): REST data may have changed. */
+  apply?(): void
   /** A `heartbeat` event (#187); `undefined` when its data failed the
    * checks: it still shows the stream is alive. */
   heartbeat?(b: Heartbeat | undefined): void
@@ -35,6 +60,14 @@ export function retryDelay(attempt: number, random: () => number = Math.random):
   return Math.round(base * (1 - 0.2 * random()))
 }
 
+/** Run `fn` before the next paint; a hidden tab runs it when shown again. */
+export type FrameScheduler = (fn: () => void) => void
+
+const nextFrame: FrameScheduler = (fn) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn)
+  else setTimeout(fn, 16)
+}
+
 export interface StreamControl {
   /** Close for good. */
   close(): void
@@ -46,29 +79,88 @@ export interface StreamControl {
   stall(): void
 }
 
-/** Open the stream at `url`. */
-export function openStatusStream(url: string, on: StreamHandlers): StreamControl {
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/** Open the stream at `url`. `frame` batches changes (tests pass their own). */
+export function openStatusStream(
+  url: string,
+  on: StreamHandlers,
+  frame: FrameScheduler = nextFrame,
+): StreamControl {
   let es: EventSource | undefined
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+  /** The status as last checked, and with the changes since. */
+  let good: RawStatus | undefined
+  let latest: RawStatus | undefined
+  let scheduled = false
+
+  const unreadable = (what: string, err: unknown) => {
+    console.warn(`live feed: unreadable ${what}`, err)
+    on.unreadable()
+  }
+
+  /** Decode the status with this frame's changes; on failure keep the last
+   * good one and drop the changes. */
+  const flush = () => {
+    scheduled = false
+    if (stopped || latest === undefined || latest === good) return
+    let snapshot: Snapshot
+    try {
+      snapshot = decodeSnapshot(latest)
+    } catch (err) {
+      latest = good
+      unreadable('event', err)
+      return
+    }
+    good = latest
+    on.snapshot(snapshot)
+  }
+
+  const onSnapshot = (data: unknown) => {
+    if (!isObject(data)) throw new TypeError('snapshot: expected an object')
+    const snapshot = decodeSnapshot(data.status)
+    // Checked: from now on events apply to this.
+    good = latest = data.status as RawStatus
+    attempt = 0
+    on.snapshot(snapshot)
+    const history = isObject(data.history) ? data.history.calls : undefined
+    if (history !== undefined) on.history?.(decodeHistoryCalls(history))
+    if (isObject(data.health)) on.health?.(decodeHealth(data.health))
+    if (isObject(data.config)) on.config?.(decodeConfigStatus(data.config))
+  }
 
   const connect = () => {
     timer = undefined
     const source = new EventSource(url)
     es = source
-    source.addEventListener('status', (ev) => {
-      let snapshot: Snapshot
-      try {
-        snapshot = decodeSnapshot(JSON.parse((ev as MessageEvent<string>).data))
-      } catch (err) {
-        console.warn('live feed: unreadable frame', err)
-        on.unreadable()
-        return
-      }
-      attempt = 0
-      on.snapshot(snapshot)
-    })
+    const listen = (name: string, handle: (data: unknown) => void) =>
+      source.addEventListener(name, (ev) => {
+        if (source !== es) return
+        try {
+          handle(JSON.parse((ev as MessageEvent<string>).data))
+        } catch (err) {
+          unreadable(name, err)
+        }
+      })
+    listen('snapshot', onSnapshot)
+    for (const name of STATUS_EVENTS) {
+      listen(name, (data) => {
+        // Before the first snapshot there is nothing to apply it to; the
+        // server always sends one first.
+        if (latest === undefined) return
+        latest = applyEvent(latest, name, data)
+        if (name === 'health' && isObject(data)) on.health?.(decodeHealth(data))
+        if (!scheduled && latest !== good) {
+          scheduled = true
+          frame(flush)
+        }
+      })
+    }
+    listen('config', (data) => on.config?.(decodeConfigStatus(data)))
+    listen('apply', () => on.apply?.())
     source.addEventListener('heartbeat', (ev) => {
       let beat: Heartbeat | undefined
       try {

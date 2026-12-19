@@ -3,10 +3,11 @@
 // `HistorySource`, so the live stream's server-side history (#146) can
 // replace the source below without touching the screens.
 //
-// Today's source is the status feed: each snapshot carries the most recent
-// calls only (`last_heard`), so this keeps the calls that scroll out of it
-// while the app is open, up to `HISTORY_CAP`. Nothing is written to disk or
-// survives a reload.
+// The source is the live stream (#146): its `snapshot` event carries the
+// server's history (the last hour of calls, `feed.history`), and each change
+// after that updates the most recent calls (`last_heard`). This keeps both,
+// with the calls that scroll out of `last_heard` while the app is open, up
+// to `HISTORY_CAP`. Nothing is written to disk in the browser.
 import { feedSource } from '../connection.ts'
 import type { Call, StreamState } from '../feed.ts'
 import { createStore, useStore, type Store } from '../store.ts'
@@ -46,9 +47,16 @@ export function mergeHistory(kept: readonly Call[], latest: readonly Call[], cap
 function feedHistory(): HistorySource {
   let kept: readonly Call[] = []
   let seen: readonly Call[] | undefined
+  let seenHistory: readonly Call[] | undefined
   const store: Store<CallHistory> = createStore(EMPTY, () => {
     const sync = () => {
       const feed = feedSource.get()
+      // The server's history first: it is the whole truth for its hour.
+      if (feed.history && feed.history !== seenHistory) {
+        seenHistory = feed.history
+        kept = mergeHistory(kept, feed.history)
+        seen = undefined
+      }
       const latest = feed.snapshot?.last_heard
       // `share` keeps the list's identity while it is unchanged (connection.ts).
       if (latest && latest !== seen) {
@@ -66,7 +74,7 @@ function feedHistory(): HistorySource {
     return () => {
       stop()
       kept = []
-      seen = undefined
+      seen = seenHistory = undefined
       store.set(EMPTY)
     }
   })

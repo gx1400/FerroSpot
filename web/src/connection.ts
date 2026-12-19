@@ -8,7 +8,8 @@
 // it reads change (`useFeedSlice`), not on every frame.
 import { recheckSession } from './auth/session.ts'
 import { isReachable, reportContact, subscribeContact } from './contact.ts'
-import { fetchHealth } from './queries.ts'
+import { CONFIG_STATUS_KEY, fetchHealth, HEALTH_KEY, SERVICES_KEY } from './queries.ts'
+import { invalidate, setQueryData } from './query.ts'
 import { STREAM_URL, type Feed, type FeedOf, type Heartbeat, type Snapshot } from './feed.ts'
 import { shareSnapshot } from './share.ts'
 import { createStore, useStore } from './store.ts'
@@ -186,13 +187,21 @@ function start() {
       // A frame equal to the last one, on an open feed, changes the feed
       // nothing (only the link's last-event time).
       if (prev.stream !== 'open' || prev.snapshot !== next || prev.unreadable) {
-        set({ feed: { stream: 'open', snapshot: next }, link })
+        const feed: Feed = { stream: 'open', snapshot: next }
+        if (prev.history) feed.history = prev.history
+        set({ feed, link })
       } else {
         set({ link })
       }
       armWatchdog()
       update()
     },
+    history: (calls) => set({ feed: { ...store.get().feed, history: calls } }),
+    health: (h) => setQueryData(HEALTH_KEY, h),
+    config: (c) => setQueryData(CONFIG_STATUS_KEY, c),
+    // Restarts change the run state at once; the next `service` check is up
+    // to 5 s away (decision 44).
+    apply: () => invalidate(SERVICES_KEY),
     heartbeat: (beat) => {
       feedDown = false
       reportContact(true)

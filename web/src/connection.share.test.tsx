@@ -34,7 +34,7 @@ const CALL = {
   state: 'end',
 }
 const frame = (services: Record<string, string> = { 'mmdvm-host': '2026-12-18T10:00:00Z' }) =>
-  JSON.stringify({ connected: true, services, last_heard: [CALL] })
+  JSON.stringify({ status: { connected: true, services, last_heard: [CALL] } })
 
 const seen: Feed[] = []
 function Probe() {
@@ -59,10 +59,10 @@ describe('shared feed frames', () => {
   it('does not render again for a frame equal to the last one', () => {
     const { unmount } = render(<Probe />)
     es().emit('open')
-    es().emit('status', frame())
+    es().emit('snapshot', frame())
     const renders = seen.length
     const feed = last()
-    es().emit('status', frame())
+    es().emit('snapshot', frame())
     expect(seen.length).toBe(renders)
     expect(last()).toBe(feed)
     unmount()
@@ -70,9 +70,9 @@ describe('shared feed frames', () => {
 
   it('keeps the unchanged calls when only a service timestamp moves', () => {
     const { unmount } = render(<Probe />)
-    es().emit('status', frame())
+    es().emit('snapshot', frame())
     const calls = last().snapshot!.last_heard
-    es().emit('status', frame({ 'mmdvm-host': '2026-12-18T10:00:09Z' }))
+    es().emit('snapshot', frame({ 'mmdvm-host': '2026-12-18T10:00:09Z' }))
     expect(last().snapshot!.services['mmdvm-host']).toBe('2026-12-18T10:00:09Z')
     expect(last().snapshot!.last_heard).toBe(calls)
     unmount()
@@ -81,14 +81,14 @@ describe('shared feed frames', () => {
   it('an equal frame still clears an unreadable one, and opens the feed', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { unmount } = render(<Probe />)
-    es().emit('status', frame())
-    es().emit('status', '{not json')
+    es().emit('snapshot', frame())
+    es().emit('snapshot', '{not json')
     expect(last().unreadable).toBe(true)
-    es().emit('status', frame())
+    es().emit('snapshot', frame())
     expect(last().unreadable).toBeUndefined()
     es().emit('error')
     expect(last().stream).toBe('error')
-    es().emit('status', frame())
+    es().emit('snapshot', frame())
     expect(last().stream).toBe('open')
     unmount()
   })

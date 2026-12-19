@@ -9,6 +9,7 @@ import {
   clearQueries,
   fetchQuery,
   invalidate,
+  setQueryData,
   TIMEOUT_TEXT,
   useQuery,
   type QueryOptions,
@@ -279,6 +280,34 @@ describe('invalidate', () => {
     invalidate('k')
     invalidate('never-read')
     expect(mount('k', fetcher).result.current.state).toBe('loading')
+  })
+})
+
+describe('setQueryData (#146)', () => {
+  it('shows pushed data at once and drops an older request in flight', async () => {
+    const { fetcher, calls } = manual()
+    const { result } = mount('k', fetcher)
+    act(() => setQueryData('k', 'pushed'))
+    expect(result.current).toEqual({ state: 'ok', data: 'pushed' })
+    expect(calls[0]?.signal.aborted).toBe(true)
+    await act(async () => calls[0]?.resolve('stale'))
+    expect(result.current).toEqual({ state: 'ok', data: 'pushed' })
+  })
+
+  it('keeps data nobody reads for the next reader, then forgets it', async () => {
+    setQueryData('k', 'pushed')
+    const { fetcher, calls } = manual()
+    const { result, unmount } = mount('k', fetcher)
+    // Shown at once; the reader still fetches its own copy.
+    expect(result.current).toEqual({ state: 'ok', data: 'pushed' })
+    await act(async () => calls[0]?.resolve('fresh'))
+    expect(result.current).toEqual({ state: 'ok', data: 'fresh' })
+    unmount()
+    setQueryData('other', 1)
+    await advance(CACHE_MS)
+    const late = manual()
+    const again = mount('other', late.fetcher)
+    expect(again.result.current).toEqual({ state: 'loading' })
   })
 })
 

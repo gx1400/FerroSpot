@@ -4,6 +4,7 @@
 // card shows it.
 import { getServices, type RunState, type ServicesReply } from './api.ts'
 import { age } from './format.ts'
+import { SERVICES_KEY } from './queries.ts'
 import { useQuery } from './query.ts'
 import { summaryStatus, type Status } from './status.ts'
 
@@ -132,7 +133,7 @@ const NO_RUNS: ServiceRun[] = []
  * card then falls back to the feed); not cached once the card is gone, for
  * the same reason. */
 export function useServiceRuns(): ServiceRun[] {
-  const runs = useQuery('services', fetchRuns, {
+  const runs = useQuery(SERVICES_KEY, fetchRuns, {
     refetchMs: SERVICES_REFRESH_MS,
     timeoutMs: SERVICES_TIMEOUT_MS,
     timeoutMessage: SERVICES_TIMEOUT_MESSAGE,

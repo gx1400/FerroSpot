@@ -74,23 +74,23 @@ afterEach(() => {
 describe('bad live-feed data', () => {
   it('keeps the last good snapshot and says the update was unreadable', () => {
     render(<App />)
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     expect(within(feedRow()).getByText('Live')).toBeInTheDocument()
 
-    es().emitRaw('status', '{"connected": tru')
+    es().emitRaw('snapshot', '{"status": {"connected": tru')
     expect(within(feedRow()).getByText('Unreadable update')).toBeInTheDocument()
     expect(within(feedRow()).getByText(/Showing the last good data\. Reload the page/)).toBeVisible()
     expect(within(screen.getByTestId('mode')).getByText('DMR')).toBeInTheDocument()
     expect(heardRows()).toHaveLength(1)
 
-    es().emit('status', { ...SNAPSHOT, mode: 'YSF' })
+    es().emit('snapshot', { status: { ...SNAPSHOT, mode: 'YSF' } })
     expect(within(feedRow()).getByText('Live')).toBeInTheDocument()
     expect(within(screen.getByTestId('mode')).getByText('YSF')).toBeInTheDocument()
   })
 
   it('says so before any good snapshot arrived', () => {
     render(<App />)
-    es().emit('status', { connected: true })
+    es().emit('snapshot', { status: { connected: true } })
     expect(within(feedRow()).getByText('Unreadable update')).toBeInTheDocument()
     expect(
       within(feedRow()).getByText('Reload the page; if this keeps happening, update FerroSpot.'),
@@ -107,8 +107,8 @@ describe('bad live-feed data', () => {
     ['services as a list', { ...SNAPSHOT, services: [1, 2] }],
   ])('never blanks the page for %s', (_, frame) => {
     render(<App />)
-    es().emit('status', SNAPSHOT)
-    es().emit('status', frame)
+    es().emit('snapshot', { status: SNAPSHOT })
+    es().emit('snapshot', { status: frame })
     expect(screen.getByRole('heading', { name: 'Activity' })).toBeInTheDocument()
     expect(screen.queryByTestId('crash')).toBeNull()
     expect(within(feedRow()).getByText('Unreadable update')).toBeInTheDocument()
@@ -119,10 +119,12 @@ describe('bad live-feed data', () => {
 describe('text from the air', () => {
   it('shows callers without BiDi tricks, isolated from the DMR ID', () => {
     render(<App />)
-    es().emit('status', {
-      ...SNAPSHOT,
-      ysf_link: 'FCS\u202e00290',
-      last_heard: [{ ...CALL, from: '\u202eLLAC0N\u0007', to: 'TG\n91' }],
+    es().emit('snapshot', {
+      status: {
+        ...SNAPSHOT,
+        ysf_link: 'FCS\u202e00290',
+        last_heard: [{ ...CALL, from: '\u202eLLAC0N\u0007', to: 'TG\n91' }],
+      },
     })
     const [row] = heardRows()
     if (!row) throw new Error('no call row')
@@ -139,7 +141,7 @@ describe('text from the air', () => {
     const services: Record<string, string> = { ...SNAPSHOT.services }
     for (let i = 0; i < MAX_EXTRA_SERVICES + 40; i++) services[`flood-${i}`] = 'x'
     render(<App />)
-    es().emit('status', { ...SNAPSHOT, services })
+    es().emit('snapshot', { status: { ...SNAPSHOT, services } })
     const list = screen.getByRole('region', { name: 'Services' })
     expect(within(list).getAllByRole('term')).toHaveLength(3 + MAX_EXTRA_SERVICES + 1)
     expect(within(screen.getByTestId('service-hidden')).getByText('40 more not shown')).toBeVisible()
@@ -148,7 +150,7 @@ describe('text from the air', () => {
   it('renders two identical calls without a key clash', () => {
     const error = vi.spyOn(console, 'error')
     render(<App />)
-    es().emit('status', { ...SNAPSHOT, last_heard: [CALL, CALL, { ...CALL, state: 'end' }] })
+    es().emit('snapshot', { status: { ...SNAPSHOT, last_heard: [CALL, CALL, { ...CALL, state: 'end' }] } })
     expect(heardRows()).toHaveLength(3)
     expect(error.mock.calls.flat().join(' ')).not.toMatch(/same key/)
   })
@@ -157,7 +159,7 @@ describe('text from the air', () => {
 describe('a dropped feed', () => {
   it('stops the On air timer and marks the call as not known', () => {
     render(<App />)
-    es().emit('status', SNAPSHOT)
+    es().emit('snapshot', { status: SNAPSHOT })
     const [row] = heardRows()
     expect(row).toHaveAttribute('data-active', 'true')
     expect(within(row as HTMLElement).getByText(/On air/)).toBeInTheDocument()
@@ -177,7 +179,7 @@ describe('a dropped feed', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0)
     render(<App />)
     const first = es()
-    first.emit('status', SNAPSHOT)
+    first.emit('snapshot', { status: SNAPSHOT })
     first.readyState = 2
     first.emit('error')
     expect(within(feedRow()).getByText('Disconnected')).toBeInTheDocument()
@@ -193,13 +195,15 @@ describe('time that ticks', () => {
     vi.useFakeTimers()
     const start = Date.now()
     render(<App />)
-    es().emit('status', {
-      ...SNAPSHOT,
-      services: {
-        'mmdvm-host': new Date(start).toISOString(),
-        'dmr-gateway': new Date(start).toISOString(),
+    es().emit('snapshot', {
+      status: {
+        ...SNAPSHOT,
+        services: {
+          'mmdvm-host': new Date(start).toISOString(),
+          'dmr-gateway': new Date(start).toISOString(),
+        },
+        last_heard: [{ ...CALL, started: new Date(start).toISOString() }],
       },
-      last_heard: [{ ...CALL, started: new Date(start).toISOString() }],
     })
     // Let the first REST requests settle: their timeouts are not per-row timers.
     await act(() => vi.advanceTimersByTimeAsync(0))

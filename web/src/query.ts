@@ -219,6 +219,21 @@ export function invalidate(key: string): void {
   }
 }
 
+/** Put `data` in the cache for `key` (the live stream sent it, #146): every
+ * reader shows it at once. A request in flight is dropped, as it may be
+ * older. With no reader the data is kept for the next one, which still
+ * fetches when it mounts. */
+export function setQueryData<T>(key: string, data: T): void {
+  let e = cache.get(key)
+  if (!e) {
+    e = { key, fetcher: () => Promise.resolve(data), options: {}, state: LOADING, listeners: new Set() }
+    cache.set(key, e)
+    scheduleGc(e)
+  }
+  cancel(e)
+  setState(e, { state: 'ok', data })
+}
+
 /** Forget everything and stop every request and timer (tests). */
 export function clearQueries(): void {
   for (const e of cache.values()) {

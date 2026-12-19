@@ -24,7 +24,7 @@ export class FakeEventSource {
 /** Push a snapshot holding `calls` through the last opened stream. */
 export function sendCalls(calls: Call[]): void {
   const snapshot: Snapshot = { connected: true, services: {}, last_heard: calls }
-  FakeEventSource.last!.emit('status', snapshot)
+  FakeEventSource.last!.emit('snapshot', { status: snapshot })
 }
 
 /** Push `calls` (newest first, any number) as a run of snapshots of at

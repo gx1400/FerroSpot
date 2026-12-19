@@ -3,7 +3,8 @@
 // status stream are faked; nothing leaves the browser. Loaded by `main.tsx`
 // in `vite build --mode demo` only, so normal builds don't contain it.
 import type { ConfigStatus, Health } from '../api.ts'
-import { STREAM_URL } from '../feed.ts'
+import { sameCall } from '../events.ts'
+import { STREAM_URL, type Snapshot } from '../feed.ts'
 import { snapshotAt } from './scenario.ts'
 
 /** Present in the demo bundle only; CI checks normal builds don't contain it. */
@@ -100,7 +101,65 @@ export function demoResponse(method: string, path: string, now = Date.now()): Re
   return json({ error: 'Not available in the demo' }, 404)
 }
 
-/** EventSource for the status stream: a snapshot every second while it changes. */
+/** One typed stream event (decision 44). */
+export interface DemoEvent {
+  name: string
+  data: unknown
+}
+
+const modemPart = (s: Snapshot) => ({
+  mode: s.mode ?? null,
+  modem_open: s.modem_open ?? null,
+  modem_problem: s.modem_problem ?? null,
+  modem: s.modem ?? null,
+  radio: s.radio ?? null,
+  modes: s.modes ?? null,
+  station: s.station ?? null,
+})
+
+const linkPart = (s: Snapshot) => ({
+  ysf_link: s.ysf_link ?? null,
+  dmr_networks: s.dmr_networks ?? null,
+  ysf_gateway: s.ysf_gateway ?? null,
+})
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The events the server would send between two snapshots (`Hub::changed`
+ * in `stream.rs`): each new or changed call oldest first, then `modem`,
+ * `link` and `health` when their fields changed. */
+export function demoEvents(prev: Snapshot, next: Snapshot): DemoEvent[] {
+  const out: DemoEvent[] = []
+  for (const call of [...next.last_heard].reverse()) {
+    const old = prev.last_heard.find((c) => sameCall(c, call))
+    if (old && same(old, call)) continue
+    let action: string
+    if (!old) action = call.state === 'start' ? 'start' : 'end'
+    else action = old.state === 'start' && call.state !== 'start' ? 'end' : 'update'
+    out.push({ name: 'call', data: { action, call } })
+  }
+  if (!same(modemPart(prev), modemPart(next))) out.push({ name: 'modem', data: modemPart(next) })
+  if (!same(linkPart(prev), linkPart(next))) out.push({ name: 'link', data: linkPart(next) })
+  if (prev.connected !== next.connected) {
+    out.push({ name: 'health', data: { ...health, broker_connected: next.connected } })
+  }
+  return out
+}
+
+/** The stream's first event: the status, the history it has (the demo's
+ * calls) and the REST status a page would otherwise fetch. */
+export function demoSnapshot(status: Snapshot): unknown {
+  return {
+    status,
+    history: { calls: status.last_heard, minutes: [], samples: [] },
+    health: { ...health, broker_connected: status.connected },
+    config: configStatus,
+    services: null,
+  }
+}
+
+/** EventSource for the typed stream: a `snapshot`, then each second the
+ * events for what changed, with ids, and a `heartbeat` every 5 s. */
 export class DemoEventSource extends EventTarget {
   static readonly CONNECTING = 0
   static readonly OPEN = 1
@@ -116,7 +175,9 @@ export class DemoEventSource extends EventTarget {
   onerror: ((ev: Event) => void) | null = null
   private timer: ReturnType<typeof setInterval> | undefined
   private beat: ReturnType<typeof setInterval> | undefined
-  private last = ''
+  private last: Snapshot | undefined
+  private seq = 0
+  lastEventId = ''
 
   constructor(url: string | URL) {
     super()
@@ -147,13 +208,24 @@ export class DemoEventSource extends EventTarget {
     this.dispatch(new MessageEvent('heartbeat', { data }))
   }
 
+  private send(name: string, data: unknown) {
+    this.lastEventId = `demo-${++this.seq}`
+    this.dispatch(
+      new MessageEvent(name, { data: JSON.stringify(data), lastEventId: this.lastEventId }),
+    )
+  }
+
   private tick() {
     if (Date.now() >= stallAt) return
-    const data = JSON.stringify(snapshotAt(Date.now()))
-    // The server only sends on change; so does the demo.
-    if (data === this.last) return
-    this.last = data
-    this.dispatch(new MessageEvent('status', { data }))
+    const next = snapshotAt(Date.now())
+    const prev = this.last
+    this.last = next
+    if (!prev) {
+      this.send('snapshot', demoSnapshot(next))
+      return
+    }
+    // The server only sends what changed; so does the demo.
+    for (const ev of demoEvents(prev, next)) this.send(ev.name, ev.data)
   }
 
   close() {

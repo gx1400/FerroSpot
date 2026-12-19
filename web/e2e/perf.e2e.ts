@@ -68,13 +68,24 @@ test('a new simulated call is on screen within the budget', async ({ page }) => 
     window.EventSource = class extends Orig {
       constructor(url: string | URL, init?: EventSourceInit) {
         super(url, init)
-        this.addEventListener('status', (ev) => {
+        type C = { started: string; from: string }
+        const note = (c: C | undefined) => {
+          if (c) w.__sse.push({ t: Date.now(), started: c.started, from: c.from })
+        }
+        // The typed stream (#146): the newest call in the snapshot, then
+        // each call as it starts.
+        this.addEventListener('snapshot', (ev) => {
           try {
-            const s = JSON.parse((ev as MessageEvent<string>).data) as {
-              last_heard: { started: string; from: string }[]
-            }
-            const c = s.last_heard[0]
-            if (c) w.__sse.push({ t: Date.now(), started: c.started, from: c.from })
+            const s = JSON.parse((ev as MessageEvent<string>).data) as { status: { last_heard: C[] } }
+            note(s.status.last_heard[0])
+          } catch {
+            // ignore
+          }
+        })
+        this.addEventListener('call', (ev) => {
+          try {
+            const e = JSON.parse((ev as MessageEvent<string>).data) as { action: string; call: C }
+            if (e.action === 'start') note(e.call)
           } catch {
             // ignore
           }

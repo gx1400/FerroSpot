@@ -94,7 +94,7 @@ afterEach(() => {
 })
 
 const activity = () => screen.getByRole('region', { name: 'Activity' })
-const feed = (data: unknown = SNAP) => FakeEventSource.last?.emit('status', data)
+const feed = (data: unknown = SNAP) => FakeEventSource.last?.emit('snapshot', { status: data })
 
 describe('device class', () => {
   it('maps the width to phone, tablet or desktop; desktop without matchMedia', () => {

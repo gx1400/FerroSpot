@@ -18,8 +18,8 @@ class FakeEventSource {
   }
   close() {}
   emit(data: unknown) {
-    const ev = new MessageEvent('status', { data: JSON.stringify(data) })
-    act(() => this.listeners.get('status')?.forEach((fn) => fn(ev)))
+    const ev = new MessageEvent('snapshot', { data: JSON.stringify({ status: data }) })
+    act(() => this.listeners.get('snapshot')?.forEach((fn) => fn(ev)))
   }
 }
 
