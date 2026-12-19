@@ -1,7 +1,8 @@
 // Load budgets per route, and live-feed latency, on a low-end phone over weak
 // Wi-Fi (BUDGETS.device). The Pi is headless; this is the device people
 // actually look at the dashboard with.
-import { expect, test, type Page } from '@playwright/test'
+import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test'
+import { AUTH_STATE } from './auth.ts'
 import { BUDGETS } from './budgets.ts'
 import {
   countTransferredBytes,
@@ -12,13 +13,29 @@ import {
   report,
   waitForCalls,
 } from './lib/browser.ts'
-import { formatBytes, longestTask, QUIET_WINDOW_MS, timeToInteractive } from './lib/metrics.ts'
+import {
+  formatBytes,
+  LOAD_SAMPLES,
+  longestTask,
+  medianLoad,
+  QUIET_WINDOW_MS,
+  timeToInteractive,
+  type LoadSample,
+} from './lib/metrics.ts'
 import { ROUTES, type Route } from './routes.ts'
 import { TARGETS } from './targets.ts'
 
+/** The options `playwright.config.ts`'s `use` gives every test's context:
+ * a context the test opens itself doesn't get them. */
+function contextOptions(): BrowserContextOptions {
+  const { defaultBrowserType, ...device } = devices['Desktop Chrome']
+  void defaultBrowserType // a project setting, not a context option
+  return { ...device, storageState: AUTH_STATE }
+}
+
 /** First load of `route` on the emulated phone: paint, time to interactive
- * (waited for up to 20 s), longest task and bytes, reported on the test. */
-async function measureLoad(page: Page, route: Route) {
+ * (waited for up to 20 s), longest task and bytes. */
+async function measureLoad(page: Page, route: Route): Promise<LoadSample> {
   const cdp = await emulatePhone(page)
   const bytes = countTransferredBytes(cdp)
   await recordTimings(page)
@@ -33,25 +50,49 @@ async function measureLoad(page: Page, route: Route) {
     await page.waitForTimeout(500)
     t = await readTimings(page)
   }
-  const m = { lcp: t.lcp, tti, longest: longestTask(t.longTasks), total: bytes() }
-  report('LCP', m.lcp, ' ms')
-  report('interactive', m.tti ?? Number.NaN, ' ms')
-  report('longest task', m.longest, ' ms')
-  report('transferred', formatBytes(m.total))
-  return m
+  return { lcp: t.lcp, tti, longest: longestTask(t.longTasks), total: bytes() }
+}
+
+/** One load in a fresh context (no cache, storage or scripts left from the
+ * last), reported as sample `n`. The config's `trace: 'retain-on-failure'`
+ * traces this context too, so a failed test keeps every load's trace. */
+async function sampleLoad(browser: Browser, route: Route, n: number): Promise<LoadSample> {
+  const context = await browser.newContext(contextOptions())
+  try {
+    const m = await measureLoad(await context.newPage(), route)
+    report(`LCP #${n}`, m.lcp, ' ms')
+    report(`interactive #${n}`, m.tti ?? Number.NaN, ' ms')
+    report(`longest task #${n}`, m.longest, ' ms')
+    report(`transferred #${n}`, formatBytes(m.total))
+    return m
+  } finally {
+    await context.close()
+  }
 }
 
 test.describe('first load on a low-end phone', () => {
   for (const route of ROUTES) {
-    test(`${route.name} (${route.path}) is fast`, async ({ page }) => {
-      const m = await measureLoad(page, route)
+    test(`${route.name} (${route.path}) is fast`, async ({ browser }) => {
+      // LOAD_SAMPLES loads, so three times the usual time (#253).
+      test.slow()
+      const samples: LoadSample[] = []
+      for (let n = 1; n <= LOAD_SAMPLES; n++) samples.push(await sampleLoad(browser, route, n))
+      // The timing budgets apply to the median of the loads (decision 23, #253).
+      const m = medianLoad(samples)
+      report('LCP', m.lcp, ' ms')
+      report('interactive', m.tti ?? Number.NaN, ' ms')
+      report('longest task', m.longest, ' ms')
+      report('transferred', formatBytes(m.total))
       const b = BUDGETS.load
-      expect.soft(m.lcp, 'largest contentful paint (ms)').toBeLessThanOrEqual(b.lcpMs)
+      expect.soft(m.lcp, 'largest contentful paint, median (ms)').toBeLessThanOrEqual(b.lcpMs)
       // Every route, the dashboard included while calls arrive (#154).
-      expect.soft(m.tti, 'time to interactive (ms)').toBeDefined()
-      expect.soft(m.tti ?? Infinity, 'time to interactive (ms)').toBeLessThanOrEqual(b.interactiveMs)
-      expect.soft(m.longest, 'longest main-thread task (ms)').toBeLessThanOrEqual(b.longTaskMs)
-      expect.soft(m.total, 'bytes transferred on first load').toBeLessThanOrEqual(b.firstLoadBytes)
+      expect.soft(m.tti, 'time to interactive, median (ms)').toBeDefined()
+      expect.soft(m.tti ?? Infinity, 'time to interactive, median (ms)').toBeLessThanOrEqual(b.interactiveMs)
+      expect.soft(m.longest, 'longest main-thread task, median (ms)').toBeLessThanOrEqual(b.longTaskMs)
+      // Bytes don't depend on the runner: every load is checked.
+      samples.forEach((s, i) =>
+        expect.soft(s.total, `bytes transferred on load ${i + 1}`).toBeLessThanOrEqual(b.firstLoadBytes),
+      )
     })
   }
 })

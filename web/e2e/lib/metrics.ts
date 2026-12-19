@@ -84,3 +84,39 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
   return `${(bytes / 1024 / 1024).toFixed(2)} MiB`
 }
+
+/** One first load of a route, as `perf.e2e.ts` measures it. `tti` is missing
+ * when the page never went quiet in the time allowed. */
+export interface LoadSample {
+  lcp: number
+  tti: number | undefined
+  longest: number
+  total: number
+}
+
+/** Loads per route; the timing budgets apply to their median (#253), so one
+ * slow runner sample doesn't fail a PR. */
+export const LOAD_SAMPLES = 3
+
+/** Middle value (the mean of the two middle ones for an even count); NaN for
+ * none. */
+export function median(values: readonly number[]): number {
+  if (values.length === 0) return Number.NaN
+  const s = [...values].sort((a, b) => a - b)
+  const mid = s.length >> 1
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
+/** The loads as one sample: median LCP, interactive time and longest task,
+ * and the most bytes any load took (bytes are checked on every load). A load
+ * that never became interactive counts as infinitely slow, so the median has
+ * no interactive time unless most loads had one. */
+export function medianLoad(samples: readonly LoadSample[]): LoadSample {
+  const tti = median(samples.map((s) => s.tti ?? Infinity))
+  return {
+    lcp: median(samples.map((s) => s.lcp)),
+    tti: Number.isFinite(tti) ? tti : undefined,
+    longest: median(samples.map((s) => s.longest)),
+    total: Math.max(...samples.map((s) => s.total)),
+  }
+}

@@ -4,7 +4,10 @@ import {
   heapGrowth,
   longestTask,
   maxFrameGap,
+  median,
+  medianLoad,
   timeToInteractive,
+  type LoadSample,
   type LongTask,
 } from './metrics.ts'
 
@@ -97,4 +100,36 @@ describe('formatBytes', () => {
     [2048, '2.0 KiB'],
     [3 * 1024 * 1024, '3.00 MiB'],
   ])('%i → %s', (n, s) => expect(formatBytes(n)).toBe(s))
+})
+
+describe('median', () => {
+  it('takes the middle value, whatever the order', () => {
+    expect(median([2560, 2300, 2400])).toBe(2400)
+    expect(median([5])).toBe(5)
+  })
+
+  it('averages the two middle values of an even count, and is NaN for none', () => {
+    expect(median([1, 4, 2, 3])).toBe(2.5)
+    expect(median([])).toBeNaN()
+  })
+})
+
+describe('medianLoad (#253)', () => {
+  const load = (lcp: number, tti: number | undefined, longest: number, total: number): LoadSample => ({
+    lcp,
+    tti,
+    longest,
+    total,
+  })
+
+  it('takes each timing\'s own median and the most bytes', () => {
+    // One slow runner sample no longer decides the result.
+    const m = medianLoad([load(2300, 2200, 80, 360_000), load(2900, 2800, 190, 372_000), load(2400, 2250, 90, 361_000)])
+    expect(m).toEqual({ lcp: 2400, tti: 2250, longest: 90, total: 372_000 })
+  })
+
+  it('has an interactive time only when most loads had one', () => {
+    expect(medianLoad([load(1, 2000, 0, 0), load(1, undefined, 0, 0), load(1, 3000, 0, 0)]).tti).toBe(3000)
+    expect(medianLoad([load(1, 2000, 0, 0), load(1, undefined, 0, 0), load(1, undefined, 0, 0)]).tti).toBeUndefined()
+  })
 })

@@ -287,6 +287,12 @@ measurements (LCP, time to interactive, bytes, frame gaps, heap, axe findings).
   (#93) are checked separately.
 - **Budgets** live in one file, `web/e2e/budgets.ts` (decision 23). Change a number only with
   the maintainer's or delegate's agreement, recorded in [decisions](decisions.md).
+- **Load budgets apply to the median of 3 loads** (#253). Each route is loaded
+  three times, each in a fresh browser context, and the median LCP, time to
+  interactive and longest task are checked, so one slow runner sample doesn't
+  fail a PR. Bytes transferred don't depend on the runner and are checked on
+  every load. The test reports every sample (`LCP #1`, ...) and the median
+  (`LCP`, ...); a failed test keeps the trace of every load.
 - **Routes** come from the app's own route table (`web/src/routes.ts`, the page
   map of decision 27), read by `web/e2e/routes.ts`, so a new page is checked on
   every PR without a change to the suite. Old paths (`/links`, `/config`,
