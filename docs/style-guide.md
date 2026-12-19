@@ -161,3 +161,5 @@ Actions are pinned by commit SHA as [`AGENTS.md`](../AGENTS.md) says. *Recommend
 - **Signed commits:** Preferred, not required. Sign commits (GPG or SSH) when your setup supports it, but never block or reject a PR because its commits are unsigned. Agents use the operator's existing signing setup and do not create keys or change signing configuration on their own.
 - **Pull requests:** Follow [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md) (including agent and model attribution as [`AGENTS.md`](../AGENTS.md) says), and mark any behaviour not tried on real hardware as **untested** in the PR description and the docs (NFR-10; it's a word, not a GitHub label).
 - **Documentation prose:** Keep `docs/` direct, concise, and factual — state what exists vs. what is *(planned)*, and reference requirement IDs (`FR-N`, `NFR-N`) and decision numbers.
+
+<!-- #294 fast-path check: throwaway, never merged -->
