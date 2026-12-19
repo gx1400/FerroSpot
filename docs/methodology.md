@@ -125,6 +125,44 @@ loop:
   ([below](#coverage)) and an image build with `scripts/smoke-test.sh`.
   `CI OK` must pass.
 
+## CI build speed and caching
+
+Image builds share one build cache (#255, decision 46):
+
+- **Registry cache in GHCR**, `ghcr.io/gx1400/ferrospot-cache`, `mode=max`.
+  `:multiarch` is written only by the publish job on `main` (`image.yml`, which
+  already holds `packages: write`); `:arm64-native` only by the nightly soak
+  on `main` (`resources.yml`). Every image build reads it, forks anonymously
+  (the package is public). It has no size cap, unlike GitHub's 10 GB Actions
+  cache, which had evicted the G4KLX and Rust layers between runs.
+- **Pull requests** from this repo also write a GHA cache for their own later
+  pushes (scopes `pr-amd64`, `pr-multiarch`, `resources-<arch>`); GitHub scopes
+  it to the PR, so `main` never reads a PR's layers. Forks write no cache.
+  `cache-prune.yml` deletes the caches of closed PRs every night
+  (`scripts/gha-cache-prune.sh`, tested in `scripts/shell-tests.sh`).
+- **Rust dependencies** compile in their own layer (cargo-chef, pinned in the
+  Dockerfile): the layer is reused until `Cargo.lock` or a crate manifest
+  changes, and a code change recompiles only the three workspace crates.
+  cargo-auditable still embeds the full crate list.
+- **Runtime upgrade:** `UPGRADE_EPOCH` (the ISO week, from
+  `scripts/upstream-refs.sh`) is part of the cache key of the runtime stage's
+  `apt-get upgrade`, so a cached upgrade layer is at most a week old and the
+  weekly scheduled build always runs it again.
+- **Concurrency:** on pull requests a new push cancels the running workflow;
+  on `main` runs queue (`cancel-in-progress` is false there), so a burst of
+  merges no longer cancels every image build in turn and `:main` follows the
+  newest merge. GitHub keeps one pending run per group, so the newest commit
+  builds next and intermediate commits may get no `sha-` tag.
+
+Measured wall times (GitHub-hosted runners, #255):
+
+| Job | Before (2026-12-19) | After |
+|---|---|---|
+| `image.yml` main run, total | 831–1043 s (7 of the last 15 cancelled) | see below |
+| Build, push, and attest (multi-arch) | 558–866 s; 38 % of build steps cached | |
+| Multi-arch dry-run (PR) | 48–622 s (depends on GHA cache luck) | |
+| Vulnerability scan (amd64) | 101–321 s | |
+
 ## Testing strategy
 
 | Level | What | Where |

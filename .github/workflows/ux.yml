@@ -28,7 +28,8 @@ permissions:
 
 concurrency:
   group: ux-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests cancel a superseded run; main queues (#255).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   ux:
@@ -70,8 +71,11 @@ jobs:
           load: true
           tags: ferrospot:ux
           build-args: ${{ steps.refs.outputs.build_args }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Same caches as ci.yml's image-smoke (see image.yml, env CACHE).
+          cache-from: |
+            type=registry,ref=ghcr.io/gx1400/ferrospot-cache:multiarch
+            type=gha,scope=pr-amd64
+          cache-to: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'type=gha,scope=pr-amd64,mode=max' || '' }}
       - name: Run the UX suite
         env:
           ENGINE: docker

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Unit tests for the repo's shell scripts: the container helpers in
 # rootfs/usr/local/lib/ferrospot/, the mosquitto s6 run script,
-# scripts/upstream-refs.sh and scripts/screenshots.sh (its argument checks and
-# container-engine handling, with stub docker and podman).
+# scripts/upstream-refs.sh, scripts/gha-cache-prune.sh (stub gh) and
+# scripts/screenshots.sh (its argument checks and container-engine handling,
+# with stub docker and podman).
 #
 # Each test runs a copy of the script whose absolute container paths (/data,
 # /run/ferrospot, /usr/share/ferrospot, /usr/local/lib/ferrospot) point into
@@ -686,6 +687,52 @@ expect "drops the default ACL" lacks "$sb/run/mosquitto/acl" "pattern read #"
 expect "appends internal access last" [ "$(tail -n 1 "$sb/run/mosquitto/acl")" = "topic readwrite #" ]
 expect "reports the ACL" has "$out" "acl=$sb/acl"
 
+# --- scripts/gha-cache-prune.sh -----------------------------------------
+
+prune() {
+	# gh stub: `cache list` prints $CACHES, `pr view <n>` answers OPEN for the
+	# PRs in $OPEN_PRS, `cache delete` logs the id.
+	stub gh 'case "$1 $2" in
+"cache list") printf "%s\n" "$CACHES" ;;
+"pr view") echo "$3" >> "$PR_LOG"; case " $OPEN_PRS " in *" $3 "*) echo OPEN ;; *) echo MERGED ;; esac ;;
+"cache delete") echo "$3" >> "$DEL_LOG" ;;
+*) exit 9 ;;
+esac'
+	echo "$root/scripts/gha-cache-prune.sh"
+}
+
+caches='1 refs/heads/main 100
+2 refs/pull/7/merge 1048576
+3 refs/pull/8/merge 50
+4 refs/pull/7/merge 1048576
+5 refs/tags/v1 10'
+
+begin "gha-cache-prune: deletes caches of closed PRs only"
+s=$(prune)
+run env CACHES="$caches" OPEN_PRS="8" PR_LOG="$sb/prs" DEL_LOG="$sb/del" "$s" gx1400/FerroSpot
+expect "exits 0" status_is 0
+expect "deleted the closed PR's two caches" [ "$(tr '\n' ' ' < "$sb/del")" = "2 4 " ]
+expect "asks about each PR once" [ "$(tr '\n' ' ' < "$sb/prs")" = "7 8 " ]
+expect "summary" has "$out" "closed-PR caches: 2 (2 MiB); kept: 3"
+
+begin "gha-cache-prune: dry run deletes nothing"
+s=$(prune)
+run env CACHES="$caches" OPEN_PRS="" PR_LOG="$sb/prs" DEL_LOG="$sb/del" "$s" gx1400/FerroSpot --dry-run
+expect "exits 0" status_is 0
+expect "no delete" [ ! -e "$sb/del" ]
+expect "lists what it would delete" has "$out" "would delete cache 3 (refs/pull/8/merge, 50 bytes)"
+
+begin "gha-cache-prune: odd PR ref"
+s=$(prune)
+run env CACHES="9 refs/pull/x1/merge 5" OPEN_PRS="" PR_LOG="$sb/prs" DEL_LOG="$sb/del" "$s" gx1400/FerroSpot
+expect "exits 1" status_is 1
+expect "says why" has "$out" "unexpected ref 'refs/pull/x1/merge'"
+
+begin "gha-cache-prune: usage"
+s=$(prune)
+run "$s" gx1400/FerroSpot --force
+expect "exits 2" status_is 2
+
 # --- scripts/upstream-refs.sh -------------------------------------------
 
 sha1=0123456789abcdef0123456789abcdef01234567
@@ -715,11 +762,25 @@ expect "YSFCLIENTS ('-' prefix)" has "$out" "YSFCLIENTS_REF=$sha1"
 expect "P25_GW ('U' prefix)" has "$out" "P25_GW_REF=$sha2"
 expect "MMDVM_DISPLAY ('-' becomes '_')" has "$out" "MMDVM_DISPLAY_REF=$sha2"
 expect "five refs" count_is "$out" '_REF=' 5
+expect "upgrade epoch is an ISO week" grep -Eq '^UPGRADE_EPOCH=[0-9]{4}-W[0-9]{2}$' "$out"
 first=$(head -n 1 "$out")
 delim=${first#build_args<<}
 expect "heredoc header" [ "$first" != "$delim" ]
 expect "random delimiter" [ "${#delim}" -gt 20 ]
 expect "closing delimiter" [ "$(tail -n 1 "$out")" = "$delim" ]
+
+begin "upstream-refs: upgrade epoch override"
+s=$(refs)
+run env GIT_STATUS=" $sha1 upstream/MMDVMHost" FSP_UPGRADE_EPOCH=2026-W51 "$s"
+expect "exits 0" status_is 0
+expect "uses the override" has "$out" "UPGRADE_EPOCH=2026-W51"
+
+begin "upstream-refs: invalid upgrade epoch"
+s=$(refs)
+run env GIT_STATUS=" $sha1 upstream/MMDVMHost" FSP_UPGRADE_EPOCH='2026-W51
+EVIL=1' "$s"
+expect "exits 1" status_is 1
+expect "says why" has "$out" "invalid upgrade epoch"
 
 begin "upstream-refs: no submodules"
 s=$(refs)

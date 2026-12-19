@@ -1,0 +1,38 @@
+# Deletes the GitHub Actions caches of closed pull requests (#255). A PR's
+# caches are scoped to its merge ref, so nothing reads them after it closes;
+# they only push the repo towards GitHub's 10 GB limit. main's image build
+# cache lives in GHCR (image.yml, env CACHE) and is not touched.
+name: Cache prune
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Delete caches of closed PRs
+    if: github.repository == 'gx1400/FerroSpot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete caches of closed PRs
+        shell: bash # -o pipefail, so `tee` doesn't hide a failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: scripts/gha-cache-prune.sh "$REPO" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -1,9 +1,13 @@
 #!/bin/sh
-# Print the pinned upstream submodule commits as a GitHub Actions output:
+# Print the image build args as a GitHub Actions output: the pinned upstream
+# submodule commits and the week of the runtime `apt-get upgrade` (#255):
 #   build_args<<EOF_<random>
 #   MMDVMHOST_REF=<sha>
 #   ...
+#   UPGRADE_EPOCH=<ISO year>-W<ISO week>
 #   EOF_<random>
+# UPGRADE_EPOCH is part of the upgrade step's cache key, so the build cache
+# reuses that layer for a week at most. FSP_UPGRADE_EPOCH overrides it (tests).
 # Run from the repo root.
 set -euf
 
@@ -44,6 +48,16 @@ done <<EOF
 $status
 EOF
 
+epoch=${FSP_UPGRADE_EPOCH:-$(date -u +%G-W%V)}
+case "$epoch" in
+[0-9][0-9][0-9][0-9]-W[0-9][0-9]) ;;
+*)
+	echo "upstream-refs.sh: invalid upgrade epoch '$epoch'" >&2
+	exit 1
+	;;
+esac
+
 printf 'build_args<<%s\n' "$delim"
 printf '%s' "$out"
+printf 'UPGRADE_EPOCH=%s\n' "$epoch"
 printf '%s\n' "$delim"

@@ -19,22 +19,40 @@ COPY web/ ./
 RUN npm run build
 
 # --- ferrospot (Rust), cross-compiled -------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust
+# Tools for the build host, before TARGETPLATFORM, so all platforms share them.
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-tools
 COPY --from=xx / /
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang lld \
  && rm -rf /var/lib/apt/lists/*
 # cargo-auditable writes the crate list into each binary (a linker section that
-# survives `strip`), so the image scan can see the Rust dependencies. Built for
-# the build host, before TARGETPLATFORM, so all platforms share the layer.
-# Pinned version; --locked uses its own Cargo.lock, and cargo checks every
-# downloaded crate against the crates.io index checksum.
+# survives `strip`), so the image scan can see the Rust dependencies.
+# cargo-chef splits the dependency build into its own layer (below), so the
+# build cache keeps the compiled crates until Cargo.lock changes (#255).
+# Pinned versions; --locked uses each tool's own Cargo.lock, and cargo checks
+# every downloaded crate against the crates.io index checksum.
 ARG CARGO_AUDITABLE_VERSION=0.7.8
+ARG CARGO_CHEF_VERSION=0.1.78
 RUN cargo install --locked --version "${CARGO_AUDITABLE_VERSION}" cargo-auditable \
+ && cargo install --locked --version "${CARGO_CHEF_VERSION}" cargo-chef \
  && rm -rf /usr/local/cargo/registry
+
+# Recipe = the workspace's manifests and lock file with the sources stubbed
+# out. It only changes when dependencies or crate layout change.
+FROM rust-tools AS rust-planner
+WORKDIR /src
+COPY Cargo.toml Cargo.lock clippy.toml ./
+COPY crates crates
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM rust-tools AS rust
 ARG TARGETPLATFORM
 RUN xx-apt-get install -y --no-install-recommends gcc libc6-dev
 WORKDIR /src
+# Dependencies only, with the same profile, packages and target as the real
+# build below, which then compiles just the workspace crates.
+COPY --from=rust-planner /src/recipe.json recipe.json
+RUN xx-cargo chef cook --release --locked -p ferrospot -p ferrospot-sim --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock clippy.toml ./
 COPY crates crates
 COPY examples examples
@@ -94,9 +112,13 @@ RUN set -eux; \
 # --- Runtime ------------------------------------------------------------------
 FROM docker.io/library/debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 ARG FSP_UID=1000
-# `upgrade` pulls Debian security fixes published after the base snapshot,
-# so every build (including the weekly scheduled one) ships them.
-RUN apt-get update \
+# `upgrade` pulls Debian security fixes published after the base snapshot.
+# UPGRADE_EPOCH (CI passes the ISO week, scripts/upstream-refs.sh) is part of
+# this step's cache key, so a cached layer is reused within a week at most and
+# the weekly scheduled build always runs the upgrade again (#255).
+ARG UPGRADE_EPOCH=none
+RUN echo "upgrade epoch: ${UPGRADE_EPOCH}" \
+ && apt-get update \
  && apt-get upgrade -y \
  && apt-get install -y --no-install-recommends ca-certificates libmosquitto1 mosquitto \
  && rm -rf /var/lib/apt/lists/* \

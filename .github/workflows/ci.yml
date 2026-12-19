@@ -13,7 +13,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests cancel a superseded run; main queues instead, so every run
+  # that starts finishes and :main never lags (GitHub keeps one pending run per
+  # group, so a burst of merges builds the newest commit next) (#255).
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -197,8 +200,12 @@ jobs:
           load: true
           tags: ferrospot:ci
           build-args: ${{ steps.refs.outputs.build_args }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Registry cache written by image.yml on main; a PR's own GHA cache
+          # for its later pushes (same repo only). See image.yml, env CACHE.
+          cache-from: |
+            type=registry,ref=ghcr.io/gx1400/ferrospot-cache:multiarch
+            type=gha,scope=pr-amd64
+          cache-to: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && 'type=gha,scope=pr-amd64,mode=max' || '' }}
       - run: ENGINE=docker scripts/smoke-test.sh ferrospot:ci
       # Rootless Podman is the main way to run FerroSpot (decision 1), and it
       # differs from Docker in tmpfs options and setuid handling.

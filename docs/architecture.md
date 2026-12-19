@@ -438,6 +438,15 @@ systemd starts at boot, and `compose.example.yaml`).
   s6-overlay; a small Debian runtime stage. Multi-arch amd64/arm64/armv7.
   The Rust binaries are built with `cargo-auditable` (pinned version), which
   embeds their crate list, so the image scan sees the Rust dependencies.
+  cargo-chef (pinned) builds the dependencies in a layer of their own
+  (`rust-planner` stage writes the recipe), so the build cache keeps them
+  until `Cargo.lock` changes. The runtime stage's `apt-get upgrade` is keyed
+  on `UPGRADE_EPOCH` (ISO week), so its cached layer is never older than a week.
+- Build cache (#255, decision 46): a `type=registry` cache in GHCR
+  (`ghcr.io/gx1400/ferrospot-cache`), written only from `main`, read by every
+  build; pull requests keep a PR-scoped GHA cache that `cache-prune.yml`
+  deletes once they close. Runs on `main` queue rather than cancel. Details and
+  timings: [methodology](methodology.md#ci-build-speed-and-caching).
 - CI (`.github/workflows/ci.yml`): rust, cargo-deny, web, diff-coverage,
   lint-misc, gitleaks, image smoke test; `CI OK` is the single required check.
 - Resources (`resources.yml`, decision 22): on pull requests that touch the
