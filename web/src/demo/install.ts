@@ -57,13 +57,17 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-/** Every service up for a day (the demo has no supervisor to read). */
+/** Every service up for a day (the demo has no supervisor to read), and no
+ * display fitted, as on most hotspots (#217). */
 const demoServices = {
-  services: ['mosquitto', 'mmdvm-host', 'dmrgateway', 'ysfgateway'].map((name) => ({
-    name,
-    state: 'running',
-    for_secs: 86_400,
-  })),
+  services: [
+    ...['mosquitto', 'mmdvm-host', 'dmrgateway', 'ysfgateway'].map((name) => ({
+      name,
+      state: 'running',
+      for_secs: 86_400,
+    })),
+    { name: 'mmdvm-display', state: 'off' },
+  ],
 }
 
 /** The demo API: the read endpoints the UI uses, and harmless writes. */

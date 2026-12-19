@@ -5,7 +5,7 @@ import { useStatusFeed } from '../../connection.ts'
 import { callsOf } from '../../feed.ts'
 import { useNow } from '../../ticker.ts'
 import { serviceList } from '../../format.ts'
-import { S6_NAME, serviceStatus, useServiceRuns } from '../../services.ts'
+import { S6_NAME, serviceStatus, shownServices, useServiceRuns } from '../../services.ts'
 import { modemStatus } from '../../status.ts'
 import { setServiceActivity } from '../../serviceActivity.ts'
 import StatusChip from '../../tiles/StatusChip.tsx'
@@ -18,18 +18,15 @@ function Services() {
   const now = useNow()
   // The supervisor's run state (#115), as on the dashboard's Services card.
   const runs = useServiceRuns()
+  const run = (id: string) => runs.find((r) => r.name === S6_NAME[id])
   const restart = (name: string) => {
     setServiceActivity({ state: 'restarting', services: [name] })
     setTimeout(() => setServiceActivity({ state: 'idle' }), RESTART_MS)
   }
   return (
     <ul className="proto-list">
-      {serviceList(feed.snapshot).rows.map(([id, name, last]) => {
-        const status = serviceStatus(
-          runs.find((r) => r.name === S6_NAME[id]),
-          last,
-          now,
-        )
+      {shownServices(serviceList(feed.snapshot).rows, run).map(([id, name, last]) => {
+        const status = serviceStatus(run(id), last, now)
         return (
           <li key={id}>
             <div>

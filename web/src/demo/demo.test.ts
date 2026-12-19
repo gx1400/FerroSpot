@@ -98,7 +98,9 @@ describe('demo API', () => {
     expect(await demoResponse('GET', '/api/v1/config/status').json()).toEqual({ present: true, valid: true })
     // The fake passes the same decoder as the real reply.
     const services = decodeServices(await demoResponse('GET', '/api/v1/services').json())
-    expect(services.services.map((s) => s.state)).toEqual(['running', 'running', 'running', 'running'])
+    expect(services.services.map((s) => s.state)).toEqual(['running', 'running', 'running', 'running', 'off'])
+    // No display fitted (#217): off, with no uptime to report.
+    expect(services.services.at(-1)).toEqual({ name: 'mmdvm-display', state: 'off' })
     const status = (await demoResponse('GET', '/api/v1/status', at(5)).json()) as { connected: boolean }
     expect(status.connected).toBe(true)
   })

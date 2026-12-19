@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   serviceRuns,
   serviceStatus,
+  shownServices,
   SERVICES_REFRESH_MS,
   SERVICES_TIMEOUT_MS,
   useServiceRuns,
@@ -100,6 +101,28 @@ describe('serviceStatus', () => {
       tone: 'pending',
       text: 'Unknown',
     })
+  })
+})
+
+describe('shownServices', () => {
+  const rows = [
+    ['mmdvm-host', 'MMDVM-Host', undefined],
+    ['mmdvm-display', 'Display', undefined],
+  ] as const
+  const none = () => undefined
+
+  it('leaves out the display until something reports it (#217)', () => {
+    expect(shownServices(rows, none).map(([id]) => id)).toEqual(['mmdvm-host'])
+    const unknown = (): ServiceRun => ({ name: 'mmdvm-display', state: 'unknown' })
+    expect(shownServices(rows, unknown).map(([id]) => id)).toEqual(['mmdvm-host'])
+  })
+
+  it('shows it once the supervisor knows it, or it has sent a message', () => {
+    const off = (id: string): ServiceRun | undefined =>
+      id === 'mmdvm-display' ? { name: 'mmdvm-display', state: 'off' } : undefined
+    expect(shownServices(rows, off).map(([id]) => id)).toEqual(['mmdvm-host', 'mmdvm-display'])
+    const heard = [rows[0], ['mmdvm-display', 'Display', LAST]] as const
+    expect(shownServices(heard, none).map(([id]) => id)).toEqual(['mmdvm-host', 'mmdvm-display'])
   })
 })
 

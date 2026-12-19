@@ -525,6 +525,7 @@ mod tests {
             "mmdvm-host" => "MMDVMHost/schema.json",
             "dmr-gateway" => "DMRGateway/schema.json",
             "ysf-gateway" => "YSFClients/YSFGateway/schema.json",
+            "mmdvm-display" => "MMDVM-Display/schema.json",
             other => panic!("no schema for {other}"), // coverage: ignore assertion arm, only reached when a test names an unknown service
         };
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -550,6 +551,27 @@ mod tests {
             "{msg} does not match {service}'s schema: {errs:?}"
         );
         s.apply(service, &serde_json::to_vec(msg).unwrap(), "now")
+    }
+
+    #[test]
+    fn display_status_only_marks_the_display_as_heard() {
+        let mut s = Snapshot::default();
+        let status = json!({"status": {"timestamp": "2026-12-19 17:00:00.000", "message": "MMDVM-Display started"}});
+        assert!(apply(&mut s, "mmdvm-display", &status));
+        assert_eq!(
+            s.services.get("mmdvm-display").map(String::as_str),
+            Some("2026-12-19 17:00:00.000")
+        );
+        assert_eq!(s.services.len(), 1);
+        // It reads MMDVM-Host's topics but can't speak for it (#217).
+        s.apply(
+            "mmdvm-display",
+            br#"{"MMDVM":{"mode":"DMR","timestamp":"t2"},"Modem":{"open":false,"timestamp":"t2"}}"#,
+            "now",
+        );
+        assert_eq!(s.mode, None);
+        assert_eq!(s.modem_open, None);
+        assert!(s.last_heard.is_empty());
     }
 
     fn config(dmr: bool, ysf: bool, duplex: bool) -> StationConfig {

@@ -103,15 +103,16 @@ describe('format hardening (#62)', () => {
         ['mmdvm-host', 'MMDVM-Host', undefined],
         ['dmr-gateway', 'DMRGateway', undefined],
         ['ysf-gateway', 'YSFGateway', undefined],
+        ['mmdvm-display', 'Display', undefined],
       ],
       hidden: 0,
     })
     const services: Record<string, string> = { 'ysf-gateway': 't0' }
     for (let i = 0; i < MAX_EXTRA_SERVICES + 5; i++) services[`svc-${String(i).padStart(2, '0')}`] = 't'
     const { rows, hidden } = serviceList({ services })
-    expect(rows).toHaveLength(3 + MAX_EXTRA_SERVICES)
+    expect(rows).toHaveLength(4 + MAX_EXTRA_SERVICES)
     expect(rows[2]).toEqual(['ysf-gateway', 'YSFGateway', 't0'])
-    expect(rows[3]?.[0]).toBe('svc-00')
+    expect(rows[4]?.[0]).toBe('svc-00')
     expect(hidden).toBe(5)
   })
 

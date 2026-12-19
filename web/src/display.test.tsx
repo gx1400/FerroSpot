@@ -120,6 +120,38 @@ describe('App services list', () => {
   })
 })
 
+describe('Display row (#217)', () => {
+  const emitStatus = () =>
+    FakeEventSource.last?.emit('status', { connected: true, services: {}, last_heard: [] })
+  const servicesText = async () =>
+    (await screen.findByRole('heading', { name: 'Services' })).closest('section')?.textContent ?? ''
+
+  it('is left out while nothing reports a display', async () => {
+    render(<App />)
+    emitStatus()
+    expect(await servicesText()).not.toContain('Display')
+  })
+
+  it('reads Off when the supervisor says no display is set up', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) =>
+        Promise.resolve(
+          url.endsWith('/api/v1/services')
+            ? new Response(JSON.stringify({ services: [{ name: 'mmdvm-display', state: 'off' }] }), {
+                headers: { 'Content-Type': 'application/json' },
+              })
+            : new Response('not found', { status: 404 }),
+        ),
+      ),
+    )
+    render(<App />)
+    emitStatus()
+    await waitFor(async () => expect(await servicesText()).toContain('Display'))
+    expect(await servicesText()).toContain('Turned off in your configuration')
+  })
+})
+
 describe('main entry point', () => {
   it('renders the app into #root', async () => {
     const root = document.createElement('div')

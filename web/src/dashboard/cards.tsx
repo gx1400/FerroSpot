@@ -34,7 +34,14 @@ import {
   type Load,
   type Status,
 } from '../status.ts'
-import { S6_NAME, serviceStatus, servicesSummary, useServiceRuns, type ServiceRun } from '../services.ts'
+import {
+  S6_NAME,
+  serviceStatus,
+  servicesSummary,
+  shownServices,
+  useServiceRuns,
+  type ServiceRun,
+} from '../services.ts'
 import { direction, statusBarModel } from '../statusBar.ts'
 import { useNow } from '../ticker.ts'
 import type { Variant } from './layout.ts'
@@ -599,11 +606,13 @@ export function ServicesCard({
   snapshot?: Pick<Snapshot, Fields<typeof SERVICES_FIELDS>>
   stale?: boolean
 }) {
-  const { rows, hidden } = useMemo(() => serviceList(snapshot), [snapshot])
+  const listed = useMemo(() => serviceList(snapshot), [snapshot])
   const runs = useServiceRuns()
   // Supervisor state for a row; services only the feed knows have none.
   const run = (id: string): ServiceRun | undefined =>
     Object.hasOwn(S6_NAME, id) ? runs.find((r) => r.name === S6_NAME[id]) : undefined
+  const rows = shownServices(listed.rows, run)
+  const { hidden } = listed
   const broker = run('mqtt-broker')
   const showBroker = broker !== undefined && broker.state !== 'unknown'
   const summary = servicesSummary(

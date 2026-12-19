@@ -36,8 +36,10 @@ pub const LAST_HEARD_MAX: usize = 50;
 /// Known FerroSpot services permitted in [`Snapshot::services`]; messages from
 /// any other are dropped. These are the MQTT names that
 /// `ferrospot_config::render` passes to `mqtt_section`, so a gateway added
-/// there (P25, NXDN, M17) must be added here too.
-const KNOWN_SERVICES: &[&str] = &["mmdvm-host", "dmr-gateway", "ysf-gateway"];
+/// there (P25, NXDN, M17) must be added here too. `mmdvm-display` (#217)
+/// connects as its own account, `fsp-display` (`mqtt_section_as`, decision
+/// 28); only the time of its last message is kept, for the Services card.
+const KNOWN_SERVICES: &[&str] = &["mmdvm-host", "dmr-gateway", "ysf-gateway", "mmdvm-display"];
 
 /// Maximum length (in Unicode scalar values) of any ingested string field.
 const MAX_FIELD_LEN: usize = 128;

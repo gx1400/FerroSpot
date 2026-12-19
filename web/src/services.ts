@@ -3,7 +3,7 @@
 // plus one polling hook on the shared query cache (query.ts); the Services
 // card shows it.
 import { getServices, type RunState, type ServicesReply } from './api.ts'
-import { age } from './format.ts'
+import { age, OPTIONAL_SERVICES } from './format.ts'
 import { useQuery } from './query.ts'
 import { summaryStatus, type Status } from './status.ts'
 
@@ -21,6 +21,19 @@ export const S6_NAME: Record<string, string> = {
   'mmdvm-host': 'mmdvm-host',
   'dmr-gateway': 'dmrgateway',
   'ysf-gateway': 'ysfgateway',
+  'mmdvm-display': 'mmdvm-display',
+}
+
+/** The rows to show: optional services (`OPTIONAL_SERVICES`, #217) only once
+ * the supervisor knows them or they have sent a message. */
+export function shownServices<R extends readonly [string, string, string | undefined]>(
+  rows: readonly R[],
+  run: (id: string) => ServiceRun | undefined,
+): R[] {
+  return rows.filter(
+    ([id, , last]) =>
+      !OPTIONAL_SERVICES.has(id) || last !== undefined || (run(id)?.state ?? 'unknown') !== 'unknown',
+  )
 }
 
 /** The decoded reply as card rows. `fetchedAt` turns the relative

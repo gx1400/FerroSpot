@@ -114,7 +114,14 @@ export const SERVICES: [string, string][] = [
   ['mmdvm-host', 'MMDVM-Host'],
   ['dmr-gateway', 'DMRGateway'],
   ['ysf-gateway', 'YSFGateway'],
+  ['mmdvm-display', 'Display'],
 ]
+
+/** Known services shown only once something reports them: the supervisor
+ * knows the service, or it has sent a message. MMDVM-Display (#217) is `off`
+ * on a hotspot without a screen; with no supervisor to say so, its row would
+ * only ever read "No messages yet". */
+export const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['mmdvm-display'])
 
 /** Services beyond the known ones that are listed; the rest are counted. */
 export const MAX_EXTRA_SERVICES = 8
