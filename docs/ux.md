@@ -803,7 +803,9 @@ through the browser and it hops away.
   40 px box and an 8 px margin: every point must hit `<main>` with nothing
   above it but plain layout boxes (no text, control, image, list item or
   table, nothing with a background, border or shadow, i.e. no card, and
-  nothing outside `<main>`: status bar, sidebar, sheets). Twelve tries, else
+  nothing outside `<main>`: status bar, sidebar, sheets). The phone
+  dashboard's swipe pages (`role="tabpanel"`) count as layout.
+  If its code fails to load, there is simply no duck; the page carries on. Twelve tries, else
   it skips that visit. It is `position: fixed` (no layout shift, no scroll)
   and leaves when the window resizes, the page scrolls, or a once-a-second
   check finds something under it (a card grew, a sheet opened).

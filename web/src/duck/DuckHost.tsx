@@ -6,7 +6,15 @@ import { usePref } from '../prefs/store.ts'
 import { whenIdle } from './idle.ts'
 import { duckEnv, duckPref, duckTiming, duckWanted } from './pref.ts'
 
-const Duck = lazy(() => import('./Duck.tsx'))
+// A chunk that fails to load (a deploy in progress, a stale tab, a cache
+// serving HTML for it) means no duck this time, never a page error: the
+// duck sits inside <main>'s error boundary.
+const Duck = lazy(() =>
+  import('./Duck.tsx').catch((err: unknown) => {
+    console.warn('FerroSpot: the duck did not load', err)
+    return { default: () => null }
+  }),
+)
 
 export default function DuckHost() {
   const [setting] = usePref(duckPref)

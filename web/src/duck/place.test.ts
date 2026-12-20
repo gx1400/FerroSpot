@@ -35,6 +35,9 @@ describe('what counts as empty', () => {
     expect(layoutOnly(el, style)).toBe(true)
     el.setAttribute('role', 'presentation')
     expect(layoutOnly(el, style)).toBe(true)
+    // The phone dashboard's swipe pages are tab panels around empty space.
+    el.setAttribute('role', 'tabpanel')
+    expect(layoutOnly(el, style)).toBe(true)
     for (const tag of ['button', 'a', 'li', 'img', 'svg', 'nav', 'label']) {
       expect(layoutOnly(document.createElement(tag), style), tag).toBe(false)
     }

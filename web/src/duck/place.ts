@@ -23,7 +23,10 @@ const CONTENT = new Set(
   'A BUTTON INPUT SELECT TEXTAREA LABEL SUMMARY DETAILS IMG SVG CANVAS VIDEO IFRAME LI TABLE PRE NAV ASIDE HEADER FOOTER DIALOG'.split(' '),
 )
 
-const LAYOUT_ROLES = new Set(['', 'none', 'presentation', 'region', 'main'])
+// `tabpanel`: the phone dashboard's swipe pages (`.pager-page`) are tab
+// panels that fill the page below their cards, so without it the duck
+// never found room on a phone.
+const LAYOUT_ROLES = new Set(['', 'none', 'presentation', 'region', 'main', 'tabpanel'])
 
 /** Fully transparent: `transparent` or any `rgba(…, 0)`. */
 const clear = (colour: string) => colour === '' || colour === 'transparent' || /,\s*0(\.0*)?\s*\)$/.test(colour)
