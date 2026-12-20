@@ -50,6 +50,21 @@ export function deepEqual(a: unknown, b: unknown): boolean {
   return false
 }
 
+/** The settings that differ between two documents, as path text: each
+ * table's keys in turn, a list (`dmr.networks`) as one setting. */
+export function changedPaths(a: unknown, b: unknown, path: Path = []): string[] {
+  if (deepEqual(a, b)) return []
+  if (isTable(a) && isTable(b)) {
+    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])]
+    return keys.flatMap((k) => changedPaths(a[k], b[k], [...path, k]))
+  }
+  if ((isTable(a) && b === undefined) || (a === undefined && isTable(b))) {
+    const t = (isTable(a) ? a : b) as Doc
+    return Object.keys(t).flatMap((k) => changedPaths(isTable(a) ? a[k] : undefined, isTable(b) ? b[k] : undefined, [...path, k]))
+  }
+  return [pathText(path)]
+}
+
 /** How a number is shown and typed: hertz as megahertz (`438.8`). */
 export type Scale = 'MHz'
 const FACTOR: Readonly<Record<Scale, number>> = { MHz: 1e6 }

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { resetAuth } from '../auth/session.ts'
+import { navigate } from '../location.ts'
 import { demoConfigResponse, resetDemoConfig } from '../demo/config.ts'
 import { PERIOD_S, snapshotAt } from '../demo/scenario.ts'
 import Settings from './Settings.tsx'
@@ -106,12 +107,15 @@ describe('Settings', () => {
     fireEvent.change(callsign, { target: { value: 'N0RC' } })
     await settle()
     expect(callsign).not.toHaveAttribute('aria-invalid')
-    expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · restarts MMDVM-Host, DMRGateway, and YSFGateway')
+    expect(screen.getByTestId('config-bar')).toHaveTextContent(/^1 change · DMR and YSF off the air for a few seconds/)
+    // The list says which page has the change.
+    expect(screen.getByRole('link', { name: /^Station.*1 unsaved change$/ })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
     const sheet = screen.getByRole('dialog', { name: 'Review changes' })
+    expect(within(sheet).getByRole('heading', { name: 'Station Edit Station' })).toBeInTheDocument()
     expect(within(sheet).getByText('Callsign')).toBeInTheDocument()
     expect(within(sheet).getByText('N0CALL → N0RC')).toBeInTheDocument()
-    expect(within(sheet).getByText(/MMDVM-Host, DMRGateway, and YSFGateway restart/)).toBeInTheDocument()
+    expect(within(sheet).getByText('MMDVM-Host, DMRGateway, and YSFGateway will restart, so DMR and YSF go off the air for a few seconds.')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Apply' }))
     expect(await within(sheet).findByRole('status')).toHaveTextContent('Applied. Restarted MMDVM-Host, DMRGateway, and YSFGateway.')
     const put = calls.find((c) => c.method === 'PUT')!
@@ -150,6 +154,65 @@ describe('Settings', () => {
       '/api/v1/config?when=idle',
       '/api/v1/config?when=now',
     ])
+  })
+
+  it('keeps waiting with the sheet closed, and stops from the bar', async () => {
+    now = busyMoment()
+    render(<Settings page="networks" />)
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'BM2' } })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+    const sheet = screen.getByRole('dialog', { name: 'Review changes' })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply when the call ends' }))
+    expect(within(sheet).getByText(/You can close this/)).toBeInTheDocument()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    const bar = screen.getByTestId('config-bar')
+    expect(within(bar).getByRole('status')).toHaveTextContent('Waiting for the call on DMR to end. Nothing is changed until then.')
+    expect(within(bar).queryByRole('button', { name: 'Discard changes' })).not.toBeInTheDocument()
+    fireEvent.click(within(bar).getByRole('button', { name: 'Stop waiting' }))
+    expect(within(bar).getByRole('button', { name: 'Review and apply' })).toBeInTheDocument()
+    expect(calls.filter((c) => c.method === 'PUT')).toHaveLength(1)
+    // Waiting again, then Apply now from the bar.
+    fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply when the call ends' }))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Apply now instead' }))
+    expect(await within(bar).findByText(/^Applied\. Restarted DMRGateway\.$/)).toBeInTheDocument()
+  })
+
+  it('asks before a link leaves Settings with unsaved changes', async () => {
+    window.history.replaceState(null, '', '/settings/station')
+    render(<App />)
+    const callsign = await screen.findByLabelText('Callsign')
+    const nav = screen.getByRole('navigation', { name: 'Settings pages' })
+    fireEvent.change(callsign, { target: { value: 'N0RC' } })
+    await settle()
+    // Between the editor's pages the draft goes along: no question.
+    fireEvent.click(within(nav).getByRole('link', { name: /^Modes/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Modes' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // Out of the editor: asked, and Stay and review opens the review.
+    const security = within(nav).getByRole('link', { name: /^Security/ })
+    fireEvent.click(security)
+    let ask = screen.getByRole('dialog', { name: 'Unsaved changes' })
+    expect(ask).toHaveTextContent('You have 1 change on Station that is not applied yet.')
+    expect(window.location.pathname).toBe('/settings/modes')
+    fireEvent.click(within(ask).getByRole('button', { name: 'Stay and review' }))
+    expect(screen.getByRole('dialog', { name: 'Review changes' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    // Leave, keep the changes: they are there again on return.
+    fireEvent.click(security)
+    ask = screen.getByRole('dialog', { name: 'Unsaved changes' })
+    fireEvent.click(within(ask).getByRole('button', { name: 'Leave, keep the changes' }))
+    expect(window.location.pathname).toBe('/settings/security')
+    act(() => navigate('/settings/station'))
+    expect(await screen.findByLabelText('Callsign')).toHaveValue('N0RC')
+    // Discard and leave.
+    act(() => navigate('/settings/security'))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Unsaved changes' })).getByRole('button', { name: 'Discard and leave' }))
+    expect(window.location.pathname).toBe('/settings/security')
+    expect(editor.get().draft).toEqual(editor.get().saved)
   })
 
   it('can cut the call off when asked, and says when the hotspot does not answer', async () => {

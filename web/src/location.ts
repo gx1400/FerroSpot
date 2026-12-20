@@ -27,13 +27,30 @@ export function useSearch(): string {
   return useSyncExternalStore(subscribe, getSearch)
 }
 
+/** Asked before `navigate` leaves the page: `false` holds the navigation
+ * (the guard then asks the user and calls `navigate(to, { force: true })`).
+ * One at a time; Settings sets it while it has unsaved changes. Back and
+ * forward aren't held: the History API can't cancel them. */
+export type LeaveGuard = (to: string) => boolean
+let guard: LeaveGuard | undefined
+
+/** Set (or with `undefined` clear) the leave guard; returns a function that
+ * clears it again if it is still this one. */
+export function setLeaveGuard(g: LeaveGuard | undefined): () => void {
+  guard = g
+  return () => {
+    if (guard === g) guard = undefined
+  }
+}
+
 /** Go to a same-origin path without reloading the page. Going to the page
  * already shown does nothing. */
-export function navigate(to: string): void {
+export function navigate(to: string, opts: { force?: boolean } = {}): void {
   const { pathname, search, hash } = window.location
   if (to === pathname + search + hash) {
     return
   }
+  if (!opts.force && guard && !guard(to)) return
   window.history.pushState(null, '', to)
   window.scrollTo(0, 0)
   window.dispatchEvent(new Event(NAVIGATE_EVENT))

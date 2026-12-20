@@ -84,6 +84,7 @@ export interface Messages {
   'settings.apply.stillBusy': { modes: string | number }
   'settings.apply.stopWaiting': Record<never, never>
   'settings.apply.waiting': Record<never, never>
+  'settings.apply.waitingClose': Record<never, never>
   'settings.apply.waitingFor': { modes: string | number }
   'settings.apply.whenIdle': Record<never, never>
   'settings.check.atLeast': { min: string | number }
@@ -119,6 +120,12 @@ export interface Messages {
   'settings.hostfiles.talkgroupsHelp': Record<never, never>
   'settings.hostfiles.talkgroupsTitle': Record<never, never>
   'settings.hostfiles.talkgroupsUrl': Record<never, never>
+  'settings.leave.body': { count: number; pages: string | number }
+  'settings.leave.discard': Record<never, never>
+  'settings.leave.keep': Record<never, never>
+  'settings.leave.review': Record<never, never>
+  'settings.leave.title': Record<never, never>
+  'settings.list.changed': { count: number }
   'settings.list.empty': Record<never, never>
   'settings.list.remove': { name: string | number }
   'settings.list.unnamed': { n: string | number }
@@ -235,18 +242,22 @@ export interface Messages {
   'settings.review.checking': Record<never, never>
   'settings.review.close': Record<never, never>
   'settings.review.discard': Record<never, never>
+  'settings.review.edit': Record<never, never>
   'settings.review.inList': { entry: string | number; setting: string | number }
   'settings.review.more': { count: number }
   'settings.review.noRestarts': Record<never, never>
   'settings.review.none': Record<never, never>
   'settings.review.open': Record<never, never>
+  'settings.review.otherPage': Record<never, never>
   'settings.review.problems': { count: number }
   'settings.review.removed': Record<never, never>
-  'settings.review.restarts': { services: string | number }
+  'settings.review.restartsModes': { count: number; services: string | number; modes: string | number }
+  'settings.review.restartsNoModes': { services: string | number }
   'settings.review.restartsTitle': Record<never, never>
   'settings.review.secretChanged': Record<never, never>
   'settings.review.set': Record<never, never>
   'settings.review.summary': { count: number }
+  'settings.review.summaryModes': { count: number; modes: string | number }
   'settings.review.summaryRestarts': { count: number; services: string | number }
   'settings.review.title': Record<never, never>
   'settings.review.wholeEntry': Record<never, never>

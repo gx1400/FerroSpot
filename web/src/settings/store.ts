@@ -168,7 +168,9 @@ export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
     if (r.applied) {
       invalidate(CONFIG_STATUS_KEY)
       invalidate(SERVICES_KEY)
-      const applied = editor.get().draft
+      // What was sent is what is saved now: a field edited while the apply
+      // waited for a call stays a change against it.
+      const applied = e.draft
       update({ saved: applied, missing: false, preview: undefined, apply: { state: 'done', restarted: r.restarted, restartFailed: r.restartFailed } })
       // The hotspot's own copy (secrets as placeholders again), quietly.
       void getConfig(e.base).then(
@@ -191,6 +193,9 @@ export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
     if (applying === ctrl) applying = undefined
   }
 }
+
+/** Whether an apply is under way or waiting for a call to end. */
+export const isWorking = (e: Editor) => e.apply.state === 'applying' || e.apply.state === 'waiting'
 
 /** Stop waiting for the call to end; nothing is applied. */
 export function cancelApply(): void {

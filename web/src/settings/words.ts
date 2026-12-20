@@ -2,8 +2,8 @@
 import { t } from '../i18n/index.ts'
 import { getLocale } from '../i18n/locale.ts'
 import type { Change } from './api.ts'
-import { deepEqual, getIn, shownNumber } from './model.ts'
-import { PAGES, type FieldSpec } from './pages.ts'
+import { changedPaths, deepEqual, getIn, shownNumber, shownOn } from './model.ts'
+import { ENGINE_PAGES, PAGES, pagePaths, type FieldSpec, type PageSpec } from './pages.ts'
 import { parsePath, type Setting } from './schema.ts'
 import type { ApplyState, Editor } from './store.ts'
 import { isTable, type Doc } from './toml.ts'
@@ -99,7 +99,52 @@ export function changeText(c: Change): string {
   return t('settings.review.changed', { from: c.old ?? '', to: c.new ?? '' })
 }
 
-/** The bar's one line: how many changes and what restarts. */
+/** The page that shows the setting at `path`, if any. */
+export function pageOf(path: string): PageSpec | undefined {
+  return PAGES.find((p) => {
+    const here = pagePaths(p)
+    return shownOn(path, here.fields, here.tables)
+  })
+}
+
+/** The settings pages with unsaved changes, in page order, with how many
+ * settings each has changed. */
+export function changedPages(e: Pick<Editor, 'saved' | 'draft'>): { page: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const path of changedPaths(e.saved, e.draft)) {
+    const page = pageOf(path)?.page
+    if (page) counts.set(page, (counts.get(page) ?? 0) + 1)
+  }
+  return PAGES.filter((p) => counts.has(p.page)).map((p) => ({ page: p.page, count: counts.get(p.page)! }))
+}
+
+/** The modes each service carries; MMDVM-Host carries every mode. */
+const MODES: readonly { key: string; name: string; service: string }[] = [
+  { key: 'dmr', name: 'DMR', service: 'dmrgateway' },
+  { key: 'ysf', name: 'YSF', service: 'ysfgateway' },
+]
+
+/** The modes that go off the air while `restarts` restart: those that are
+ * on in the running config and carried by one of them. */
+export function offAir(restarts: readonly string[], saved: Doc): string[] {
+  const all = restarts.includes('mmdvm-host')
+  return MODES.filter((m) => {
+    const table = saved[m.key]
+    return isTable(table) && table.enabled === true && (all || restarts.includes(m.service))
+  }).map((m) => m.name)
+}
+
+/** The sheet's sentence about the restarts and the modes they cut. */
+export function restartText(restarts: readonly string[], saved: Doc): string {
+  if (restarts.length === 0) return t('settings.review.noRestarts')
+  const services = list(restarts.map(serviceName))
+  const modes = offAir(restarts, saved)
+  return modes.length
+    ? t('settings.review.restartsModes', { services, modes: list(modes), count: modes.length })
+    : t('settings.review.restartsNoModes', { services })
+}
+
+/** The bar's one line: how many changes and what goes off the air. */
 export function summary(e: Editor): string {
   const problems = e.errors.length + e.more + Object.keys(e.local).length
   if (problems > 0) return t('settings.review.problems', { count: problems })
@@ -108,6 +153,8 @@ export function summary(e: Editor): string {
   if (!p) return t('settings.review.checking')
   const count = p.changes.length + p.more
   if (count === 0) return t('settings.review.none')
+  const modes = offAir(p.restarts, e.saved)
+  if (modes.length) return t('settings.review.summaryModes', { count, modes: list(modes) })
   return p.restarts.length
     ? t('settings.review.summaryRestarts', { count, services: list(p.restarts.map(serviceName)) })
     : t('settings.review.summary', { count })
@@ -133,4 +180,12 @@ export function applyText(a: ApplyState): string | undefined {
     default:
       return undefined
   }
+}
+
+/** Whether `to` stays on the editor's pages, which share the draft. */
+export function staysInEditor(to: string): boolean {
+  const path = new URL(to, 'http://x').pathname.replace(/\/$/, '')
+  if (path === '/settings') return true
+  const m = /^\/settings\/([^/]+)$/.exec(path)
+  return !!m && ENGINE_PAGES.includes(m[1]!)
 }

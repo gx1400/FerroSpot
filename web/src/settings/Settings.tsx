@@ -3,11 +3,13 @@
 // every page form one draft (store.ts), checked by the hotspot as you type
 // and reviewed in the bar at the foot before it is applied. Loaded when
 // Settings is first opened (App.tsx).
-import { useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useCurrentRadio } from '../currentRadio.ts'
 import Icon from '../icons.tsx'
 import { t } from '../i18n/index.ts'
 import Link from '../Link.tsx'
+import { navigate, setLeaveGuard } from '../location.ts'
+import Sheet from '../Sheet.tsx'
 import { SETTINGS_PAGES } from '../routes.ts'
 import { useStore } from '../store.ts'
 import ToneIcon from '../ToneIcon.tsx'
@@ -16,8 +18,8 @@ import { List, Section } from './Fields.tsx'
 import { byPath, diagnosticText, shownOn } from './model.ts'
 import { PAGE_WORDS, PAGES, pagePaths, pageSpec, type PageSpec } from './pages.ts'
 import ReviewBar from './Review.tsx'
-import { editor, isDirty, loadEditor, type Editor } from './store.ts'
-import { settingName } from './words.ts'
+import { discard, editor, isDirty, isWorking, loadEditor, type Editor } from './store.ts'
+import { canApply, changedPages, list, settingName, staysInEditor } from './words.ts'
 import './settings.css'
 
 /** Mistakes the page doesn't show, with a link to the page that does. */
@@ -82,11 +84,51 @@ function Body({ e, spec }: { e: Editor; spec: PageSpec }) {
   )
 }
 
+/** Asked when an in-app link leaves the editor with unsaved changes. */
+function LeaveDialog({ e, to, onClose, onReview }: { e: Editor; to: string; onClose: () => void; onReview: () => void }) {
+  const pages = changedPages(e)
+  const count = pages.reduce((n, p) => n + p.count, 0)
+  return (
+    <Sheet title={t('settings.leave.title')} onClose={onClose} testId="config-leave">
+      <p>{t('settings.leave.body', { count, pages: list(pages.map((p) => t(PAGE_WORDS[p.page]!.title))) })}</p>
+      <div className="cfg-actions cfg-leave-actions">
+        <button type="button" className="button primary" onClick={onReview}>
+          {t('settings.leave.review')}
+        </button>
+        <button
+          type="button"
+          className="button"
+          onClick={() => {
+            onClose()
+            navigate(to, { force: true })
+          }}
+        >
+          {t('settings.leave.keep')}
+        </button>
+        <button
+          type="button"
+          className="button cfg-danger"
+          onClick={() => {
+            discard()
+            onClose()
+            navigate(to, { force: true })
+          }}
+        >
+          {t('settings.leave.discard')}
+        </button>
+      </div>
+    </Sheet>
+  )
+}
+
 export default function Settings({ page }: { page?: string }) {
   const base = configBase(useCurrentRadio())
   const e = useStore(editor, (s) => s)
   const spec = pageSpec(page)
   const dirty = isDirty(e)
+  const [reviewing, setReviewing] = useState(false)
+  const [leaving, setLeaving] = useState<string>()
+  const changed = useMemo(() => new Map(changedPages(e).map((p) => [p.page, p.count])), [e])
   useEffect(() => {
     void loadEditor(base)
   }, [base])
@@ -97,6 +139,19 @@ export default function Settings({ page }: { page?: string }) {
     window.addEventListener('beforeunload', ask)
     return () => window.removeEventListener('beforeunload', ask)
   }, [dirty])
+  // In-app links out of the editor ask too (docs/ux.md): the draft is kept
+  // if the user leaves, so it is still there when Settings opens again.
+  // Not while an apply runs or waits: that was asked for.
+  const working = isWorking(e)
+  useEffect(() => {
+    if (!dirty || working) return
+    return setLeaveGuard((to) => {
+      if (staysInEditor(to)) return true
+      setLeaving(to)
+      return false
+    })
+  }, [dirty, working])
+  const closeLeave = useCallback(() => setLeaving(undefined), [])
   const words = page ? PAGE_WORDS[page] : undefined
   return (
     <div className="cfg" data-page={spec ? page : undefined} data-testid={`page-settings${page ? `-${page}` : ''}`}>
@@ -113,6 +168,9 @@ export default function Settings({ page }: { page?: string }) {
                 <span>
                   <strong>{t(PAGE_WORDS[p.page]!.title)}</strong>
                   <span className="detail">{t(PAGE_WORDS[p.page]!.summary)}</span>
+                  {changed.has(p.page) && (
+                    <span className="cfg-list-changed">{t('settings.list.changed', { count: changed.get(p.page)! })}</span>
+                  )}
                 </span>
                 <Icon name="right" />
               </Link>
@@ -137,7 +195,18 @@ export default function Settings({ page }: { page?: string }) {
           <p className="detail">{t('settings.pickHelp')}</p>
         </section>
       )}
-      <ReviewBar editor={e} />
+      <ReviewBar editor={e} open={reviewing} setOpen={setReviewing} />
+      {leaving !== undefined && (
+        <LeaveDialog
+          e={e}
+          to={leaving}
+          onClose={closeLeave}
+          onReview={() => {
+            setLeaving(undefined)
+            if (canApply(e)) setReviewing(true)
+          }}
+        />
+      )}
     </div>
   )
 }

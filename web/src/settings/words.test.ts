@@ -3,7 +3,21 @@ import { plainLanguageProblems } from '../plain-language.ts'
 import type { Editor } from './store.ts'
 import type { FieldSpec } from './pages.ts'
 import type { Setting } from './schema.ts'
-import { applyText, canApply, changeText, fieldMeta, serviceName, settingName, summary, valueWords } from './words.ts'
+import {
+  applyText,
+  canApply,
+  changedPages,
+  changeText,
+  fieldMeta,
+  offAir,
+  pageOf,
+  restartText,
+  serviceName,
+  settingName,
+  staysInEditor,
+  summary,
+  valueWords,
+} from './words.ts'
 
 const base: Editor = {
   load: 'ready',
@@ -103,6 +117,35 @@ describe('the review words', () => {
     expect(summary({ ...base, preview: preview(0) })).toBe('No changes to apply')
     expect(summary({ ...base, preview: preview(1) })).toBe('1 change · nothing restarts')
     expect(summary({ ...base, preview: preview(2, ['dmrgateway', 'ysfgateway']) })).toBe('2 changes · restarts DMRGateway and YSFGateway')
+    const on = { dmr: { enabled: true }, ysf: { enabled: true } }
+    expect(summary({ ...base, saved: on, preview: preview(1, ['mmdvm-host']) })).toBe('1 change · DMR and YSF off the air for a few seconds')
+    expect(summary({ ...base, saved: on, preview: preview(2, ['ysfgateway']) })).toBe('2 changes · YSF off the air for a few seconds')
+  })
+
+  it('name the modes the restarts cut: those that are on', () => {
+    const on = { dmr: { enabled: true }, ysf: { enabled: false } }
+    expect(offAir(['mmdvm-host'], on)).toEqual(['DMR'])
+    expect(offAir(['ysfgateway', 'mosquitto'], on)).toEqual([])
+    expect(offAir(['dmrgateway'], { dmr: { enabled: true }, ysf: { enabled: true } })).toEqual(['DMR'])
+    expect(offAir(['mmdvm-host'], {})).toEqual([])
+    expect(restartText([], on)).toBe('Nothing restarts; the change takes effect at once.')
+    expect(restartText(['mmdvm-host', 'dmrgateway'], on)).toBe('MMDVM-Host and DMRGateway will restart, so DMR goes off the air for a few seconds.')
+    expect(restartText(['mmdvm-host'], { dmr: { enabled: true }, ysf: { enabled: true } })).toBe('MMDVM-Host will restart, so DMR and YSF go off the air for a few seconds.')
+    expect(restartText(['ysfgateway'], on)).toBe('YSFGateway will restart. No mode is on, so nothing goes off the air.')
+  })
+
+  it('find the pages with unsaved changes, and the links that stay in the editor', () => {
+    const saved = { station: { callsign: 'N0CALL', cw_id: { enabled: false } }, dmr: { networks: [{ name: 'BM' }] } }
+    expect(changedPages({ saved, draft: saved })).toEqual([])
+    const draft = { station: { callsign: 'N0RC', cw_id: { enabled: true, interval_min: 5 } }, dmr: { networks: [] }, metrics: { enabled: true } }
+    expect(changedPages({ saved, draft })).toEqual([
+      { page: 'station', count: 3 },
+      { page: 'networks', count: 1 },
+    ])
+    expect(pageOf('dmr.networks[0].password')?.page).toBe('networks')
+    expect(pageOf('metrics.enabled')).toBeUndefined()
+    for (const to of ['/settings', '/settings/', '/settings/radio', '/settings/modes?x=1#a']) expect(staysInEditor(to)).toBe(true)
+    for (const to of ['/', '/settings/security', '/settings/screen', '/settings/radio/x', '/activity']) expect(staysInEditor(to)).toBe(false)
     expect(canApply({ ...base, preview: preview(1) })).toBe(true)
     expect(canApply({ ...base, preview: preview(0) })).toBe(false)
     expect(canApply(base)).toBe(false)

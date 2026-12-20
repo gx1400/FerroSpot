@@ -472,6 +472,30 @@
   border-block-end: 1px solid var(--border);
 }
 
+.cfg-change-group h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: var(--space-2) 0;
+  font-size: var(--text-md);
+}
+
+.cfg-list-changed {
+  display: block;
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+/* Phones: the dialog's choices stacked, full width, the safe one first. */
+@media (max-width: 599px) {
+  .cfg-leave-actions {
+    flex-direction: column;
+  }
+}
+
 .cfg-change-name {
   font-weight: 600;
 }
