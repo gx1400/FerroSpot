@@ -64,6 +64,8 @@ pub const ROUTES: &[Rule] = &[
     // The System page (#126): how each service last ended, the update
     // sources, the server's own figures. Never anonymous.
     rule("GET", "/api/v1/system", Access::SignedIn),
+    // Restart one service from the System page, through restart-when-idle.
+    rule("POST", "/api/v1/services/restart", Access::SignedIn),
     // Viewers get the build facts alone, not the update settings.
     rule("GET", "/api/v1/about", Access::Viewer),
     rule("POST", "/api/v1/about/check-update", Access::SignedIn),

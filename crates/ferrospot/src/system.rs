@@ -148,6 +148,8 @@ pub struct HostFileRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub services: Vec<Service>,
+    /// Restarts waiting for a call to end (#179), as `/api/v1/services`.
+    pub waiting: Vec<crate::apply::idle::Wait>,
     pub resources: Resources,
     pub hostfiles: Vec<HostFileRow>,
 }
@@ -291,6 +293,7 @@ pub fn report(state: &State, now_unix: u64) -> Report {
     let paths = &state.paths;
     Report {
         services: services(scan_dir, &paths.rendered_dir, now_unix, &statuses),
+        waiting: state.feed.waits().list(),
         resources: Resources {
             cpu_seconds: p.cpu_seconds,
             rss_bytes: p.rss_bytes,
@@ -343,5 +346,11 @@ pub async fn sample(services: Arc<dyn crate::apply::Services>, every: Duration) 
     }
 }
 
+pub mod restart;
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "system/restart_tests.rs"]
+mod restart_tests;
