@@ -29,6 +29,38 @@
   overflow: hidden;
 }
 
+/* Find a setting, over the list. */
+.cfg-find {
+  display: grid;
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
+}
+
+.cfg-find label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.cfg-find input {
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  color: var(--fg);
+  font: inherit;
+}
+
+.cfg-find-status {
+  margin: 0;
+}
+
+
+.cfg-list .cfg-find-results {
+  margin-block-end: var(--space-3);
+}
+
+
 .cfg-list li + li {
   border-block-start: 1px solid var(--border);
 }
@@ -94,6 +126,11 @@
   .cfg-list .detail,
   .cfg .back-link {
     display: none;
+  }
+
+  /* Find a setting keeps its status line and each result's page. */
+  .cfg-list .cfg-find .detail {
+    display: block;
   }
 
   .cfg-content {

@@ -17,6 +17,8 @@ import { configBase } from './api.ts'
 import { List, Section } from './Fields.tsx'
 import { byPath, diagnosticText, shownOn } from './model.ts'
 import { PAGE_WORDS, PAGES, pagePaths, pageSpec, type PageSpec } from './pages.ts'
+import Find from './Find.tsx'
+import { useFindFocus } from './find.ts'
 import ReviewBar from './Review.tsx'
 import { discard, editor, isDirty, isWorking, loadEditor, type Editor } from './store.ts'
 import { canApply, changedPages, list, settingName, staysInEditor } from './words.ts'
@@ -128,6 +130,7 @@ export default function Settings({ page }: { page?: string }) {
   const dirty = isDirty(e)
   const [reviewing, setReviewing] = useState(false)
   const [leaving, setLeaving] = useState<string>()
+  const [query, setQuery] = useState('')
   const changed = useMemo(() => new Map(changedPages(e).map((p) => [p.page, p.count])), [e])
   useEffect(() => {
     void loadEditor(base)
@@ -152,6 +155,7 @@ export default function Settings({ page }: { page?: string }) {
     })
   }, [dirty, working])
   const closeLeave = useCallback(() => setLeaving(undefined), [])
+  useFindFocus(spec, e.load === 'ready' && !!e.schema)
   const words = page ? PAGE_WORDS[page] : undefined
   return (
     <div className="cfg" data-page={spec ? page : undefined} data-testid={`page-settings${page ? `-${page}` : ''}`}>
@@ -161,7 +165,8 @@ export default function Settings({ page }: { page?: string }) {
             {t('settings.title')}
           </h1>
         )}
-        <ul>
+        <Find query={query} setQuery={setQuery} />
+        <ul hidden={query.trim() !== ''}>
           {SETTINGS_PAGES.map((p) => (
             <li key={p.page}>
               <Link to={`/settings/${p.page}`} aria-current={p.page === page ? 'page' : undefined}>

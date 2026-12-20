@@ -181,6 +181,31 @@ describe('Settings', () => {
     expect(await within(bar).findByText(/^Applied\. Restarted DMRGateway\.$/)).toBeInTheDocument()
   })
 
+  it('finds a setting and opens its page at the field', async () => {
+    window.history.replaceState(null, '', '/settings')
+    render(<App />)
+    const box = await screen.findByRole('searchbox', { name: 'Find a setting' })
+    fireEvent.change(box, { target: { value: 'colour' } })
+    expect(box).toHaveAccessibleDescription('1 setting found')
+    // The results take the page list's place.
+    expect(screen.queryByRole('link', { name: /^Station/ })).not.toBeInTheDocument()
+    const search = screen.getByRole('search')
+    fireEvent.click(within(search).getByRole('link', { name: /^Colour code/ }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Modes' })).toBeInTheDocument()
+    const cc = await screen.findByLabelText('Colour code')
+    await waitFor(() => expect(cc).toHaveFocus())
+    // A list's field is found in its first entry.
+    act(() => navigate('/settings/networks?find=dmr.networks.password'))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus())
+    // Nothing found says so, with words to try.
+    const again = screen.getByRole('searchbox', { name: 'Find a setting' })
+    fireEvent.change(again, { target: { value: 'zzzz' } })
+    expect(screen.getByText('No setting matches “zzzz”. Try another word, e.g. callsign, port or password.')).toBeInTheDocument()
+    // A field the page doesn't show right now: the page opens, nothing breaks.
+    act(() => navigate('/settings/station?find=station.cw_id.interval_min'))
+    expect(await screen.findByLabelText('Callsign')).toBeInTheDocument()
+  })
+
   it('asks before a link leaves Settings with unsaved changes', async () => {
     window.history.replaceState(null, '', '/settings/station')
     render(<App />)

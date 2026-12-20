@@ -112,6 +112,9 @@ export interface Messages {
   'settings.field.slot': { n: string | number }
   'settings.field.undo': Record<never, never>
   'settings.field.was': { value: string | number }
+  'settings.find.count': { count: number }
+  'settings.find.label': Record<never, never>
+  'settings.find.none': { query: string | number }
   'settings.hostfiles.dmrIds': Record<never, never>
   'settings.hostfiles.dmrIdsHelp': Record<never, never>
   'settings.hostfiles.dmrIdsTitle': Record<never, never>

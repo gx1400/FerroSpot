@@ -23,6 +23,8 @@ scheme); `forced-colors-dashboard-desktop` and
 surviving forced colours. The others are unchanged (their mode swatches and
 hues are the old ones until their next refresh).
 
+Refreshed for #337 (Settings polish, PR C: *Find a setting* over the Settings list) on 2026-12-20 from `npm run build:demo` with Playwright 1.66, 1280×800 and 390×844 at 2×, with the same script and scenario as below: every `settings-*` image except `settings-security-*` (the desktop ones show the box in the left column), plus the new `settings-find-desktop` and `settings-find-mobile` (`port` typed on `/settings`).
+
 Refreshed for #337 (Settings polish, PR B: the bar and review sheet name the modes that go off the air, changes grouped by page, the leave dialog, the wait kept in the bar) on 2026-12-20 from `npm run build:demo` with Playwright 1.66, 1280×800 and 390×844 at 2×, with the same script and scenario as below: every `settings-*` image except `settings-security-*`, plus the new `settings-leave-desktop`, `settings-leave-mobile` (callsign and location changed, then the Activity link) and `settings-waiting-bar-mobile` (*Apply when the call ends*, then Escape).
 
 Refreshed for #337 (Settings polish, PR A: *Changed, was …* with *Undo*, *Default: …* with *Reset to default*, Station's *Identity* and *Position* sections, the new page summaries) on 2026-12-20 from `npm run build:demo` with Playwright 1.66, 1280×800 and 390×844 at 2×, with the same script and scenario as below: every `settings-*` image except `settings-security-*`.
