@@ -52,7 +52,7 @@ function radioSection(s: ProgramSnapshot): ProgramSection | undefined {
     id: 'radio',
     title: t('program.radio.title'),
     facts,
-    note: t('program.radio.split', { duplex: r.duplex ? 'yes' : 'no' }),
+    note: r.duplex ? t('program.radio.splitDuplex') : t('program.radio.splitSimplex'),
   }
 }
 

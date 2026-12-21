@@ -54,13 +54,17 @@ describe('the radio side', () => {
       'Your radio transmits': '438.650 MHz',
       Offset: '+5.000 MHz',
     })
-    expect(s[0]?.note).toMatch(/^Duplex: your radio transmits on the hotspot's receive frequency/)
+    expect(s[0]?.note).toBe(
+      "Duplex: your radio transmits on the hotspot's receive frequency and receives on its transmit frequency.",
+    )
   })
 
   it('says split frequency for a simplex hotspot on two frequencies, with a negative offset', () => {
     const s = programSections(snap({ radio: { rx_frequency_hz: 433_650_000, tx_frequency_hz: 438_650_000, duplex: false } }), undefined)
     expect(facts(s, 'radio')).toMatchObject({ 'Your radio receives': '438.650 MHz', Offset: '−5.000 MHz' })
-    expect(s[0]?.note).toMatch(/^Split frequency: /)
+    expect(s[0]?.note).toBe(
+      "Split frequency: your radio transmits on the hotspot's receive frequency and receives on its transmit frequency.",
+    )
   })
 })
 

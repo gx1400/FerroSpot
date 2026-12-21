@@ -320,7 +320,8 @@ export interface Messages {
   'program.radio.offset': Record<never, never>
   'program.radio.receives': Record<never, never>
   'program.radio.simplex': Record<never, never>
-  'program.radio.split': { duplex: string | number }
+  'program.radio.splitDuplex': Record<never, never>
+  'program.radio.splitSimplex': Record<never, never>
   'program.radio.title': Record<never, never>
   'program.radio.transmits': Record<never, never>
   'program.textDetail': { label: string | number; value: string | number; detail: string | number }
