@@ -292,6 +292,45 @@ export interface Messages {
   'networks.dmrTitle': Record<never, never>
   'networks.off': { mode: string | number }
   'networks.ysfTitle': Record<never, never>
+  'program.copied': Record<never, never>
+  'program.copy': Record<never, never>
+  'program.copyFailed': Record<never, never>
+  'program.dmr.admit': Record<never, never>
+  'program.dmr.admitValue': Record<never, never>
+  'program.dmr.advice': Record<never, never>
+  'program.dmr.colourCode': Record<never, never>
+  'program.dmr.heard': { list: string | number }
+  'program.dmr.parrotOn': { slots: string | number }
+  'program.dmr.parrotValue': { id: string | number }
+  'program.dmr.slot': Record<never, never>
+  'program.dmr.slotDuplex': Record<never, never>
+  'program.dmr.slotPair': { a: string | number; b: string | number }
+  'program.dmr.slotSimplex': Record<never, never>
+  'program.dmr.slotValue': { slot: string | number }
+  'program.dmr.static': { list: string | number }
+  'program.dmr.talkgroups': { slot: string | number }
+  'program.dmr.tg': { tg: string | number }
+  'program.dmr.tgNamed': { tg: string | number; name: string | number }
+  'program.dmr.title': Record<never, never>
+  'program.empty': Record<never, never>
+  'program.open': Record<never, never>
+  'program.parrot': Record<never, never>
+  'program.radio.mhz': { mhz: string | number }
+  'program.radio.noOffset': Record<never, never>
+  'program.radio.offset': Record<never, never>
+  'program.radio.receives': Record<never, never>
+  'program.radio.simplex': Record<never, never>
+  'program.radio.split': { duplex: string | number }
+  'program.radio.title': Record<never, never>
+  'program.radio.transmits': Record<never, never>
+  'program.textDetail': { label: string | number; value: string | number; detail: string | number }
+  'program.textLine': { label: string | number; value: string | number }
+  'program.title': Record<never, never>
+  'program.ysf.note': Record<never, never>
+  'program.ysf.parrotSearch': { search: string | number }
+  'program.ysf.parrotValue': Record<never, never>
+  'program.ysf.room': Record<never, never>
+  'program.ysf.title': Record<never, never>
   'request.busy': Record<never, never>
   'request.conflict': Record<never, never>
   'request.failed': Record<never, never>

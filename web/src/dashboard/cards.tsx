@@ -70,6 +70,7 @@ import StatusChip from '../tiles/StatusChip.tsx'
 import Tile from '../tiles/Tile.tsx'
 import { modeChips, networkRows, radioFacts, trxState, type Trx } from './tiles.ts'
 import ChangeReflector from '../links/ChangeReflector.tsx'
+import ProgramRadioButton from '../program/ProgramRadioButton.tsx'
 
 function StatusRow({ label, status, testId }: { label: string; status: Status; testId: string }) {
   return (
@@ -613,6 +614,7 @@ export const RadioCard = memo(function RadioCard({
           ))}
         </dl>
       )}
+      {feed.snapshot?.radio && <ProgramRadioButton />}
       {full && (
       <div className="spark-row">
         <div>

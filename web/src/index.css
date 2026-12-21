@@ -952,6 +952,27 @@
   font-size: var(--text-xs);
 }
 
+/* Program your radio (#439): the Radio card's button, and the sheet's long
+ * facts (a slot's talkgroups) on a row of their own. */
+.radio .program-open {
+  margin-top: var(--space-3);
+}
+
+.fact[data-wide] {
+  grid-column: 1 / -1;
+}
+
+/* The copy fallback's text (copyText, About and Program your radio): in the
+ * page, out of sight. */
+.copy-buffer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
 /* --- System health: folded while healthy, first and highlighted when not --- */
 
 .grid .slot-health:has([data-degraded]) {

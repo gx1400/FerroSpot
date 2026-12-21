@@ -262,16 +262,6 @@
   font-size: 0.8rem;
 }
 
-/* The copy fallback's text (copyText): in the page, out of sight. */
-.copy-buffer {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
 @media (max-width: 599px) {
   .about-fact {
     grid-template-columns: 1fr;

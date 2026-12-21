@@ -18,6 +18,9 @@ const conn = vi.hoisted(() => ({
 }))
 vi.mock('./connection.ts', () => ({
   useStatusFeed: () => conn.feed,
+  // The Program your radio sheet and the link providers read slices of it.
+  feedSlice: (...keys: string[]) => keys,
+  useFeedSlice: () => conn.feed,
   useConnectionLost: () => conn.lost,
   useLink: () => conn.link,
   retryNow: () => {
@@ -384,6 +387,24 @@ describe('radio pills (#186)', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     fireEvent.click(host)
     expect(within(screen.getByRole('dialog', { name: 'This hotspot' })).getByText('ferro-pi5')).toBeInTheDocument()
+  })
+
+  it('opens Program your radio from the frequency sheet, in its place, and focus returns to the pill (#439)', async () => {
+    setWidth(1440)
+    show(full())
+    const freq = screen.getByRole('button', { name: 'Frequency TX 433.650 · RX 438.650 MHz' })
+    freq.focus()
+    fireEvent.click(freq)
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Frequency' })).getByRole('button', { name: 'Program your radio' }))
+    const sheet = await screen.findByRole('dialog', { name: 'Program your radio' })
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    expect(within(sheet).getByText('Your radio receives').nextSibling).toHaveTextContent('433.650 MHz')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(freq).toHaveFocus()
+    // Only the frequency's sheet offers it.
+    fireEvent.click(screen.getByRole('button', { name: 'Hotspot ferro-pi5' }))
+    expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'Program your radio' })).toBeNull()
   })
 
   it('leaves pills out that it has nothing for', () => {

@@ -157,6 +157,14 @@ const OPEN_STATES: { name: string; open: (p: Page) => Promise<unknown>; close: (
     close: (p) => p.keyboard.press('Escape'),
   },
   {
+    name: 'program your radio',
+    open: async (p) => {
+      await p.getByTestId('program-radio').click()
+      await expect(p.getByRole('dialog', { name: 'Program your radio' })).toBeVisible()
+    },
+    close: (p) => p.keyboard.press('Escape'),
+  },
+  {
     name: 'edit layout',
     open: async (p) => {
       await p.getByRole('button', { name: 'Edit layout' }).click()

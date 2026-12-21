@@ -28,6 +28,8 @@ import { useOverflowFold } from './statusBarFold.ts'
 import { barClass, foldedCount, foldOrder, useFullBar, useHiddenPills, type PillId } from './statusBarPrefs.ts'
 import Pill from './tiles/Pill.tsx'
 import LazyLinkControl from './links/LazyLinkControl.tsx'
+import { t } from './i18n/index.ts'
+import { LazyProgramRadio } from './program/ProgramRadioButton.tsx'
 import StatusChip from './tiles/StatusChip.tsx'
 import ToneIcon from './ToneIcon.tsx'
 
@@ -155,7 +157,7 @@ function Rows({ rows }: { rows: readonly DetailRow[] }) {
   )
 }
 
-type Open = PillId | 'status' | undefined
+type Open = PillId | 'status' | 'program' | undefined
 
 /** Where `useOverflowFold` finds each pill it may fold (#324). */
 const FOLD_SELECTORS: Record<PillId, string> = {
@@ -280,6 +282,9 @@ export default function StatusBar({
         </div>
       </Sheet>
     )
+  } else if (open === 'program') {
+    // Opened from the frequency sheet, which it replaces: focus returns to the pill.
+    sheet = <LazyProgramRadio onClose={close} />
   } else if (open) {
     const pill = [host, freq, ...modes].find((p) => p?.id === open)
     if (pill) {
@@ -288,7 +293,14 @@ export default function StatusBar({
           <Rows rows={pill.rows} />
           {pill.note && <p className="detail">{pill.note}</p>}
           {(pill.id === 'ysf' || pill.id === 'dmr') && <LazyLinkControl mode={pill.id} />}
-          <div className="sheet-actions">{customiseButton}</div>
+          <div className="sheet-actions">
+            {pill.id === 'freq' && (
+              <button type="button" className="button" aria-haspopup="dialog" onClick={() => setOpen('program')}>
+                {t('program.open')}
+              </button>
+            )}
+            {customiseButton}
+          </div>
         </Sheet>
       )
     }
