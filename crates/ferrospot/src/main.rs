@@ -23,6 +23,7 @@ mod info;
 mod layout;
 mod links;
 mod metrics;
+mod modem_probe;
 mod power;
 mod proxy;
 mod stream;

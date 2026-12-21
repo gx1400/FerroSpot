@@ -10,6 +10,7 @@ import { DASHBOARD_HISTORY_CALLS } from '../decode.ts'
 import { demoGps, demoGpsProbe, demoGpsSettings, GPS_EVERY_MS } from './gps.ts'
 import { demoConfigResponse } from './config.ts'
 import { demoLogHistory, demoLogsBetween } from './logs.ts'
+import { demoModemPorts, demoModemProbe } from './modem.ts'
 import { demoReflectors } from './reflectors.ts'
 import { hourAt, snapshotAt, waitsAt } from './scenario.ts'
 import { demoSystem } from './system.ts'
@@ -183,6 +184,8 @@ export function demoResponse(method: string, path: string, now = Date.now(), bod
         return json(demoReflectors(now))
       case '/api/v1/system':
         return demoAuth === 'signed-in' ? json(demoSystem(now)) : json({ error: 'Sign in first.' }, 401)
+      case '/api/v1/modem/ports':
+        return demoAuth === 'signed-in' ? json(demoModemPorts) : json({ error: 'Sign in first.' }, 401)
     }
   }
   if (m === 'PUT' && path === '/api/v1/me/layout' && demoAuth === 'signed-in') {
@@ -215,6 +218,11 @@ export function demoResponse(method: string, path: string, now = Date.now(), bod
   }
   if (m === 'POST' && path === '/api/v1/gps/test') {
     return json(demoGpsProbe)
+  }
+  if (m === 'POST' && path === '/api/v1/modem/probe') {
+    if (demoAuth !== 'signed-in') return json({ error: 'Sign in first.' }, 401)
+    const { status, reply } = demoModemProbe(body)
+    return json(reply, status)
   }
   if (m === 'PUT' && path === '/api/v1/gps/settings') {
     return json({ error: 'This is a demo: nothing is saved.' }, 403)

@@ -111,6 +111,9 @@ pub struct State {
     /// Trusted reverse proxies and the public URL (#205), from `[web]` of
     /// the applied config and `FSP_TRUSTED_PROXIES` / `FSP_PUBLIC_URL`.
     pub proxy: Arc<crate::proxy::Settings>,
+    /// The modem probe of the first-run setup (#127): where the serial
+    /// ports are, how they are opened, and one probe at a time.
+    pub modem: crate::modem_probe::Prober,
 }
 
 impl State {
@@ -177,6 +180,7 @@ impl State {
             layouts,
             metrics_sample: crate::metrics::SAMPLE_INTERVAL,
             proxy,
+            modem: crate::modem_probe::Prober::default(),
         }
     }
 }
@@ -229,6 +233,7 @@ pub fn router_with(state: State, extra: Router) -> Router {
         .merge(crate::about::routes(Arc::clone(&state.about)))
         .merge(crate::layout::routes())
         .merge(crate::links::routes())
+        .merge(crate::modem_probe::http::routes())
         .fallback(static_asset)
         .with_state(Arc::clone(&state))
         .merge(extra)

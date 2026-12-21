@@ -33,6 +33,32 @@ describe('demo reflector list (#353)', () => {
   })
 })
 
+describe('demo modem probe (#127)', () => {
+  afterEach(() => setDemoAuth('signed-in'))
+
+  it('lists the ports and answers a probe of each as a hotspot would', async () => {
+    const ports = await demoResponse('GET', '/api/v1/modem/ports').json()
+    expect(ports.ports.map((p: { path: string }) => p.path)).toEqual([
+      '/dev/serial0',
+      '/dev/ttyAMA0',
+      '/dev/ttyACM0',
+      '/dev/ttyUSB0',
+    ])
+    const probe = (port: unknown) => demoResponse('POST', '/api/v1/modem/probe', 0, JSON.stringify({ port }))
+    expect(probe('/dev/ttyAMA0').status).toBe(409)
+    expect(probe('/etc/passwd').status).toBe(400)
+    expect(demoResponse('POST', '/api/v1/modem/probe', 0, 'nonsense').status).toBe(400)
+    expect(await probe('/dev/ttyACM0').json()).toMatchObject({ outcome: 'no_answer' })
+    expect(await probe('/dev/ttyUSB0').json()).toMatchObject({ outcome: 'found', speed: 460_800, protocol: 2 })
+  })
+
+  it('is signed in only', () => {
+    setDemoAuth('signed-out', false)
+    expect(demoResponse('GET', '/api/v1/modem/ports').status).toBe(401)
+    expect(demoResponse('POST', '/api/v1/modem/probe', 0, '{}').status).toBe(401)
+  })
+})
+
 describe('demo About page (#259)', () => {
   it('answers the build facts and an up-to-date check', async () => {
     const about = await demoResponse('GET', '/api/v1/about').json()

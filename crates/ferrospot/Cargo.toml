@@ -35,7 +35,8 @@ x509-parser = { version = "0.18.1", default-features = false }
 rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
 # Free space where /data lives (System → Resources, #126): `statvfs`
 # without unsafe code. Already in the build through tempfile and the tests.
-rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+# `termios` and `event` (`poll`): the modem probe's serial port (#127).
+rustix = { version = "1.1.6", default-features = false, features = ["event", "fs", "std", "termios"] }
 
 [lints]
 workspace = true
@@ -48,4 +49,4 @@ tokio = { version = "1.54.2", features = ["test-util"] }
 
 # Sends SIGTERM/SIGINT to the server in tests/process_shutdown.rs.
 [target.'cfg(unix)'.dev-dependencies]
-rustix = { version = "1.1.6", features = ["process"] }
+rustix = { version = "1.1.6", features = ["process", "pty"] }
