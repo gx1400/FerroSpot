@@ -336,3 +336,9 @@ Added for #126 (the System page) on 2026-12-20 from `npm run build:demo`
 2× pixels, full page: `system-desktop` (1280 px) and `system-mobile` (390 px).
 They replace `prototype-system-desktop`, removed with the prototype. axe
 (WCAG 2.2 AA tags plus `target-size`) was clean on both, dark and light.
+
+Added for #439 (Program your radio) on 2026-12-21: demo build, interim per
+#461. `npm run build:demo` with Playwright 1.66 (Chromium), reduced motion,
+signed in, clock pinned to 12:00:20Z, desktop (1280×800, 2×) and Pixel 7,
+light and dark: `dashboard-card-radio-program-*` (the Radio card's *Program
+your radio* button) and `program-radio-sheet-*` (the open sheet).
