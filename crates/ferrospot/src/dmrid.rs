@@ -9,6 +9,8 @@
 //! - [`updater`]: the daily schedule, sanity checks, atomic swap and the
 //!   last good copy.
 //!
+//! - [`check`]: the station's own IDs against the database (#441).
+//!
 //! The feed asks [`Lookup`] when a call starts (`feed.rs`).
 
 use std::io;
@@ -17,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 
+pub mod check;
 pub mod fetch;
 pub mod index;
 #[cfg(test)]

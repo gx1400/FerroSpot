@@ -97,7 +97,10 @@ describe('Snapshot type', () => {
 
   it('reads the station state the server sends', () => {
     // The fixture fits the type as it is, and the live feed's checks keep it.
-    const typed: Snapshot = fixture
+    // JSON imports type strings as `string`: the station's lookup default
+    // (#304) is checked as the value it is.
+    expect(fixture.station.lookup).toBe('qrz')
+    const typed: Snapshot = { ...fixture, station: { ...fixture.station, lookup: 'qrz' } }
     const s = decodeSnapshot(fixture)
     expect(s).toEqual(typed)
     expect(s.modem?.firmware).toBe('MMDVM_HS_Hat-v1.6.1 (simulated)')

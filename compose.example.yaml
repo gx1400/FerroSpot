@@ -91,7 +91,7 @@ services:
       # Host are refused, see docs/architecture.md). A LAN listen needs it too,
       # even when browsers use the hotspot's IP address directly: list that
       # address and/or name (comma-separated, an entry without a port matches
-      # any port), or every request gets 403 "unexpected Host header":
+      # any port), or every request gets a 403 naming the host to add:
       # FSP_ALLOWED_HOSTS: ferrospot.example.lan
       # FSP_ALLOWED_HOSTS: 192.168.1.50,hotspot.lan
       # Embedded MQTT broker (see README "MQTT"). Loopback by default; the

@@ -1,10 +1,13 @@
-// Run state of the supervised services (`GET /api/v1/services`, #115): is
-// each program running, not only has it sent an MQTT message. Pure mapping
-// plus one polling hook on the shared query cache (query.ts); the Services
-// card shows it.
+// Run state of the supervised services (#115): is each program running, not
+// only has it sent an MQTT message. Pure mapping plus one hook on the shared
+// query cache (query.ts); the Services card shows it. While the live stream
+// is up it sends the run state itself (`snapshot` and `service` events, #146;
+// connection.ts), so nothing polls; otherwise `GET /api/v1/services` is
+// fetched when the card mounts, on focus and when contact comes back.
 import { getServices, type RunState, type ServicesReply } from './api.ts'
+import type { StreamServiceRun } from './decode.ts'
 import { age, HIDDEN_WHEN_OFF, OPTIONAL_SERVICES } from './format.ts'
-import { SERVICES_KEY } from './queries.ts'
+import { PUSHED, SERVICES_KEY } from './queries.ts'
 import { useQuery } from './query.ts'
 import { summaryStatus, type Status } from './status.ts'
 
@@ -45,6 +48,13 @@ export function shownServices<R extends readonly [string, string, string | undef
 export function serviceRuns(reply: ServicesReply, fetchedAt: number): ServiceRun[] {
   return reply.services.map(({ name, state, for_secs }) =>
     for_secs === undefined ? { name, state } : { name, state, since: fetchedAt - for_secs * 1000 },
+  )
+}
+
+/** The stream's run state as card rows: its `since` is Unix seconds. */
+export function streamRuns(run: readonly StreamServiceRun[]): ServiceRun[] {
+  return run.map(({ name, state, since }) =>
+    since === undefined ? { name, state } : { name, state, since: since * 1000 },
   )
 }
 
@@ -126,10 +136,6 @@ export function servicesSummary(rows: readonly (readonly [string, string, string
   return { tone: reporting === rows.length ? 'ok' : 'pending', text: `${reporting}/${rows.length} reporting` }
 }
 
-/** How often the run state is re-read while the page is visible. One small
- * request; the server reads four 35-byte files. */
-export const SERVICES_REFRESH_MS = 3_000
-
 /** A request slower than this counts as failed: the card stops claiming a
  * state it can no longer confirm. */
 export const SERVICES_TIMEOUT_MS = 5_000
@@ -142,15 +148,15 @@ const fetchRuns = (signal: AbortSignal) =>
 
 const NO_RUNS: ServiceRun[] = []
 
-/** Poll the run state while the page is visible; refresh on focus and when
- * contact comes back (query.ts). One request at a time: a tick while one is
- * in flight is skipped, not stacked. `[]` until the first answer and after a
- * failed or timed-out one, so a stale "Running" never stays on screen (the
- * card then falls back to the feed); not cached once the card is gone, for
- * the same reason. */
+/** The run state: from the stream while it is up, else fetched on mount, on
+ * focus and when contact comes back (query.ts), one request at a time. `[]`
+ * until the first answer and after a failed or timed-out one, so a stale
+ * "Running" never stays on screen (the card then falls back to the feed);
+ * a fetched answer is not cached once the card is gone, for the same reason
+ * (the stream's is kept until the stream goes down, connection.ts). */
 export function useServiceRuns(): ServiceRun[] {
   const runs = useQuery(SERVICES_KEY, fetchRuns, {
-    refetchMs: SERVICES_REFRESH_MS,
+    ...PUSHED,
     timeoutMs: SERVICES_TIMEOUT_MS,
     timeoutMessage: SERVICES_TIMEOUT_MESSAGE,
     cacheMs: 0,

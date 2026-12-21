@@ -140,7 +140,8 @@ describe('YSF', () => {
     ui('ysf')
     fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
     const ask = await screen.findByRole('group', { name: /A call is on air/ })
-    expect(within(ask).getByText(/cuts it off for everyone listening/)).toHaveFocus()
+    // Focus moves in an effect after the group renders, so wait for it (as #460 did for scroll).
+    await waitFor(() => expect(within(ask).getByText(/cuts it off for everyone listening/)).toHaveFocus())
     fireEvent.click(within(ask).getByRole('button', { name: 'Change it anyway' }))
     await waitFor(() => expect(posts.map((p) => p.body)).toEqual([{ action: 'unlink' }, { action: 'unlink', confirm: true }]))
     expect(screen.queryByRole('group', { name: /A call is on air/ })).toBeNull()

@@ -106,18 +106,18 @@ marks.
 
 | # | Problem | Software | Sources | Frequency | Sev. | FerroSpot today |
 |---|---|---|---|---|---|---|
-| 1 | The BrandMeister hotspot security password is confused with the SelfCare login. It is case-sensitive, and a pasted space breaks it. | Pi-Star, openSPOT | BM1, BM2, SR1, RW1, QS1 | top complaint | 3 | **Partial.** Help says *The hotspot password from your network's self-care page* (`settings.networks.passwordHelp`); the Networks card shows *Auth failed* (ux.md, Dashboard §5); quick-start §7. No check for spaces at the ends. |
+| 1 | The BrandMeister hotspot security password is confused with the SelfCare login. It is case-sensitive, and a pasted space breaks it. | Pi-Star, openSPOT | BM1, BM2, SR1, RW1, QS1 | top complaint | 3 | **Handled.** On a BrandMeister master the password help names the *Hotspot Security* password from SelfCare, not the SelfCare login, and says it is case-sensitive; a space at either end is warned about as it is typed (#440). *Auth failed* on the Networks card links to the network's password (#440). |
 | 2 | BrandMeister's password box shows empty after *Save*, so users think it failed. | BM dashboard | BM2 | one-off | 1 | **Handled** for FerroSpot's own field: *Saved (hidden)* and *Change* (ux.md, settings editor, *Secrets are write-only*). |
-| 3 | BrandMeister hotspot passwords must be 20 characters or less, without special characters; longer ones fail. | BM | BM2 | one-off | 2 | **Not handled.** FerroSpot accepts 1 to 256 bytes (`validate.rs`). |
-| 4 | An empty hotspot password falls back to BrandMeister's shared default, so others can use your ID. | Pi-Star, openSPOT | BM4, MN1 | recurring | 2 | **Not handled.** A DMR network without a password is valid and nothing warns. |
+| 3 | BrandMeister hotspot passwords must be 20 characters or less, without special characters; longer ones fail. | BM | BM2 | one-off | 2 | **Handled.** A BrandMeister password over 20 characters, or with characters other than letters and digits, is warned about in the field (#440); it is still accepted, as BrandMeister's own page words it as advice. |
+| 4 | An empty hotspot password falls back to BrandMeister's shared default, so others can use your ID. | Pi-Star, openSPOT | BM4, MN1 | recurring | 2 | **Handled.** An enabled network without a password is refused by the server, with the error under the password field (#457), and the help says that without Hotspot Security BrandMeister accepts its public default password, which anyone can use with the ID (#440). FerroSpot itself sends no default: an empty field writes no `Password=` line. |
 | 5 | When BrandMeister made unique passwords mandatory, most hotspots on one master dropped off the air for days. | BM | MN1 | one-off (event) | 3 | **Not applicable** as an event; #1 and #4 cover the lesson. |
-| 6 | A new BrandMeister account takes 24 to 48 hours to approve; the hotspot can't log in until then. | BM | BM1, MN1 | recurring | 2 | **Not handled.** *Login failed* doesn't mention approval. |
-| 7 | The callsign or DMR ID doesn't match the RadioID registration (zero typed as letter O, a changed callsign). | Pi-Star | BM1, BM5 | recurring | 3 | **Not handled.** The local RadioID database (#184) could check it. |
-| 8 | Old 1xxxxxx IDs changed on RadioID don't update on BrandMeister and need a new ID. | BM | BM1, BM5 | recurring | 2 | **Not handled.** |
-| 9 | RadioID's yearly verification (from 2026-07-01) removes unconfirmed IDs, which then fail to log in. | BM, RadioID | BM5 | one-off (new) | 3 | **Not handled.** Same check as #7 would catch it. |
-| 10 | The same DMR ID logged in from a phone app (VoxDMR, QSO One) and the hotspot breaks parrot and routing; the fix is a unique ESSID. | WPSD | WP1, RW1, TG1 | recurring | 2 | **Partial.** *Network ID* help: *For example a 9-digit ESSID* (`settings.networks.idHelp`); quick-start §1. It doesn't say why. |
-| 11 | TGIF: a wrong password keeps retrying, which brings emails and temporary blocks. The security key, account password and static-TG API token get mixed up. | Pi-Star, WPSD | TG1, QS1 | recurring | 2 | **Not handled.** Help names only "self-care". |
-| 12 | TGIF ESSIDs are 00 to 99; one passcode covers every hotspot on an ID. | TGIF | TG2 | one-off | 1 | **Partial.** Same help as #10. |
+| 6 | A new BrandMeister account takes 24 to 48 hours to approve; the hotspot can't log in until then. | BM | BM1, MN1 | recurring | 2 | **Handled.** *Login failed* on a BrandMeister network that refused the ID says BrandMeister's volunteers approve new accounts by hand, usually in about a day, sometimes more than two (#441; BrandMeister's [recovery](https://help.brandmeister.network/dashboard/recover-account/) and [registration](https://help.brandmeister.network/dashboard/register-for-an-account) help). |
+| 7 | The callsign or DMR ID doesn't match the RadioID registration (zero typed as letter O, a changed callsign). | Pi-Star | BM1, BM5 | recurring | 3 | **Handled.** Settings → Station and System health warn when RadioID lists the ID for another callsign, checked against the local database (#184, #441). |
+| 8 | Old 1xxxxxx IDs changed on RadioID don't update on BrandMeister and need a new ID. | BM | BM1, BM5 | recurring | 2 | **Partial.** A changed ID that RadioID no longer lists is warned about (#441); BrandMeister's side isn't visible to the hotspot. |
+| 9 | RadioID's yearly verification (from 2026-07-01) removes unconfirmed IDs, which then fail to log in. | BM, RadioID | BM5 | one-off (new) | 3 | **Handled.** The check of #7 warns when RadioID no longer lists the ID (#441). |
+| 10 | The same DMR ID logged in from a phone app (VoxDMR, QSO One) and the hotspot breaks parrot and routing; the fix is a unique ESSID. | WPSD | WP1, RW1, TG1 | recurring | 2 | **Handled.** *Network ID* help says each hotspot and phone app on one ID needs its own two-digit ESSID suffix, or the logins knock each other off (#440); quick-start §1. |
+| 11 | TGIF: a wrong password keeps retrying, which brings emails and temporary blocks. The security key, account password and static-TG API token get mixed up. | Pi-Star, WPSD | TG1, QS1 | recurring | 2 | **Partial.** On a TGIF master the help names the *Hotspot Security Key*, not the account password or the Static TG API token (#440). Retries after a wrong key are DMRGateway's. |
+| 12 | TGIF ESSIDs are 00 to 99; one passcode covers every hotspot on an ID. | TGIF | TG2 | one-off | 1 | **Handled.** *Network ID* help says the suffix is 00 to 99; the TGIF password help says one key covers every hotspot on the DMR ID (#440). |
 | 13 | TGIF static talkgroups need account security, not the legacy shared password. | TGIF | TG2 | one-off | 1 | **Not applicable** yet: no TGIF static control (#352 is BrandMeister). |
 | 14 | BrandMeister's API key is separate from the hotspot password; users don't know they need it. | Pi-Star | RW1 | one-off | 2 | **Partial.** Statics are read from BM's public API without a key (#413, decision 85); editing them is #352. |
 | 15 | After a power cut the clock is wrong (no RTC) and networks refuse the login. | WPSD | WP1 | recurring (vendor-listed) | 3 | **Partial.** Quick-start §7 explains the Zero 2 W clock; the clock check is GPS-only (#284). |
@@ -129,7 +129,7 @@ marks.
 
 | # | Problem | Software | Sources | Frequency | Sev. | FerroSpot today |
 |---|---|---|---|---|---|---|
-| 19 | High BER or no receive until the RX and TX offsets are tuned by hand; cheap TCXOs are hundreds of Hz off. | Pi-Star, WPSD, MMDVM_HS | HS1, SS1, QS1, WP1 | top complaint | 3 | **Not handled.** `render.rs` writes `RXOffset=0` and `TXOffset=0`; there is no setting. MMDVMCal is #14. |
+| 19 | High BER or no receive until the RX and TX offsets are tuned by hand; cheap TCXOs are hundreds of Hz off. | Pi-Star, WPSD, MMDVM_HS | HS1, SS1, QS1, WP1 | top complaint | 3 | **Partial.** `[modem] rx_offset_hz` and `tx_offset_hz`, in Settings → Radio → *Calibration* with help on which way to move (#438); no BER-guided check yet. MMDVMCal is #14. |
 | 20 | MMDVMCal ignores the configured TX offset; the frequency jumps and drifts with temperature. | Pi-Star 3.4.8 | SS1 | one-off | 2 | **Not handled** (#14). |
 | 21 | The wrong modem type or port is picked, so MMDVM-Host doesn't start (called "the most common" mistake). | Pi-Star, WPSD | WP1, WP2, QS1, RW1 | top complaint | 3 | **Partial.** No board list to pick from: the board and TCXO come from the firmware (Radio card, ux.md Dashboard §3); the port is still typed (quick-start §7). Detection is planned in #127 step 2 and #419. |
 | 22 | Users don't know their TCXO (14.7456 or 12.288 MHz). | WPSD | WP2 | one-off | 1 | **Handled.** Radio card and System → Modem show it from the firmware. |
@@ -137,7 +137,7 @@ marks.
 | 24 | Firmware flashing fails on clone hats ("failed to init device"), and fixing it needs soldering. | MMDVM_HS 1.5.2 to 1.6.1 | HS4, HS5 | recurring | 2 | **Not handled** (#14). |
 | 25 | After a firmware upgrade the modem NAKs MMDVM-Host until the serial speed is changed. | MMDVM_HS 1.6.0 | HS3 | recurring | 3 | **Partial.** `[modem] speed` is a setting; quick-start §7 step 4. No hint in the UI. |
 | 26 | Firmware updates and bootloaders fail (64-bit OS, USB bootloader, Pi 4). | MMDVM_HS | HS5 | recurring | 2 | **Not handled** (#14). |
-| 27 | A duplex hat silently stops passing audio; only restarting MMDVM-Host fixes it. | Pi-Star 4.3.7, MMDVM_HS 1.6.1 | HS6 | recurring (3 users in one thread) | 3 | **Not handled.** No restart button (#112); the health check in #190 looks at start-up only. |
+| 27 | A duplex hat silently stops passing audio; only restarting MMDVM-Host fixes it. | Pi-Star 4.3.7, MMDVM_HS 1.6.1 | HS6 | recurring (3 users in one thread) | 3 | **Not handled.** No restart button (#112); the health check in #190 looks at start-up only. Networks' *No reply* (#446) covers the network side only: a hat that stops transmitting still logs the parrot's echo as received. |
 | 28 | The modem link at 460800 baud freezes after about 30 minutes. | Pi-Star 4.3.4 | PD5 | one-off | 2 | **Partial.** Speed is a setting. |
 | 29 | A simplex hotspot on a repeater-split channel, or a duplex one with equal RX and TX, or *DUP* set on a simplex node. | Pi-Star, WPSD | BM1, WP1, WP3, QS1 | recurring | 3 | **Handled.** Duplex switch, standard offsets and band check (#172, ux.md *Radio → Frequencies*); the frequency pill's sheet says what to program in the radio. |
 | 30 | BER on a duplex hat climbs to about 30 % after a firmware change. | MMDVM_HS 1.5.2 | HS2 | one-off | 2 | **Partial.** BER is shown per call; no trend or warning. |
@@ -170,10 +170,10 @@ marks.
 
 | # | Problem | Software | Sources | Frequency | Sev. | FerroSpot today |
 |---|---|---|---|---|---|---|
-| 45 | The dashboard can't be found: `.local` doesn't resolve, the address changed, guest-network isolation, slow first boot. | Pi-Star, WPSD | WP1, WP4, DH2, QS1 | top complaint | 3 | **Partial.** The host name comes from Raspberry Pi Imager (quick-start §2). FerroSpot adds a trap of its own: an address not in `FSP_ALLOWED_HOSTS` gets a 403 (quick-start §7). |
+| 45 | The dashboard can't be found: `.local` doesn't resolve, the address changed, guest-network isolation, slow first boot. | Pi-Star, WPSD | WP1, WP4, DH2, QS1 | top complaint | 3 | **Partial.** The host name comes from Raspberry Pi Imager (quick-start §2). FerroSpot adds a trap of its own: an address not in `FSP_ALLOWED_HOSTS` gets a 403, which names the address and the line to add (#444); quick-start §5.1 says how to find the Pi. |
 | 46 | Wi-Fi won't join: interface down, special characters or spaces in the SSID, phone tethering settings. | Pi-Star | RW1, OA1, QS1 | recurring | 3 | **Not applicable.** Wi-Fi belongs to the host OS (quick-start §2, §3.1); there is no fallback access point. |
 | 47 | Wi-Fi drops and needs a power cycle. | Pi-Star | OA1 | one-off | 2 | **Partial.** Power save off (#196, quick-start §3.1). |
-| 48 | UDP modes break behind CGNAT, symmetric NAT or strict firewalls: no link, one-way audio. | WPSD, Pi-Star | WP4, DH1, QS1 | recurring | 3 | **Partial.** Quick-start §7 names the ports; the UI says nothing. |
+| 48 | UDP modes break behind CGNAT, symmetric NAT or strict firewalls: no link, one-way audio. | WPSD, Pi-Star | WP4, DH1, QS1 | recurring | 3 | **Partial.** Quick-start §7 names the ports and the NAT and firewall fix; Networks shows *No reply* with that advice when a parrot call gets nothing back (#446). No link at all still reads *Not logged in*. |
 | 49 | A firewall blocks local SNMP or NTP. | Pi-Star 3.4.8 | SS1 | one-off | 1 | **Not applicable** (host firewall). Metrics: [observability](../observability.md). |
 
 ### The dashboard and its data
@@ -396,8 +396,8 @@ None is filed by this PR.
         Security* password (not the SelfCare login), TGIF's security key
         (not the account password or API token).
   - [ ] Warnings (not errors): spaces at either end; a BrandMeister password
-        over 20 characters or with special characters; a BrandMeister
-        network with no password.
+        over 20 characters or with special characters. An enabled network
+        with no password is an error instead: the server refuses it (#457).
   - [ ] The ESSID help says why a suffix matters (a phone app or second
         hotspot on the same ID).
   - [ ] *Auth failed* on the Networks card links to these fields.

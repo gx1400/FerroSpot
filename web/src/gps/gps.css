@@ -8,6 +8,12 @@
   align-items: flex-start;
 }
 
+/* Every part may shrink to the card (#428): a flex item's automatic minimum
+   width is its content's, so the satellite table would widen the row. */
+.sky-card > * {
+  min-width: 0;
+}
+
 .sky {
   margin: 0 auto;
   flex: 1 1 9rem;
@@ -80,8 +86,10 @@
 
 .sat-list {
   flex: 1 1 100%;
+  max-width: 100%;
 }
 
+/* The table scrolls sideways in here rather than widening the card. */
 .sat-list .table-scroll {
   overflow-x: auto;
 }
@@ -102,6 +110,11 @@
 .sat-list td {
   text-align: start;
   padding: 0.2rem 0.5rem 0.2rem 0;
+}
+
+/* A value and its unit ('23 dB-Hz') stay on one line; the table scrolls. */
+.sat-list td {
+  white-space: nowrap;
 }
 
 .sky-card .fact dd {

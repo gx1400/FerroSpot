@@ -66,7 +66,7 @@ pub fn preview(text: &str, paths: &Paths) -> Result<Preview, PreviewError> {
         ));
     }
     let (current, old) = current_config(paths)?;
-    let desired = super::plan(text, paths)?;
+    let desired = super::plan(&candidate, paths)?;
     let planned = super::snapshot_rendered(desired, paths)?;
     Ok(Preview {
         current,
@@ -123,7 +123,7 @@ pub(crate) mod tests {
     }
 
     /// One edit per top-level section of the config.
-    pub(crate) fn section_edits() -> [(&'static str, String); 17] {
+    pub(crate) fn section_edits() -> [(&'static str, String); 18] {
         [
             ("station", FULL.replace("\"N0CALL\"", "\"N0CALM\"")),
             (
@@ -154,6 +154,8 @@ pub(crate) mod tests {
             ),
             // HTTPS settings are followed live by the HTTPS manager (#100).
             ("web", format!("{FULL}\n[web.tls]\nport = 9443\n")),
+            // The station's lookup default (#304) is the web app's alone.
+            ("web", format!("{FULL}\n[web]\nlookup = \"off\"\n")),
             // Read by the About page's update check alone (#259).
             (
                 "updates",

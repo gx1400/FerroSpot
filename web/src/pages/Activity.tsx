@@ -127,7 +127,7 @@ export default function Activity() {
         <p className="empty">Calls show here once the live feed reconnects.</p>
       ) : (
         <>
-          <HeartbeatBar calls={matchedCalls} />
+          <HeartbeatBar calls={matchedCalls} knownSince={history.knownSince} />
           <p className="activity-count" role="status" data-testid="activity-count">
             {resultSummary(kept.length, rows.length, isNarrowed(filters), {
               hidden: matched.length - kept.length,

@@ -45,7 +45,7 @@ export const SETTINGS_PAGES: readonly { page: string; title: string; summary: st
   { page: 'station', title: 'Station', summary: 'Callsign, DMR ID, description and position.' },
   { page: 'radio', title: 'Radio', summary: 'Modem, port and frequencies.' },
   { page: 'modes', title: 'Modes', summary: 'Which digital modes the hotspot runs.' },
-  { page: 'networks', title: 'Networks', summary: 'DMR network and YSF reflector logins.' },
+  { page: 'networks', title: 'Network logins', summary: 'DMR network and YSF reflector logins.' },
   { page: 'mqtt', title: 'MQTT', summary: 'The broker the services report to.' },
   { page: 'hostfiles', title: 'Host files', summary: 'Reflector and ID lists: sources, updates.' },
   { page: 'screen', title: 'Screen', summary: 'The OLED or Nextion screen on the hotspot.' },

@@ -147,9 +147,8 @@ describe('collapsible cards (#260)', () => {
     feed()
     fireEvent.click(toggle('Services'))
     expect(toggle('Services')).toHaveAttribute('aria-expanded', 'false')
-    services = [{ name: 'mmdvm-host', state: 'stopped' }]
-    // The next poll of the run state finds a stopped service.
-    window.dispatchEvent(new Event('focus'))
+    // The stream says a service stopped (#146).
+    FakeEventSource.last?.emit('service', { run: [{ name: 'mmdvm-host', state: 'stopped', since: null }] })
     await waitFor(() => expect(toggle('Services')).toHaveAttribute('aria-expanded', 'true'), { timeout: 5000 })
   })
 

@@ -230,3 +230,129 @@ fn a_new_database_names_the_calls_already_listed() {
     feed.set_callers(None);
     assert!(feed.callers().is_none());
 }
+
+// --- The station's own IDs against the database (#441) ---------------------
+
+/// A config with DMR on, BM logging in with the station's ID plus ESSID 01,
+/// and TGIF with an ID of its own.
+fn station(callsign: &str, dmr_id: u32, download: bool) -> StationConfig {
+    let toml = format!(
+        r#"
+[station]
+callsign = "{callsign}"
+dmr_id = {dmr_id}
+[modem]
+kind = "null"
+[rf]
+rx_frequency_hz = 438800000
+tx_frequency_hz = 438800000
+[dmr]
+enabled = true
+[[dmr.networks]]
+name = "BM"
+address = "3104.master.brandmeister.network"
+id = {dmr_id}01
+password = "p"
+[[dmr.networks]]
+name = "TGIF"
+address = "tgif.network"
+id = 3027335
+password = "p"
+[[dmr.networks]]
+name = "Off"
+enabled = false
+address = "off.example"
+id = 1234567
+[hostfiles.dmr_ids]
+enabled = {download}
+"#
+    );
+    StationConfig::from_config(&ferrospot_config::load_toml(&toml).expect("valid config"))
+}
+
+/// (ID, network, verdict, listed) of each ID checked, or `None` while unknown.
+type Seen = Vec<(
+    u32,
+    Option<String>,
+    crate::dmrid::check::Verdict,
+    Option<String>,
+)>;
+
+fn seen(feed: &Feed) -> Option<Seen> {
+    let check = feed.snapshot().station?.radioid?;
+    Some(
+        check
+            .ids
+            .into_iter()
+            .map(|r| (r.id, r.network, r.result, r.listed))
+            .collect(),
+    )
+}
+
+#[test]
+fn the_station_ids_are_checked_once_the_database_loads() {
+    use crate::dmrid::check::Verdict::{Ok, Other};
+    let feed = Feed::default();
+    feed.set_config(Some(&station("NZ0P", 3_100_000, true)));
+    assert_eq!(seen(&feed), None, "unknown before the database loads");
+    let json = serde_json::to_value(feed.snapshot()).expect("serialises");
+    assert!(json["station"].get("radioid").is_none(), "{json}");
+    let mut changes = feed.subscribe();
+    feed.set_callers(Some(Arc::new(fake())));
+    assert!(changes.try_recv().is_ok(), "the result is announced");
+    // BM's ESSID stands for the station's ID, checked once; TGIF's own ID
+    // belongs to K0ABC; the network that is off is left out.
+    assert_eq!(
+        seen(&feed),
+        Some(vec![
+            (3_100_000, None, Ok, None),
+            (3_027_335, Some("TGIF".into()), Other, Some("K0ABC".into())),
+        ])
+    );
+    // The same database again: nothing changes.
+    feed.set_callers(Some(Arc::new(fake())));
+    assert!(changes.try_recv().is_err());
+}
+
+#[test]
+fn applying_a_config_checks_it_again() {
+    use crate::dmrid::check::Verdict::{Missing, Other};
+    let feed = Feed::default();
+    feed.set_callers(Some(Arc::new(fake())));
+    // A typo in the callsign.
+    feed.set_config(Some(&station("NZ0R", 3_100_000, true)));
+    let got = seen(&feed).expect("checked");
+    assert_eq!(got[0], (3_100_000, None, Other, Some("NZ0P".into())));
+    assert_eq!(
+        feed.snapshot()
+            .station
+            .and_then(|s| s.radioid)
+            .map(|r| r.callsign),
+        Some("NZ0R".into())
+    );
+    // A typo in the ID: not in the database.
+    feed.set_config(Some(&station("NZ0P", 3_100_009, true)));
+    let got = seen(&feed).expect("checked");
+    assert_eq!(got[0], (3_100_009, None, Missing, None));
+    // Download off: an old copy may miss a new ID, so no verdict.
+    feed.set_config(Some(&station("NZ0P", 3_100_009, false)));
+    assert_eq!(seen(&feed), None);
+    // No config: nothing to check.
+    feed.set_config(None);
+    assert_eq!(feed.snapshot().station, None);
+}
+
+#[test]
+fn a_failing_database_says_nothing_about_the_ids() {
+    let feed = Feed::default();
+    feed.set_config(Some(&station("NZ0P", 3_100_000, true)));
+    feed.set_callers(Some(Arc::new(Fake {
+        broken: true,
+        ..fake()
+    })));
+    assert_eq!(seen(&feed), None);
+    // A database before any config: nothing to check yet.
+    let feed = Feed::default();
+    feed.set_callers(Some(Arc::new(fake())));
+    assert_eq!(feed.snapshot().station, None);
+}

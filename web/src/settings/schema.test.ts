@@ -60,7 +60,7 @@ describe('settings from the schema', () => {
     expect(newTable(net, root)).toMatchObject({ name: '', address: '', enabled: true, port: 62031 })
     const modem = resolve(root.properties!.modem, root)!
     const serial = variant(modem, root, { kind: 'serial' })
-    expect(newTable(serial, root, { kind: 'null', port: '/dev/x' })).toEqual({ kind: 'serial', port: '/dev/x', speed: 115200 })
+    expect(newTable(serial, root, { kind: 'null', port: '/dev/x' })).toEqual({ kind: 'serial', port: '/dev/x', speed: 115200, rx_offset_hz: 0, tx_offset_hz: 0 })
     expect(newTable(variant(modem, root, { kind: 'null' }), root, { kind: 'serial', port: '/dev/x' })).toEqual({ kind: 'null' })
     expect(newTable(undefined, root)).toEqual({})
     expect(newTable({ properties: { n: { type: 'integer' } }, required: ['n'] }, root)).toEqual({ n: undefined })
@@ -86,10 +86,12 @@ describe('settings from the schema', () => {
 describe('the settings pages', () => {
   it('show only settings the schema has', () => {
     const net = { ...doc, mqtt: { mode: 'external', host: 'x' } }
+    // A radio kind's own settings (the SX1255's correction) are in its variant.
+    const sx1255 = { ...net, modem: { kind: 'sx1255' } }
     for (const page of PAGES) {
       for (const s of page.sections) {
         const fields = 'list' in s ? s.list.fields.map((f) => `${s.list.path}[0].${f.path}`) : s.fields.map((f) => f.path)
-        for (const f of fields) expect(at(f, net), f).toBeDefined()
+        for (const f of fields) expect(at(f, net) ?? at(f, sx1255), f).toBeDefined()
       }
     }
   })

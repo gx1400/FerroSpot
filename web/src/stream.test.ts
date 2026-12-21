@@ -355,6 +355,37 @@ describe('typed events (#146)', () => {
     expect(on.unreadable).not.toHaveBeenCalled()
   })
 
+  it('hands on the run state from the snapshot and service events (#146)', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const services = vi.fn()
+    const on = { ...handlers(), services }
+    openStatusStream('/s', on, frames().schedule)
+    const es = last()
+    const UP = { name: 'mmdvm-host', state: 'running', since: 1_800_000_000 }
+    send(es, 'snapshot', { status: STATUS, services: { run: [UP], last_seen: {}, waiting: [] } })
+    expect(services).toHaveBeenLastCalledWith([UP])
+    // `since` is null while the supervisor doesn't know it.
+    send(es, 'service', { run: [{ name: 'mmdvm-host', state: 'stopped', since: null }], last_seen: {} })
+    expect(services).toHaveBeenLastCalledWith([{ name: 'mmdvm-host', state: 'stopped' }])
+    // A service event without the run state says nothing about it.
+    send(es, 'service', { last_seen: {}, waiting: [] })
+    expect(services).toHaveBeenCalledTimes(2)
+    // A snapshot without it says so: the caller asks REST.
+    send(es, 'snapshot', { status: STATUS, services: null })
+    expect(services).toHaveBeenLastCalledWith(undefined)
+    send(es, 'snapshot', { status: STATUS })
+    expect(services).toHaveBeenCalledTimes(4)
+    expect(on.unreadable).not.toHaveBeenCalled()
+    // A run state that fails the decoders is dropped and flagged.
+    send(es, 'service', { run: [{ name: 'mmdvm-host', state: 'exploded' }] })
+    expect(services).toHaveBeenCalledTimes(4)
+    expect(on.unreadable).toHaveBeenCalledTimes(1)
+    // Handlers without the callback ignore it.
+    openStatusStream('/t', handlers(), frames().schedule)
+    send(last(), 'snapshot', { status: STATUS, services: { run: [UP] } })
+    send(last(), 'service', { run: [UP] })
+  })
+
   it('hands on the GPS from the snapshot and each gps event (#284)', () => {
     const gps = vi.fn()
     openStatusStream('/s', { ...handlers(), gps }, frames().schedule)

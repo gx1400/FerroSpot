@@ -31,7 +31,7 @@ test('a mode\'s settings leave with the mode and come back with their values', {
 
   await openPage(page, 'Modes')
   await page.getByRole('switch', { name: 'YSF on' }).uncheck()
-  await openPage(page, 'Networks')
+  await openPage(page, 'Network logins')
   await expect(page.getByRole('heading', { name: 'YSF reflector' })).toHaveCount(0)
   await expect(startup).toHaveCount(0)
   const hint = page.getByText('YSF settings appear when YSF is on in Modes.')
@@ -44,7 +44,7 @@ test('a mode\'s settings leave with the mode and come back with their values', {
   await page.getByRole('link', { name: 'Open Modes' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Modes' })).toBeVisible()
   await page.getByRole('switch', { name: 'YSF on' }).check()
-  await openPage(page, 'Networks')
+  await openPage(page, 'Network logins')
   await expect(startup).toHaveValue('FCS00290')
   await expect(hint).toHaveCount(0)
 })

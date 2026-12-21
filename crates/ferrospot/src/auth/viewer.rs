@@ -4,10 +4,16 @@
 //! The status snapshot keeps calls, modes, frequencies, network names and
 //! their login states, but loses where things are: the modem's device path,
 //! bus or UDP port and address, and each DMR network's master address and
-//! port (a private master's LAN address, for instance). The typed stream
+//! port (a private master's LAN address, for instance), and the check of the
+//! station's IDs against `RadioID` (#441), which says which settings have a
+//! mistake, as the config status does. The typed stream
 //! loses its `config` (which settings have mistakes), `apply` (what was
 //! changed) and `log` events, and its `gps` event and snapshot part carry
 //! the position only as precisely as `[gps] location_precision` allows.
+//!
+//! `health` keeps `under_voltage` (#443): it tells only that the hotspot is a
+//! Raspberry Pi whose supply dipped, nothing about where it is or how it is
+//! set up, and a visitor told the hotspot is flaky deserves the reason.
 
 use axum::Extension;
 use serde_json::Value;
@@ -40,6 +46,7 @@ pub fn redact_status(v: &mut Value) {
     }
     if let Some(station) = v.get_mut("station") {
         remove(station, "modem_port");
+        remove(station, "radioid");
         if let Some(networks) = station
             .get_mut("dmr")
             .and_then(|d| d.get_mut("networks"))
@@ -105,7 +112,8 @@ mod tests {
                 "modem_port": "/dev/ttyAMA0",
                 "dmr": { "color_code": 1, "slots": [2], "networks": [
                     { "name": "BM", "enabled": true, "address": "10.0.0.5", "port": 62031, "id": 313_123_401 }
-                ] }
+                ] },
+                "radioid": { "callsign": "N0CLL", "ids": [{ "id": 3_131_234, "result": "other", "listed": "N0CALL" }] }
             },
             "last_heard": [{ "from": "N0CALL" }]
         })
@@ -159,11 +167,20 @@ mod tests {
         for kind in [Kind::Call, Kind::Link, Kind::Service, Kind::Health] {
             assert_eq!(event_data(kind, "{\"a\":1}").as_deref(), Some("{\"a\":1}"));
         }
+        let health = json!({ "status": "ok", "broker_connected": true, "under_voltage": "seen" });
+        assert_eq!(
+            event_data(Kind::Health, &health.to_string()),
+            Some(health.to_string())
+        );
         let modem =
             json!({ "mode": "idle", "modem": status()["modem"], "station": status()["station"] });
         let v: Value =
             serde_json::from_str(&event_data(Kind::Modem, &modem.to_string()).unwrap()).unwrap();
         assert!(v["modem"].get("address").is_none());
+        assert!(
+            v["station"].get("radioid").is_none(),
+            "the ID check is the owner's"
+        );
         assert_eq!(v["mode"], "idle");
     }
 

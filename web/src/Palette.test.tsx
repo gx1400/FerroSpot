@@ -64,6 +64,10 @@ describe('palette matching', () => {
     expect(filterItems(STATIC_ITEMS, 'mqtt')[0]).toMatchObject({ label: 'MQTT', to: '/settings/mqtt' })
     expect(filterItems(STATIC_ITEMS, 'links')[0]).toMatchObject({ label: 'Networks', to: '/networks' })
     expect(filterItems(STATIC_ITEMS, 'config')[0]).toMatchObject({ label: 'Settings' })
+    // The logins page is *Network logins* (#445); its old name still finds it,
+    // after the top-level Networks page.
+    expect(filterItems(STATIC_ITEMS, 'network logins')[0]).toMatchObject({ label: 'Network logins', hint: 'Settings', to: '/settings/networks' })
+    expect(filterItems(STATIC_ITEMS, 'networks').map((i) => i.label).slice(0, 2)).toEqual(['Networks', 'Network logins'])
     // Long keyword text matches whole words only, not letter by letter.
     expect(filterItems(STATIC_ITEMS, 'qzx')).toEqual([])
   })

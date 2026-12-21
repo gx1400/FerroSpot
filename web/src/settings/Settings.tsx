@@ -18,6 +18,7 @@ import { List, Section } from './Fields.tsx'
 import { byPath, diagnosticText, shownOn } from './model.ts'
 import { hiddenModes, MODE_NAMES, PAGE_WORDS, PAGES, pagePaths, pageShown, pageSpec, sectionMode, sectionShown, type Mode, type PageSpec } from './pages.ts'
 import ReviewBar from './Review.tsx'
+import { useLoginFocus } from './networkLogin.ts'
 import { editor, isDirty, loadEditor, type Editor } from './store.ts'
 import { settingName } from './words.ts'
 import './settings.css'
@@ -133,6 +134,7 @@ function OtherPages({ e, rows }: { e: Editor; rows: { d: Editor['errors'][number
 
 function Body({ e, spec }: { e: Editor; spec: PageSpec }) {
   const errors = useMemo(() => byPath(e.errors), [e.errors])
+  useLoginFocus(e)
   if (e.load === 'error') {
     return (
       <div className="cfg-load-error">

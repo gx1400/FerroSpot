@@ -14,6 +14,7 @@ mod app;
 mod apply;
 mod auth;
 mod capabilities;
+mod cw_id;
 mod dmrid;
 mod dstar;
 mod feed;
@@ -23,6 +24,12 @@ mod info;
 mod layout;
 mod links;
 mod metrics;
+#[expect(
+    dead_code,
+    reason = "the serial port and the routes that run the probe come in parts A2 and A3 of #127"
+)]
+mod modem_probe;
+mod power;
 mod proxy;
 mod stream;
 mod supervise;
@@ -275,16 +282,20 @@ async fn main() -> anyhow::Result<()> {
     let updater = dmrid::Updater::new(hostfiles_dir, Arc::clone(&state.feed), updater_services)
         .with_shutdown(state.shutdown.clone());
     tokio::spawn(updater.run(state.dmr_ids.subscribe()));
-    // Talkgroup names for a layout-3 Nextion (#219).
-    let talkgroups = talkgroups::Updater::new(state.paths.hostfiles_dir.clone());
-    tokio::spawn(talkgroups.run(state.talkgroups.subscribe()));
+    start_followers(&state);
     // Restart counts for the System page (#126).
     tokio::spawn(system::sample(
         Arc::clone(&state.services),
         system::SAMPLE_INTERVAL,
     ));
-    // The gpsd client (#284): idle unless `[gps] enabled`.
-    gps::start(&state);
+    // Under-voltage on a Raspberry Pi (#443): nothing to read elsewhere.
+    tokio::spawn(power::watch(
+        power::Hwmon::new(power::HWMON_DIR),
+        Arc::clone(&state.feed),
+        power::POLL_INTERVAL,
+        power::DISCOVER_INTERVAL,
+        state.shutdown.clone(),
+    ));
     // The update check's daily schedule (#259): idle unless `[updates] check_daily`.
     tokio::spawn(Arc::clone(&state.about).run_daily(std::time::Duration::from_secs(3600)));
 
@@ -309,6 +320,18 @@ async fn main() -> anyhow::Result<()> {
     https.shutdown().await;
     served
     // coverage: ignore-end
+}
+
+/// The tasks that follow parts of the config, each idle while its part is
+/// off.
+fn start_followers(state: &app::State) {
+    // Talkgroup names for a layout-3 Nextion (#219).
+    let talkgroups = talkgroups::Updater::new(state.paths.hostfiles_dir.clone());
+    tokio::spawn(talkgroups.run(state.talkgroups.subscribe()));
+    // The gpsd client (#284): idle unless `[gps] enabled`.
+    gps::start(state);
+    // The CW ID timer (decision 92): idle unless `[station.cw_id] enabled`.
+    cw_id::start(state);
 }
 
 /// The modes that do one thing and exit instead of serving:

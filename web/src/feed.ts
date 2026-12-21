@@ -4,6 +4,8 @@
 // reconnects; connection.ts shares one stream with the whole app
 // (`useStatusFeed`).
 
+import type { LookupSite } from './lookup.ts'
+
 /** The DMR ID database's answer for a caller. */
 export type CallerLookup = 'found' | 'not_found'
 
@@ -150,12 +152,43 @@ export interface DmrMaster {
   id?: number
 }
 
+/** The network an RF private call to the parrot reaches on one slot
+ * (#446, `parrot_routes` in links/dmr.rs). */
+export interface ParrotRoute {
+  slot: number
+  /** The private-call ID (BrandMeister's 9990). */
+  private_call: number
+  /** The key in `dmr_networks`. */
+  network: string
+}
+
 /** DMR settings from the applied config, while DMR is on. */
 export interface DmrSettings {
   color_code: number
   /** Timeslots carried: `[1, 2]` duplex, `[2]` simplex. */
   slots: number[]
   networks: DmrMaster[]
+  /** Absent when no slot's parrot call has a known network. */
+  parrot?: ParrotRoute[]
+}
+
+/** One ID the station logs in with, as RadioID lists it (#441, `dmrid/check.rs`). */
+export interface IdResult {
+  /** The ID looked up: the login ID without its ESSID. */
+  id: number
+  /** The first DMR network that logs in with it; absent for the station's DMR ID, which comes first. */
+  network?: string
+  /** `ok`, `missing` (not in RadioID) or `other` (listed for another callsign). */
+  result: 'ok' | 'missing' | 'other'
+  /** For `other`: the callsign RadioID has for the ID. */
+  listed?: string
+}
+
+/** The station's IDs against RadioID's database. */
+export interface IdCheck {
+  /** The station's callsign they were checked against. */
+  callsign: string
+  ids: IdResult[]
 }
 
 /** Station facts from the applied config (`StationSettings`, feed/station.rs). */
@@ -165,6 +198,12 @@ export interface StationSettings {
   modem: string
   modem_port?: string
   dmr?: DmrSettings
+  /** `[web] lookup` (#304): where callsign lookup links go for a browser
+   * that hasn't chosen in Display settings. */
+  lookup?: LookupSite
+  /** Absent while unknown (no database yet, the download or DMR off) and
+   * for an anonymous viewer (decision 53). */
+  radioid?: IdCheck
 }
 
 export interface Snapshot {

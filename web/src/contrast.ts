@@ -105,7 +105,7 @@ export const PAIRS: readonly Pair[] = [
   { fg: { mix: 'fg', over: 'muted', amount: 0.8 }, bg: 'surface', min: TEXT, where: '.now-call .callsign when idle' },
   // Non-text: focus rings, control borders, marks.
   ...on('focus', [...SURFACES, 'sunken', 'hover', 'accent-bg'], NON_TEXT, ':focus-visible ring (2 px, outside or inset)'),
-  ...on('border-control', [...SURFACES, 'sunken'], NON_TEXT, 'input, select and checkbox borders (WCAG 1.4.11)'),
+  ...on('border-control', [...SURFACES, 'sunken'], NON_TEXT, 'input, select and checkbox borders (WCAG 1.4.11), heartbeat minutes not known'),
   { fg: '#ffffff', bg: 'border-control', min: NON_TEXT, where: '.switch thumb, off (demo prototypes)' },
   { fg: '#ffffff', bg: 'accent-solid', min: NON_TEXT, where: '.switch thumb, on (demo prototypes)' },
   ...on('accent', ['surface', 'accent-bg'], NON_TEXT, 'pressed chip border, sparkline, selected pager dot'),

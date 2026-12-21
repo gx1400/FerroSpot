@@ -28,6 +28,8 @@ interval_min = 10
 kind = "serial"
 port = "/dev/ttyAMA0"
 speed = 115200
+rx_offset_hz = 0
+tx_offset_hz = 0
 
 [rf]
 rx_frequency_hz = 438800000

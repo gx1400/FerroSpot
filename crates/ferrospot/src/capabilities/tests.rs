@@ -303,6 +303,8 @@ fn a_report_counts_only_for_the_same_port() {
     new.modem = Modem::Serial {
         port: "/dev/ttyUSB0".into(),
         speed: 115_200,
+        rx_offset_hz: 0,
+        tx_offset_hz: 0,
     };
     // The report is about the modem on /dev/ttyAMA0, and nothing has run
     // the new port yet: unknown, a warning without the override.

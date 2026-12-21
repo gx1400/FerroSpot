@@ -9,6 +9,7 @@ import { useSignedIn } from '../auth/session.ts'
 import { feedSlice, useFeedSlice, useNotLive } from '../connection.ts'
 import { useConfigStatus, useHealth } from '../queries.ts'
 import { healthRows, useGps } from '../gps/gps.ts'
+import { stationIdRows } from '../stationId.ts'
 import TileBoundary from '../tiles/TileBoundary.tsx'
 import { ActivityCard, HealthCard, ModesCard, NetworksCard, NowCard, RadioCard, ServicesCard } from './cards.tsx'
 import {
@@ -21,6 +22,7 @@ import {
   SERVICES_FIELDS,
 } from './fields.ts'
 import type { CardId, Variant } from './layout.ts'
+import { useNoReply } from './parrotReply.ts'
 
 const NOW = feedSlice(...NOW_FIELDS)
 const ACTIVITY = feedSlice(...ACTIVITY_FIELDS)
@@ -29,6 +31,7 @@ const RADIO = feedSlice(...RADIO_FIELDS)
 const NETWORKS = feedSlice(...NETWORKS_FIELDS)
 const SERVICES = feedSlice(...SERVICES_FIELDS)
 const HEALTH = feedSlice(...HEALTH_FIELDS)
+const STATION = feedSlice('station')
 
 /** Cards are marked not live while contact is lost (#111) or the stream has
  * gone quiet past two heartbeats (#187), once there are values to call stale. */
@@ -46,11 +49,11 @@ function LiveNow({ variant }: { variant: Variant }) {
 
 function LiveActivity({ variant }: { variant: Variant }) {
   const feed = useFeedSlice(ACTIVITY)
-  const { calls: history } = useCallHistory()
+  const { calls: history, knownSince } = useCallHistory()
   const stale = useStale(feed.snapshot !== undefined)
   return (
     <TileBoundary title="Activity" className="activity" resetKey={feed.snapshot}>
-      <ActivityCard feed={feed} variant={variant} stale={stale} history={history} />
+      <ActivityCard feed={feed} variant={variant} stale={stale} history={history} knownSince={knownSince} />
     </TileBoundary>
   )
 }
@@ -78,9 +81,10 @@ function LiveRadio({ variant }: { variant: Variant }) {
 function LiveNetworks({ variant }: { variant: Variant }) {
   const feed = useFeedSlice(NETWORKS)
   const stale = useStale(feed.snapshot !== undefined)
+  const noReply = useNoReply()
   return (
     <TileBoundary title="Networks" resetKey={feed.snapshot}>
-      <NetworksCard feed={feed} variant={variant} stale={stale} />
+      <NetworksCard feed={feed} variant={variant} stale={stale} noReply={noReply} />
     </TileBoundary>
   )
 }
@@ -106,9 +110,11 @@ function SignedInHealth() {
   const config = useConfigStatus()
   const feed = useFeedSlice(HEALTH)
   const gps = useGps()
+  // RadioID's word on the DMR ID (#441); the server sends it to the owner only.
+  const station = useFeedSlice(STATION).snapshot?.station
   return (
-    <TileBoundary title="System health" resetKey={[health, config, feed, gps]}>
-      <HealthCard health={health} config={config} feed={feed} gps={healthRows(gps)} />
+    <TileBoundary title="System health" resetKey={[health, config, feed, gps, station]}>
+      <HealthCard health={health} config={config} feed={feed} gps={healthRows(gps)} station={stationIdRows(station)} />
     </TileBoundary>
   )
 }

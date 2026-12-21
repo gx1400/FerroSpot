@@ -6,11 +6,12 @@ import type { ConfigStatus, Health } from '../api.ts'
 import { sameCall } from '../events.ts'
 import { demoLinksResponse, withDemoLinks } from './links.ts'
 import { STREAM_URL, type Snapshot } from '../feed.ts'
+import { DASHBOARD_HISTORY_CALLS } from '../decode.ts'
 import { demoGps, demoGpsProbe, demoGpsSettings, GPS_EVERY_MS } from './gps.ts'
 import { demoConfigResponse } from './config.ts'
 import { demoLogHistory, demoLogsBetween } from './logs.ts'
 import { demoReflectors } from './reflectors.ts'
-import { snapshotAt, waitsAt } from './scenario.ts'
+import { hourAt, snapshotAt, waitsAt } from './scenario.ts'
 import { demoSystem } from './system.ts'
 
 /** Present in the demo bundle only; CI checks normal builds don't contain it. */
@@ -141,6 +142,16 @@ const demoServices = {
   ],
 }
 
+/** `demoServices` as the stream's `services.run` sends it (`services_now` in
+ * `stream.rs`): `since` in Unix seconds, rounded down to 10 s; `null` when
+ * unknown. */
+export const demoRun = (now: number) =>
+  demoServices.services.map((s) => ({
+    name: s.name,
+    state: s.state,
+    since: 'for_secs' in s ? Math.floor((Math.floor(now / 1000) - s.for_secs) / 10) * 10 : null,
+  }))
+
 /** The demo API: the read endpoints the UI uses, and harmless writes. */
 export function demoResponse(method: string, path: string, now = Date.now(), body?: string): Response {
   const m = method.toUpperCase()
@@ -266,26 +277,31 @@ export function demoEvents(prev: Snapshot, next: Snapshot): DemoEvent[] {
 }
 
 /** The stream's first event: the status, the history it has (the demo's
- * calls) and the REST status a page would otherwise fetch. A viewer's has
+ * calls: its latest few, or with the `history` topic the whole hour, as the
+ * server's) and the REST status a page would otherwise fetch. A viewer's has
  * no `config`, as the server's (`auth/viewer.rs`, decision 53). */
-export function demoStreamSnapshot(status: Snapshot, logsAt?: number, now = Date.now()): unknown {
+export function demoStreamSnapshot(status: Snapshot, logsAt?: number, now = Date.now(), whole = false): unknown {
+  const calls = whole ? hourAt(now) : status.last_heard.slice(0, DASHBOARD_HISTORY_CALLS)
   return {
     status,
-    history: { calls: status.last_heard, minutes: [], samples: [] },
+    history: { calls, minutes: [], samples: [] },
     health: { ...health, broker_connected: status.connected },
     ...(demoAuth === 'signed-in' && { config: configStatus }),
-    // Only the restarts waiting for a call (#179): the run state comes from
-    // `GET /api/v1/services`.
-    services: { waiting: waitsAt(now) },
+    // The run state and the restarts waiting for a call (#179).
+    services: { run: demoRun(now), waiting: waitsAt(now) },
     gps: demoGps(Date.now(), demoAuth !== 'signed-in'),
     // With `?topics=log` (#28): every line kept, as the server's `logs`.
     ...(logsAt !== undefined && { logs: demoLogHistory(logsAt) }),
   }
 }
 
+/** Whether a stream URL asks for `topic`. */
+const wantsTopic = (url: string, topic: string): boolean =>
+  (new URL(url, 'http://demo').searchParams.get('topics') ?? '').split(',').some((t) => t.trim() === topic)
 /** Whether a stream URL asks for the `log` topic. */
-export const wantsLogs = (url: string): boolean =>
-  (new URL(url, 'http://demo').searchParams.get('topics') ?? '').split(',').some((t) => t.trim() === 'log')
+export const wantsLogs = (url: string): boolean => wantsTopic(url, 'log')
+/** Whether a stream URL asks for the whole `history` (#234). */
+export const wantsHistory = (url: string): boolean => wantsTopic(url, 'history')
 
 /** EventSource for the typed stream: a `snapshot`, then each second the
  * events for what changed, with ids, and a `heartbeat` every 5 s. With the
@@ -372,12 +388,12 @@ export class DemoEventSource extends EventTarget {
     const waitsChanged = waits !== this.lastWaits
     this.lastWaits = waits
     if (!prev) {
-      this.send('snapshot', demoStreamSnapshot(next, this.logsSent, now))
+      this.send('snapshot', demoStreamSnapshot(next, this.logsSent, now, wantsHistory(this.url)))
       return
     }
     // The server only sends what changed; so does the demo.
     for (const ev of demoEvents(prev, next)) this.send(ev.name, ev.data)
-    if (waitsChanged) this.send('service', { waiting: JSON.parse(waits) as unknown })
+    if (waitsChanged) this.send('service', { run: demoRun(now), waiting: JSON.parse(waits) as unknown })
     if (this.logsSent !== undefined) {
       for (const line of demoLogsBetween(this.logsSent, now)) {
         this.dispatch(new MessageEvent('log', { data: JSON.stringify(line) }))

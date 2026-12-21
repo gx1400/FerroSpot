@@ -21,6 +21,19 @@ export interface Status {
   detail?: string
 }
 
+/** System health's *Power* row (#443): only once the Pi reported
+ * under-voltage, with what to do about the supply. */
+export function powerRows(health: Load<Health>): [string, Status, string][] {
+  if (health.state !== 'ok' || health.data.under_voltage !== 'seen') return []
+  return [
+    [
+      t('status.power.label'),
+      { tone: 'warn', text: t('status.power.seen'), detail: t('status.power.advice') },
+      'power',
+    ],
+  ]
+}
+
 export function healthStatus(health: Load<Health>): Status {
   switch (health.state) {
     case 'loading':
@@ -153,19 +166,19 @@ export function networkState(link: NetworkLink): string {
 
 /** Why a DMR network isn't logged in, from the `link` reason, with a next step. */
 export const NETWORK_REASONS: Record<string, string> = {
-  auth: 'The network refused the password. Check the password in Settings → Networks.',
-  login: 'The network refused the login. Check the DMR ID and the network in Settings → Networks.',
-  config: 'The network refused the hotspot’s settings. Check the network’s options in Settings → Networks.',
+  auth: 'The network refused the password. Check the password in Settings → Network logins.',
+  login: 'The network refused the login. Check the DMR ID and the network in Settings → Network logins.',
+  config: 'The network refused the hotspot’s settings. Check the network’s options in Settings → Network logins.',
   session: 'The network dropped the session. Wait: the hotspot logs in again by itself.',
   closed: 'The network closed the connection. Wait: the hotspot logs in again by itself.',
   timeout: 'No answer from the network. Check the internet connection; the hotspot keeps trying.',
   socket: 'Could not reach the network. Check the internet connection; the hotspot keeps trying.',
-  lookup: 'Could not find the network’s address. Check the server name in Settings → Networks.',
+  lookup: 'Could not find the network’s address. Check the server name in Settings → Network logins.',
   stopped: 'The DMR gateway stopped. Wait for it to start again, or check System → Services.',
   starting: 'The DMR gateway is starting. Wait a few seconds for it to log in.',
 }
 
-export const SEE_NETWORKS = 'Check the network in Settings → Networks.'
+export const SEE_NETWORKS = 'Check the network in Settings → Network logins.'
 
 /** DMR network login (#193), for the Networks card and the status bar.
  * `short`: the status bar's pill text (the network name when logged in). */

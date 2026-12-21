@@ -1,0 +1,83 @@
+// A DMR network's login on Settings → Network logins (#440): help that names the
+// right secret for the network the draft's address points at, and warnings
+// (never errors: the hotspot still takes the value) for passwords that
+// BrandMeister is known to refuse. Messages never contain the password.
+//
+// The warnings live here, in the field, not in the server's `warnings()`
+// (validate.rs): the Settings pages and the review don't show the hotspot's
+// warnings yet, and these need the draft as it is typed.
+import { useEffect, useRef } from 'react'
+import { isBrandMeister } from '../dashboard/tiles.ts'
+import { useSearch } from '../location.ts'
+import { linkedNetwork } from './loginLink.ts'
+import { PLACEHOLDER } from './model.ts'
+import type { Key } from './pages.ts'
+import { pathText } from './schema.ts'
+import type { Editor } from './store.ts'
+import { isTable, type Doc, type Value } from './toml.ts'
+
+export type NetworkKind = 'brandmeister' | 'tgif'
+
+/** A heuristic on the typed address: BrandMeister by the server's rule
+ * (`isBrandMeister`, shared with the Networks card); TGIF by `tgif` anywhere
+ * in it (`tgif.network`), which the server doesn't check. Anything else has
+ * no kind. */
+export function networkKind(address: unknown): NetworkKind | undefined {
+  if (typeof address !== 'string') return undefined
+  if (isBrandMeister(address)) return 'brandmeister'
+  if (/tgif/i.test(address)) return 'tgif'
+  return undefined
+}
+
+/** BrandMeister's limit for a hotspot password (help.brandmeister.network,
+ * *Hotspot Security*): "20 characters or less". */
+export const BM_PASSWORD_MAX = 20
+
+/** The password help for the network `entry` points at. */
+export function passwordHelp(entry?: Doc): Key {
+  switch (networkKind(entry?.address)) {
+    case 'brandmeister':
+      return 'settings.networks.passwordHelpBm'
+    case 'tgif':
+      return 'settings.networks.passwordHelpTgif'
+    default:
+      return 'settings.networks.passwordHelp'
+  }
+}
+
+/** Warnings for a network's password: `value` is what the draft holds (the
+ * placeholder for a saved one, which can't be read), `entry` its network.
+ * A missing password gets none: the server refuses an enabled network
+ * without one (#457), and that error shows under the field. */
+export function passwordAdvice(value: Value | undefined, entry?: Doc): Key[] {
+  if (typeof value !== 'string' || value === '' || value === PLACEHOLDER) return []
+  const bm = networkKind(entry?.address) === 'brandmeister'
+  const advice: Key[] = []
+  if (value.trim() !== value) advice.push('settings.networks.passwordSpaces')
+  if (bm && [...value].length > BM_PASSWORD_MAX) advice.push('settings.networks.bmPasswordLong')
+  if (bm && /[^A-Za-z0-9]/.test(value.trim())) advice.push('settings.networks.bmPasswordSpecial')
+  return advice
+}
+
+/** On Settings → Network logins opened from a link that names a network
+ * (`?network=BM`, the Networks card's *Auth failed*): once the draft is in,
+ * bring that network's password into view and focus it, once per link. */
+export function useLoginFocus(e: Editor): void {
+  const name = linkedNetwork(useSearch())
+  const done = useRef<string>(undefined)
+  const ready = e.load === 'ready'
+  const networks = ready ? e.draft.dmr : undefined
+  const list = isTable(networks) && Array.isArray(networks.networks) ? networks.networks : []
+  const i = name === undefined ? -1 : list.findIndex((n) => isTable(n) && n.name === name)
+  useEffect(() => {
+    if (i < 0 || done.current === name) return
+    // After the shell has moved focus to the page heading (App.tsx).
+    const timer = setTimeout(() => {
+      done.current = name
+      const field = document.querySelector<HTMLElement>(`[data-path="${pathText(['dmr', 'networks', i, 'password'])}"]`)
+      field?.scrollIntoView?.({ block: 'center' })
+      field?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+    })
+    return () => clearTimeout(timer)
+  }, [i, name])
+}

@@ -42,6 +42,15 @@ pub const M17_MQTT_USER: &str = "fsp-m17";
 /// (`<name>/command`, replies on `<name>/json`), as MMDVM-Info would.
 pub const INFO_MQTT_NAME: &str = "mmdvm-info";
 
+/// Seconds MMDVM-Host stays in a mode after an RF call ends
+/// (`[General] RFModeHang`); the CW ID timer waits at least this long after
+/// a call (decision 92).
+pub const RF_MODE_HANG_S: u32 = 10;
+
+/// Seconds MMDVM-Host stays in a mode after a network call ends
+/// (`[General] NetModeHang`).
+pub const NET_MODE_HANG_S: u32 = 3;
+
 /// Where the container keeps the downloaded host files.
 pub const DEFAULT_HOSTFILES_DIR: &str = "/data/hostfiles";
 
@@ -772,8 +781,8 @@ pub fn mmdvm_host_ini(config: &Config, rt: &Runtime) -> Result<String, IniError>
         .set("Id", config.station.dmr_id)
         .set("Timeout", 180)
         .set("Duplex", flag(config.station.duplex))
-        .set("RFModeHang", 10)
-        .set("NetModeHang", 3)
+        .set("RFModeHang", RF_MODE_HANG_S)
+        .set("NetModeHang", NET_MODE_HANG_S)
         .set("Daemon", 0);
 
     ini.section("Log")
@@ -807,26 +816,35 @@ pub fn mmdvm_host_ini(config: &Config, rt: &Runtime) -> Result<String, IniError>
         .set("Time", 24);
 
     ini.section("Modem");
-    match &config.modem {
-        Modem::Serial { port, speed } => {
+    // The calibration offsets MMDVM-Host adds to each frequency (#438); a
+    // null modem has none.
+    let (rx_offset, tx_offset) = match &config.modem {
+        Modem::Serial {
+            port,
+            speed,
+            rx_offset_hz,
+            tx_offset_hz,
+        } => {
             ini.set("Protocol", "uart")
                 .set("UARTPort", port)
                 .set("UARTSpeed", speed);
+            (*rx_offset_hz, *tx_offset_hz)
         }
         // No MMDVM modem on an SX1255 radio: `render_all` leaves this file
         // out there, so MMDVM-Host doesn't run.
         Modem::Null | Modem::Sx1255(_) => {
             ini.set("Protocol", "null");
+            (0, 0)
         }
-    }
+    };
     ini.set("RXFrequency", config.rf.rx_frequency_hz)
         .set("TXFrequency", config.rf.tx_frequency_hz)
         .set("TXInvert", 1)
         .set("RXInvert", 0)
         .set("PTTInvert", 0)
         .set("TXDelay", 100)
-        .set("RXOffset", 0)
-        .set("TXOffset", 0)
+        .set("RXOffset", rx_offset)
+        .set("TXOffset", tx_offset)
         .set("DMRDelay", 0)
         .set("RXLevel", 50)
         .set("TXLevel", 50)
@@ -897,6 +915,40 @@ mod tests {
         assert_eq!(ini, expected);
     }
 
+    /// The calibration offsets (#438) go into `[Modem]` as signed hertz, and
+    /// change nothing else in the file.
+    #[test]
+    fn serial_modem_offsets_render_into_the_modem_section() {
+        let text = EXAMPLE.replace(
+            "speed = 115200\n",
+            "speed = 115200\nrx_offset_hz = -150\ntx_offset_hz = 275\n",
+        );
+        let config = crate::load_toml(&text).expect("example config with offsets is valid");
+        let ini = mmdvm_host_ini(&config, &rt()).expect("renders");
+        let path = format!(
+            "{}/tests/golden/MMDVM-Host-offsets.ini",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        // Regenerate with `UPDATE_GOLDEN=1 cargo test`, then review the diff.
+        if std::env::var_os("UPDATE_GOLDEN").is_some() {
+            std::fs::write(&path, &ini).expect("writes the golden file"); // coverage: ignore runs only with UPDATE_GOLDEN=1
+        }
+        assert_eq!(
+            ini,
+            std::fs::read_to_string(&path).expect("golden file exists")
+        );
+        let plain = mmdvm_host_ini(
+            &crate::load_toml(EXAMPLE).expect("example config is valid"),
+            &rt(),
+        )
+        .expect("renders");
+        assert_eq!(
+            ini,
+            plain.replace("RXOffset=0\nTXOffset=0\n", "RXOffset=-150\nTXOffset=275\n"),
+            "only the two offset lines differ"
+        );
+    }
+
     #[test]
     fn null_modem_renders_null_protocol() {
         let mut config = crate::load_toml(EXAMPLE).unwrap();
@@ -904,6 +956,8 @@ mod tests {
         let ini = mmdvm_host_ini(&config, &rt()).unwrap();
         assert!(ini.contains("[Modem]\nProtocol=null\nRXFrequency="));
         assert!(!ini.contains("UARTPort"));
+        // No modem, nothing to calibrate.
+        assert!(ini.contains("RXOffset=0\nTXOffset=0\n"));
     }
 
     #[test]

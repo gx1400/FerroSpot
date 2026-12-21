@@ -5,6 +5,13 @@
 
 export type LookupSite = 'qrz' | 'hamqth' | 'radioid' | 'off'
 
+/** Every value of `[web] lookup`, the station's default (#304). */
+export const LOOKUP_VALUES: readonly LookupSite[] = ['qrz', 'hamqth', 'radioid', 'off']
+
+/** The station default when the hotspot doesn't say (`[web] lookup`'s own
+ * default): QRZ.com. */
+export const STATION_LOOKUP_FALLBACK: LookupSite = 'qrz'
+
 /** Each site: its short name (for labels) and its page for a callsign. */
 export const LOOKUP_SITES: Record<Exclude<LookupSite, 'off'>, { name: string; url: (call: string) => string }> = {
   qrz: { name: 'QRZ', url: (call) => `https://www.qrz.com/db/${call}` },

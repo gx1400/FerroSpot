@@ -9,6 +9,7 @@
 // with the calls that scroll out of `last_heard` while the app is open, up
 // to `HISTORY_CAP`. Nothing is written to disk in the browser.
 import { feedSource } from '../connection.ts'
+import { DASHBOARD_HISTORY_CALLS, MAX_CALLS, MAX_HISTORY_CALLS } from '../decode.ts'
 import type { Call, StreamState } from '../feed.ts'
 import { createStore, useStore, type Store } from '../store.ts'
 
@@ -18,6 +19,10 @@ export interface CallHistory {
   /** Whether any data has arrived yet (otherwise the page is loading). */
   ready: boolean
   stream: StreamState
+  /** When `calls` start to be whole, in ms since the epoch: a call that
+   * started earlier may be missing (#383). Absent or `-Infinity`: whole as
+   * far back as they go. */
+  knownSince?: number
 }
 
 /** Where history comes from: a store of `CallHistory`. */
@@ -43,30 +48,70 @@ export function mergeHistory(kept: readonly Call[], latest: readonly Call[], cap
   return [...latest, ...older].slice(0, cap)
 }
 
+/** The oldest readable start among `calls`, or `Infinity`. */
+const oldest = (calls: readonly Call[]) => Math.min(Infinity, ...calls.map(startOf).filter(Number.isFinite))
+
+/** The cap of a snapshot's `history` of `n` calls: the dashboard's view
+ * holds at most `DASHBOARD_HISTORY_CALLS`, so a longer one is the whole hour.
+ * A whole hour of exactly that many counts as cut short, which can only grey
+ * out minutes that were known, never claim unknown ones. */
+export const historyCap = (n: number): number =>
+  n > DASHBOARD_HISTORY_CALLS ? MAX_HISTORY_CALLS : DASHBOARD_HISTORY_CALLS
+
+/** `knownSince` after merging `lists` (each a list the server sent, newest
+ * first, with its cap) into `kept`, giving `merged`. A list below its cap is
+ * everything the server had; one at its cap starts to be whole at its oldest
+ * call. That joins on to what was known when it reaches back to the newest
+ * kept call, else there may be a gap (a reconnect after a busy spell). A
+ * `merged` at `cap` starts to be whole at its oldest call at the latest. */
+export function knownSince(
+  prev: number,
+  kept: readonly Call[],
+  lists: readonly (readonly [calls: readonly Call[], cap: number])[],
+  merged: readonly Call[],
+  cap = HISTORY_CAP,
+): number {
+  let from = Infinity
+  for (const [calls, max] of lists) from = Math.min(from, calls.length < max ? -Infinity : oldest(calls))
+  // Lists at their cap without a readable start say nothing.
+  if (from === Infinity) from = prev
+  const newestKept = Math.max(-Infinity, ...kept.map(startOf).filter(Number.isFinite))
+  let known = from <= newestKept ? Math.min(prev, from) : from
+  const first = oldest(merged)
+  if (merged.length >= cap && first !== Infinity) known = Math.max(known, first)
+  return known
+}
+
 /** History from the status feed, kept while anything is subscribed. */
 function feedHistory(): HistorySource {
   let kept: readonly Call[] = []
   let seen: readonly Call[] | undefined
   let seenHistory: readonly Call[] | undefined
+  let known = -Infinity
   const store: Store<CallHistory> = createStore(EMPTY, () => {
     const sync = () => {
       const feed = feedSource.get()
+      const before = kept
+      const lists: [readonly Call[], number][] = []
       // The server's history first: it is the whole truth for its hour.
       if (feed.history && feed.history !== seenHistory) {
         seenHistory = feed.history
         kept = mergeHistory(kept, feed.history)
         seen = undefined
+        lists.push([feed.history, historyCap(feed.history.length)])
       }
       const latest = feed.snapshot?.last_heard
       // `share` keeps the list's identity while it is unchanged (connection.ts).
       if (latest && latest !== seen) {
         seen = latest
         kept = mergeHistory(kept, latest)
+        lists.push([latest, MAX_CALLS])
       }
+      if (lists.length > 0) known = knownSince(known, before, lists, kept)
       const cur = store.get()
       const ready = cur.ready || latest !== undefined
       if (cur.calls !== kept || cur.ready !== ready || cur.stream !== feed.stream) {
-        store.set({ calls: kept, ready, stream: feed.stream })
+        store.set({ calls: kept, ready, stream: feed.stream, knownSince: known })
       }
     }
     const stop = feedSource.subscribe(sync)
@@ -74,6 +119,7 @@ function feedHistory(): HistorySource {
     return () => {
       stop()
       kept = []
+      known = -Infinity
       seen = seenHistory = undefined
       store.set(EMPTY)
     }

@@ -18,6 +18,9 @@ export const TARGETS = {
   /** The simulator under `/ferrospot` behind Caddy (#205 part B), which
    * passes the path through (`[web] base_path`). */
   proxied: env('FSP_UX_PROXIED', 'http://127.0.0.1:18084/ferrospot'),
+  /** The simulator with the station's lookup default off (`[web] lookup =
+   * "off"`, #304). */
+  nolookup: env('FSP_UX_NOLOOKUP', 'http://127.0.0.1:18086'),
 }
 
 /** The same instance at `/edge/ferrospot`, through a Caddy site that strips

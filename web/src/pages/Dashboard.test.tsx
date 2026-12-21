@@ -11,6 +11,7 @@ import { deviceClass } from '../deviceClass.ts'
 import type { Call, Snapshot } from '../feed.ts'
 import { WIRE } from '../gps/fixture.ts'
 import { gpsStore, setGps } from '../gps/gps.ts'
+import { setStationLookup } from '../lookupSite.ts'
 import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 
 // A tile that crashes while drawing: the feed's decoders stop bad data before
@@ -88,7 +89,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  act(() => displayPref.set(DISPLAY_DEFAULTS))
+  act(() => {
+    displayPref.set(DISPLAY_DEFAULTS)
+    setStationLookup(undefined)
+  })
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   FakeEventSource.last = undefined
@@ -210,6 +214,28 @@ describe('cards (desktop)', () => {
     expect(within(screen.getByRole('dialog', { name: 'NZ0P-DEREK' })).queryByTestId('lookup-link')).toBeNull()
   })
 
+  it('follows the station default until this browser picks its own (#304)', () => {
+    render(<App />)
+    const now = () => screen.getByRole('region', { name: 'Now' })
+    const station = (lookup: string) => ({ dmr_id: 3100000, modem: 'serial', lookup })
+    const calls = [{ ...CALLS[0]!, from: 'NZ0P' }]
+    // The station default from the status: no links.
+    feed({ ...SNAP, station: station('off'), last_heard: calls })
+    expect(within(now()).queryByTestId('lookup-link')).toBeNull()
+    // Another default, sent live after a change in Settings → Station.
+    feed({ ...SNAP, station: station('hamqth'), last_heard: calls })
+    expect(within(now()).getByTestId('lookup-link')).toHaveAttribute('href', 'https://www.hamqth.com/NZ0P')
+    // This browser's own choice wins, QRZ.com included.
+    act(() => displayPref.set({ ...DISPLAY_DEFAULTS, lookup: 'qrz' }))
+    expect(within(now()).getByTestId('lookup-link')).toHaveAttribute('href', 'https://www.qrz.com/db/NZ0P')
+    // Reset: the station again.
+    act(() => displayPref.set(DISPLAY_DEFAULTS))
+    expect(within(now()).getByTestId('lookup-link')).toHaveAttribute('href', 'https://www.hamqth.com/NZ0P')
+    // A value this UI doesn't know says nothing: QRZ.com.
+    feed({ ...SNAP, station: station('callbook'), last_heard: calls })
+    expect(within(now()).getByTestId('lookup-link')).toHaveAttribute('href', 'https://www.qrz.com/db/NZ0P')
+  })
+
   it('has no lookup link for a placeholder or a bare DMR ID', () => {
     render(<App />)
     feed({ ...SNAP, last_heard: [{ ...CALLS[0]!, from: '3027335', from_id: 3027335, lookup: 'not_found' }] })
@@ -262,6 +288,28 @@ describe('cards (desktop)', () => {
     feed({ ...SNAP, last_heard: CALLS.slice(1, 3) })
     expect(within(activity()).getByText('No RF calls in the recent list.')).toBeInTheDocument()
     expect(within(activity()).getByRole('link', { name: 'Show all' })).toHaveAttribute('href', '/activity')
+  })
+
+  it("marks the minutes before a busy hotspot's last 50 calls as not known (#383)", () => {
+    render(<App />)
+    // 50 calls, one every 25 s: they reach back 20 min 25 s, not the hour.
+    const busy = Array.from({ length: 50 }, (_, i): Call => ({ ...CALLS[3]!, started: started(i * 25) }))
+    feed({ ...SNAP, last_heard: busy })
+    const bar = within(activity()).getByTestId('heartbeat')
+    const text = /^50 calls in the last (\d+) minutes, 50 DMR; earlier minutes not known$/
+    const summary = bar.querySelector('.heartbeat-summary')!.textContent!
+    expect(summary).toMatch(text)
+    const known = Number(text.exec(summary)![1])
+    // 20 or 21 whole minutes and the one the oldest call is in, by the clock.
+    expect([21, 22]).toContain(known)
+    const slots = [...bar.querySelectorAll('.heartbeat-bar span')]
+    expect(slots.filter((s) => s.hasAttribute('data-unknown'))).toHaveLength(60 - known)
+    expect(slots.slice(0, 60 - known).every((s) => s.hasAttribute('data-unknown') && !s.hasAttribute('data-mode'))).toBe(true)
+    // Fewer than the cap (a restarted server): it has sent all it heard, so
+    // the page knows the whole hour, with the calls it kept.
+    feed({ ...SNAP, last_heard: busy.slice(0, 10) })
+    expect(bar).toHaveTextContent('50 calls in the last hour, 50 DMR')
+    expect(bar.querySelector('[data-unknown]')).toBeNull()
   })
 
   it('opens a call in a detail sheet and closes it with Escape', () => {
@@ -795,6 +843,103 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
     expect(labels()).toHaveLength(4)
+  })
+
+  describe('tiles scroll within the tile (decision 90, #459)', () => {
+    /** mockLayout, with the ResizeObserver callbacks kept to call by hand
+     * and the room adjustable. */
+    function bounded(heights: Record<string, number>) {
+      const box = { room: 600 }
+      const calls: (() => void)[] = []
+      mockLayout(600, heights)
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains('pager') ? box.room : 0
+      })
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(cb: () => void) {
+            calls.push(cb)
+          }
+          observe() {}
+          disconnect() {}
+        },
+      )
+      const resize = () => act(() => calls.forEach((cb) => cb()))
+      return { box, resize }
+    }
+    const slotOf = (card: string) => document.querySelector<HTMLElement>(`.pager-page > [data-card="${card}"]`)!
+    const bodyOf = (card: string) => slotOf(card).querySelector<HTMLElement>('.tile-body-inner')!
+
+    it('bounds every card, and once the pager is touched a card that grows scrolls in place', () => {
+      mockViewport(390)
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100 }
+      const { resize } = bounded(heights)
+      render(<App />)
+      feed()
+      const before = labels()
+      expect(before).toEqual(['Page 1 of 3: Now', 'Page 2 of 3: Activity & Radio', 'Page 3 of 3: Modes & Networks'])
+      expect(slotOf('now').style.maxHeight).toBe('300px')
+      expect(bodyOf('activity')).not.toHaveAttribute('role')
+
+      // Touched, then Activity grows past its page: nothing moves, it
+      // takes the room Radio leaves (545 - 250) and scrolls in a region.
+      fireEvent.pointerDown(screen.getByTestId('pager'))
+      heights.activity = 400
+      resize()
+      expect(labels()).toEqual(before)
+      expect(slotOf('activity').style.maxHeight).toBe('295px')
+      expect(bodyOf('activity')).toHaveAttribute('role', 'region')
+      expect(bodyOf('activity')).toHaveAttribute('aria-label', 'Activity, more to scroll')
+      expect(bodyOf('activity')).toHaveAttribute('tabindex', '0')
+
+      // A scroll in the pager keeps the fade in step.
+      fireEvent.scroll(bodyOf('activity'))
+      expect(bodyOf('activity')).not.toHaveAttribute('data-more')
+
+      // Editing shows the stored pages, unbounded.
+      fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+      expect(slotOf('activity').style.maxHeight).toBe('')
+      expect(bodyOf('activity')).not.toHaveAttribute('role')
+    })
+
+    it('repacks on growth until the pager is touched, and again once its size changes', () => {
+      mockViewport(390)
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100 }
+      const { box, resize } = bounded(heights)
+      render(<App />)
+      feed()
+      // Untouched: a card that grows moves the cards after it on.
+      heights.activity = 400
+      resize()
+      const grown = ['Page 1 of 3: Now', 'Page 2 of 3: Activity', 'Page 3 of 3: Radio & Modes & Networks']
+      expect(labels()).toEqual(grown)
+
+      // Touched by keyboard: kept, also when the cards shrink back.
+      fireEvent.keyDown(screen.getByTestId('pager'), { key: 'Tab' })
+      heights.activity = 250
+      resize()
+      expect(labels()).toEqual(grown)
+
+      // A new size packs afresh.
+      box.room = 700
+      resize()
+      expect(labels()).not.toEqual(grown)
+    })
+
+    it('measures again when a card is opened from its fold', async () => {
+      mockViewport(390)
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100 }
+      bounded(heights)
+      render(<App />)
+      feed()
+      fireEvent.pointerDown(screen.getByTestId('pager'))
+      const toggle = slotOf('modes').querySelector<HTMLElement>('.tile-toggle')!
+      fireEvent.click(toggle)
+      heights.modes = 30
+      fireEvent.click(toggle)
+      await waitFor(() => expect(slotOf('modes').style.maxHeight).toBe('30px'))
+    })
   })
 
   it('repacks when the lazy Satellites card arrives', async () => {

@@ -1,6 +1,7 @@
 //! Validation and rendering cases the unit tests did not reach (found with
 //! `cargo llvm-cov`, issue #72): rejected modem, network and broker values,
-//! the error messages users see, and a DMR network without a password.
+//! the error messages users see, and a switched-off DMR network without a
+//! password.
 
 use ferrospot_config::model::Mqtt;
 use ferrospot_config::render::{Runtime, dmr_gateway_ini};
@@ -45,7 +46,7 @@ fn bad_network_options_are_rejected() {
     let long = "x".repeat(301);
     for options in ["", "TS2=1\\nPassword=evil", long.as_str()] {
         let text = with_network(&format!(
-            "name = \"BM\"\naddress = \"bm.example.net\"\noptions = \"{options}\""
+            "name = \"BM\"\naddress = \"bm.example.net\"\npassword = \"p\"\noptions = \"{options}\""
         ));
         assert_eq!(
             invalid_paths(&text),
@@ -91,9 +92,11 @@ fn embedded_broker_debug_is_plain() {
     assert_eq!(format!("{:?}", config.mqtt), "Embedded");
 }
 
+/// Only a switched-off network may have no password (#457): `DMRGateway`
+/// doesn't start it, so its section goes without a `Password=` line.
 #[test]
-fn network_without_password_renders_no_password_key() {
-    let text = with_network("name = \"Open\"\naddress = \"open.example.net\"");
+fn disabled_network_without_password_renders_no_password_key() {
+    let text = with_network("name = \"Open\"\nenabled = false\naddress = \"open.example.net\"");
     let config = load_toml(&text).unwrap();
     let ini = dmr_gateway_ini(&config, &Runtime::new("internal")).unwrap();
     let section = ini

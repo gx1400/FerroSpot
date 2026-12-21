@@ -1,4 +1,4 @@
-// Settings → Networks → YSF reflector (#353): the section's own component
+// Settings → Network logins → YSF reflector (#353): the section's own component
 // (pages.ts `render`). The picker and its list code load on their own chunk
 // when this section first shows, so the Settings pages' first paint doesn't
 // carry them; until then the heading and label hold the place.

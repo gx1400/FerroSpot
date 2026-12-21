@@ -19,9 +19,15 @@
     background: CanvasText;
   }
 
-  .heartbeat-bar span:not([data-mode]) {
+  .heartbeat-bar span:not([data-mode], [data-unknown]) {
     forced-color-adjust: none;
     background: GrayText;
+  }
+
+  /* A minute not known (#383) keeps its dashed edge and no fill. */
+  .heartbeat-bar span[data-unknown] {
+    forced-color-adjust: none;
+    border-color: GrayText;
   }
 
   /* Labels whose shape was their fill get an edge. */
@@ -77,5 +83,13 @@
     --duck-bubble-fg: CanvasText;
     --duck-bubble-edge: CanvasText;
     box-shadow: none;
+  }
+
+  /* A tile body with more below (decision 90): the fade is gone here, a
+   * line at its foot says it instead. */
+  .pager-page .tile-body-inner[data-more]::after {
+    height: 0;
+    margin-top: -1px;
+    border-bottom: 1px solid CanvasText;
   }
 }

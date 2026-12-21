@@ -74,7 +74,7 @@ pub fn backoff(failures: u32) -> Duration {
 
 /// The device URL for `network`, or `None` if it isn't `BrandMeister`.
 pub fn device_url(config: &Config, network: &DmrNetwork) -> Option<String> {
-    if !super::dmr::is_brandmeister(network) {
+    if !network.is_brandmeister() {
         return None;
     }
     let id = network.id.unwrap_or(config.station.dmr_id);

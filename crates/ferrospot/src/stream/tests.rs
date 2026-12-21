@@ -166,6 +166,45 @@ fn broker_connection_is_a_health_event() {
     );
 }
 
+/// The supply's state (#443) is a `health` event of its own, only when it
+/// changes, carrying the broker state of the last change.
+#[test]
+fn under_voltage_is_a_health_event() {
+    use crate::power::Power;
+    let hub = Hub::default();
+    let mut rx = hub.subscribe();
+    hub.set_power(Power::Unknown);
+    assert!(drain(&mut rx).is_empty(), "unknown is the start");
+    let connected = Snapshot {
+        connected: true,
+        ..Snapshot::default()
+    };
+    hub.changed(&Snapshot::default(), &connected);
+    hub.set_power(Power::Ok);
+    hub.set_power(Power::Ok);
+    hub.set_power(Power::Seen);
+    let events = drain(&mut rx);
+    let health: Vec<&Value> = events.iter().map(|(_, v)| v).collect();
+    assert_eq!(health.len(), 3, "{health:?}");
+    assert!(health[0].get("under_voltage").is_none());
+    assert_eq!(health[1]["under_voltage"], "ok");
+    assert_eq!(health[2]["under_voltage"], "seen");
+    assert_eq!(health[2]["broker_connected"], true);
+    assert_eq!(hub.power(), Power::Seen);
+    // A broker change keeps it.
+    hub.changed(&connected, &Snapshot::default());
+    let events = drain(&mut rx);
+    assert_eq!(events[0].1["under_voltage"], "seen");
+    assert_eq!(events[0].1["broker_connected"], false);
+    // And the snapshot carries it.
+    let (_, data) = hub.snapshot(
+        &Snapshot::default(),
+        Topics::parse(None).expect("default topics"),
+    );
+    let data: Value = serde_json::from_str(&data).expect("snapshot is JSON");
+    assert_eq!(data["health"]["under_voltage"], "seen");
+}
+
 #[test]
 fn rssi_and_ber_updates_are_limited_to_four_a_second_per_call() {
     let feed = Feed::default();

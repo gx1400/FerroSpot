@@ -4,7 +4,7 @@
 // is offered in the same sheet.
 import { useCallback } from 'react'
 import { clock, logClock } from '../format.ts'
-import type { LookupSite } from '../lookup.ts'
+import { STATION_LOOKUP_FALLBACK, type LookupSite } from '../lookup.ts'
 import { createPref, oneOf, parseJsonPref, serializeJsonPref, usePref, type PrefStorage } from './store.ts'
 
 export type ClockPref = '24h' | '12h'
@@ -19,6 +19,12 @@ export type SatellitesPref = 'shown' | 'folded' | 'hidden'
  * keeps them closed. Generic; only link control reads it so far
  * (docs/ux.md → Display settings). */
 export type HelpPref = 'detailed' | 'brief'
+/** Where this browser's callsign lookup links go: a site, `off`, or
+ * `station`, the station default from Settings → Station (`[web] lookup`,
+ * #304). `station` is the default, so it is never stored: a browser follows
+ * the station until it picks its own, and *Reset to defaults* follows it
+ * again. */
+export type LookupPref = LookupSite | 'station'
 
 export interface DisplayPrefs {
   clock: ClockPref
@@ -33,8 +39,9 @@ export interface DisplayPrefs {
   /** Voice calls shorter than this many seconds are kerchunks (key-ups),
    * hidden from the card and, by default, the Activity page; 0 = off. */
   kerchunkS: number
-  /** Where callsign lookup links go, or off (#297). */
-  lookup: LookupSite
+  /** Where callsign lookup links go, or off (#297); `station` follows the
+   * station default (#304). */
+  lookup: LookupPref
   /** The optional Satellites card (#284), while the hotspot offers it: open,
    * folded to its pill, or not shown. Until the card catalogue (#296) this
    * is how a browser opts out of it. */
@@ -55,7 +62,7 @@ export const DISPLAY_DEFAULTS: DisplayPrefs = {
   window: '24h',
   rows: 'auto',
   kerchunkS: KERCHUNK_DEFAULT_S,
-  lookup: 'qrz',
+  lookup: 'station',
   satellites: 'shown',
   help: 'detailed',
 }
@@ -98,6 +105,12 @@ export const LOOKUPS: readonly [LookupSite, string][] = [
   ['radioid', 'RadioID.net'],
   ['off', 'Off'],
 ]
+
+/** Where lookup links go for `pref`: the browser's own choice, else the
+ * station default `station` (from the status), else QRZ.com while the
+ * hotspot hasn't said. */
+export const lookupSite = (pref: LookupPref, station: LookupSite | undefined): LookupSite =>
+  pref === 'station' ? (station ?? STATION_LOOKUP_FALLBACK) : pref
 
 export const SATELLITES: readonly SatellitesPref[] = ['shown', 'folded', 'hidden']
 export const HELPS: readonly HelpPref[] = ['detailed', 'brief']

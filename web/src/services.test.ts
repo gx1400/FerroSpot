@@ -4,11 +4,14 @@ import {
   serviceRuns,
   serviceStatus,
   shownServices,
-  SERVICES_REFRESH_MS,
   SERVICES_TIMEOUT_MS,
+  streamRuns,
   useServiceRuns,
   type ServiceRun,
 } from './services.ts'
+import { reportContact } from './contact.ts'
+import { SERVICES_KEY, setStreamUp } from './queries.ts'
+import { clearQueries, invalidate, setQueryData } from './query.ts'
 
 const NOW = Date.parse('2026-12-17T12:00:00Z')
 const LAST = new Date(NOW - 12_000).toISOString()
@@ -147,8 +150,26 @@ describe('shownServices', () => {
   })
 })
 
+describe('streamRuns', () => {
+  it('turns the stream run state into card rows, since in ms', () => {
+    expect(
+      streamRuns([
+        { name: 'mosquitto', state: 'running', since: 1_800_000_000 },
+        { name: 'mmdvm-display', state: 'off' },
+      ]),
+    ).toEqual([
+      { name: 'mosquitto', state: 'running', since: 1_800_000_000_000 },
+      { name: 'mmdvm-display', state: 'off' },
+    ])
+    expect(streamRuns([])).toEqual([])
+  })
+})
+
 describe('useServiceRuns', () => {
   afterEach(() => {
+    setStreamUp(() => false)
+    clearQueries()
+    reportContact(true)
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
@@ -157,8 +178,12 @@ describe('useServiceRuns', () => {
   const RUNNING = { services: [{ name: 'mosquitto', state: 'running' }] }
   /** Advance fake time and let settled fetches run their callbacks. */
   const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+  const focus = () =>
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
 
-  it('polls while visible, skips while hidden, clears on failure', async () => {
+  it('while the stream is down: fetches on mount, focus, visible and contact back, never on a timer', async () => {
     vi.useFakeTimers()
     const fetchMock = vi.fn(() => ok(RUNNING))
     vi.stubGlobal('fetch', fetchMock)
@@ -167,10 +192,15 @@ describe('useServiceRuns', () => {
     await tick(0)
     expect(result.current).toEqual([{ name: 'mosquitto', state: 'running' }])
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]).toEqual(['/api/v1/services', expect.anything()])
 
-    // Hidden tab: no requests.
+    // No interval: a minute passes without a request.
+    await tick(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    // Hidden tab: a focus asks nothing.
     const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
-    await tick(SERVICES_REFRESH_MS)
+    focus()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     hidden.mockReturnValue('visible')
 
@@ -183,16 +213,57 @@ describe('useServiceRuns', () => {
     await tick(0)
     expect(result.current).toEqual([])
 
-    await tick(SERVICES_REFRESH_MS)
+    // Focus asks again.
+    fetchMock.mockImplementation(() => ok(RUNNING))
+    focus()
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
+    await tick(0)
+    expect(result.current).toHaveLength(1)
+
+    // Contact lost and back: asks again.
+    act(() => reportContact(false))
+    act(() => reportContact(true))
     expect(fetchMock).toHaveBeenCalledTimes(4)
+    await tick(0)
+
     unmount()
-    await tick(SERVICES_REFRESH_MS * 2)
+    await tick(60_000)
+    focus()
     expect(fetchMock).toHaveBeenCalledTimes(4)
     hidden.mockRestore()
+  })
+
+  it('while the stream is up: shows what it sends and asks REST only after an apply', async () => {
+    vi.useFakeTimers()
+    setStreamUp(() => true)
+    const fetchMock = vi.fn(() => ok(RUNNING))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result, unmount } = renderHook(() => useServiceRuns())
+    await tick(0)
+    // Not on mount, on focus, on contact back nor over time.
+    expect(result.current).toEqual([])
+    focus()
+    act(() => reportContact(false))
+    act(() => reportContact(true))
+    await tick(60_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // The snapshot's run state, then a `service` event's (connection.ts).
+    act(() => setQueryData(SERVICES_KEY, streamRuns([{ name: 'mosquitto', state: 'running', since: 100 }])))
+    expect(result.current).toEqual([{ name: 'mosquitto', state: 'running', since: 100_000 }])
+    act(() => setQueryData(SERVICES_KEY, streamRuns([{ name: 'mosquitto', state: 'stopped', since: 200 }])))
+    expect(result.current).toEqual([{ name: 'mosquitto', state: 'stopped', since: 200_000 }])
+    await tick(60_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    // An apply (or the stream going down) invalidates: one request.
+    act(() => invalidate(SERVICES_KEY))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await tick(0)
+    expect(result.current).toEqual([{ name: 'mosquitto', state: 'running' }])
+    await tick(60_000)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    unmount()
   })
 
   it('clears the state when the reply does not decode', async () => {
@@ -204,7 +275,8 @@ describe('useServiceRuns', () => {
     await tick(0)
     expect(result.current).toHaveLength(1)
     fetchMock.mockImplementation(() => ok({ services: [{ name: 'mosquitto', state: 'exploded' }] }))
-    await tick(SERVICES_REFRESH_MS)
+    focus()
+    await tick(0)
     expect(result.current).toEqual([])
     expect(warn).toHaveBeenCalledWith('/api/v1/services: unreadable reply', expect.anything())
     unmount()
@@ -221,16 +293,15 @@ describe('useServiceRuns', () => {
 
     // A backend that never answers (and ignores the abort).
     const signals: AbortSignal[] = []
-    fetchMock.mockImplementation(((_: string, init?: RequestInit) => {
+    const hang = ((_: string, init?: RequestInit) => {
       if (init?.signal) signals.push(init.signal)
       return new Promise<Response>(() => {})
-    }) as () => Promise<Response>)
-    await tick(SERVICES_REFRESH_MS) // starts the hanging request
+    }) as () => Promise<Response>
+    fetchMock.mockImplementation(hang)
+    focus() // starts the hanging request
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    // Further ticks and focus while it is in flight: skipped, not stacked.
-    act(() => {
-      window.dispatchEvent(new Event('focus'))
-    })
+    // A focus while it is in flight: skipped, not stacked.
+    focus()
     await tick(SERVICES_TIMEOUT_MS - 1)
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(result.current).toHaveLength(1)
@@ -239,18 +310,16 @@ describe('useServiceRuns', () => {
     expect(result.current).toEqual([])
     expect(signals[0]?.aborted).toBe(true)
 
-    // The next tick tries again; a late answer from it still counts.
+    // The next focus tries again; a late answer from it still counts.
     fetchMock.mockImplementation(() => ok(RUNNING))
-    await tick(SERVICES_REFRESH_MS)
+    focus()
+    await tick(0)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(result.current).toHaveLength(1)
 
     // Unmounting with a request in flight aborts it and sets nothing.
-    fetchMock.mockImplementation(((_: string, init?: RequestInit) => {
-      if (init?.signal) signals.push(init.signal)
-      return new Promise<Response>(() => {})
-    }) as () => Promise<Response>)
-    await tick(SERVICES_REFRESH_MS)
+    fetchMock.mockImplementation(hang)
+    focus()
     unmount()
     expect(signals[1]?.aborted).toBe(true)
     await tick(SERVICES_TIMEOUT_MS)

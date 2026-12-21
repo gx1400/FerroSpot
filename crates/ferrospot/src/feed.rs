@@ -563,6 +563,9 @@ pub struct Feed {
     /// The broker connection link control publishes remote commands on
     /// (#241), while the feed is connected to the embedded broker.
     commander: Mutex<Option<rumqttc::AsyncClient>>,
+    /// How many CW IDs MMDVM-Host reported sending, its own and those the
+    /// CW ID timer asked for (decision 92, `crate::cw_id`).
+    cw_ids: watch::Sender<u64>,
 }
 
 /// Why [`Feed::command`] sent nothing.
@@ -585,6 +588,7 @@ impl Default for Feed {
             activity: Mutex::default(),
             waits: crate::apply::idle::Waits::default(),
             commander: Mutex::new(None),
+            cw_ids: watch::Sender::new(0),
         }
     }
 }
@@ -600,9 +604,19 @@ impl Feed {
         self.changes.subscribe()
     }
 
-    /// Set what the snapshot takes from the applied config.
+    /// Set what the snapshot takes from the applied config, with its IDs
+    /// checked against the DMR ID database in use (#441).
     pub fn set_config(&self, config: Option<&StationConfig>) {
-        self.update(|s| s.set_config(config));
+        self.update(|s| {
+            // The database is read with the snapshot locked, so one that
+            // `set_callers` installs meanwhile is either used here or checks
+            // this config itself.
+            let mut config = config.cloned();
+            if let (Some(c), Some(ids)) = (config.as_mut(), self.callers()) {
+                c.station.check_ids(ids.as_ref());
+            }
+            s.set_config(config.as_ref())
+        });
     }
 
     /// Set the hotspot's name ([`host_name`]).
@@ -614,14 +628,21 @@ impl Feed {
         });
     }
 
-    /// Use the DMR ID database `ids` from now on, and name the calls
-    /// already listed that it knows.
+    /// Use the DMR ID database `ids` from now on, name the calls already
+    /// listed that it knows, and check the station's IDs against it (#441).
     pub fn set_callers(&self, ids: Option<Arc<dyn Lookup>>) {
         if let Ok(mut slot) = self.callers.write() {
             slot.clone_from(&ids);
         } // coverage: ignore the else side needs a poisoned lock, and nothing panics while holding it
         if let Some(ids) = ids {
-            self.update(|s| s.resolve_callers(ids.as_ref()));
+            self.update(|s| {
+                let named = s.resolve_callers(ids.as_ref());
+                let checked = s
+                    .station
+                    .as_mut()
+                    .is_some_and(|st| st.check_ids(ids.as_ref()));
+                named | checked
+            });
         }
     }
 
@@ -676,6 +697,31 @@ impl Feed {
             .map_err(|_| CommandError::Failed)
     }
 
+    /// Changes each time MMDVM-Host reports a CW ID (decision 92).
+    pub fn cw_ids(&self) -> watch::Receiver<u64> {
+        self.cw_ids.subscribe()
+    }
+
+    /// What the CW ID timer needs to know about the air (decision 92).
+    pub fn air(&self) -> crate::cw_id::Air {
+        let s = self
+            .snapshot
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::cw_id::Air {
+            connected: s.connected,
+            in_call: s.last_heard.iter().any(|c| c.state == "start"),
+            mode: s.mode.clone(),
+        }
+    }
+
+    /// Mark the feed (dis)connected, as `run` does (tests that play
+    /// traffic into the feed without a broker).
+    #[cfg(test)]
+    pub(crate) fn set_connected(&self, connected: bool) {
+        self.update(|s| std::mem::replace(&mut s.connected, connected) != connected);
+    }
+
     pub(crate) fn set_commander(&self, client: Option<rumqttc::AsyncClient>) {
         if let Ok(mut slot) = self.commander.lock() {
             *slot = client;
@@ -726,6 +772,9 @@ impl Feed {
         self.update(|s| s.apply_with(service, payload, now, ids.as_deref()));
         if service != "mmdvm-host" {
             return;
+        }
+        if crate::cw_id::is_cw_id(payload) {
+            self.cw_ids.send_modify(|n| *n = n.wrapping_add(1));
         }
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

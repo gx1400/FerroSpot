@@ -81,3 +81,52 @@ describe('heartbeat', () => {
     expect(heartbeat([k(1)], NOW).dim[58]).toBe(false)
   })
 })
+
+describe('heartbeat, with only the latest calls known (#383)', () => {
+  // 50 calls, one every 23 s: what a busy reflector leaves in the server's
+  // last 50, reaching back 18 min 47 s, i.e. into the 19th minute.
+  const busy = Array.from({ length: 50 }, (_, i) => call(i % 5 === 0 ? 'YSF' : 'DMR', 0, i * 23))
+  const knownSince = Date.parse(busy.at(-1)!.started)
+
+  it('says how many minutes it knows, and marks the earlier ones not known', () => {
+    const hb = heartbeat(busy, NOW, 60, () => false, knownSince)
+    expect(hb.unknown).toBe(41)
+    expect(hb.summary).toBe('50 calls in the last 19 minutes, 40 DMR, 10 YSF; earlier minutes not known')
+    expect(hb.slots.slice(0, 41).every((s) => s === null)).toBe(true)
+    expect(hb.slots[41]).not.toBeNull()
+    expect(hb.total).toBe(50)
+  })
+
+  it('leaves out calls before the minute it knows from (a gap after a reconnect)', () => {
+    const old = call('M17', 50)
+    const hb = heartbeat([...busy, old], NOW, 60, () => false, knownSince)
+    expect(hb.total).toBe(50)
+    expect(hb.byMode.map(([m]) => m)).toEqual(['DMR', 'YSF'])
+    expect(hb.slots[9]).toBeNull()
+  })
+
+  it('keeps the counts of short key-ups and the window length in the partial summary', () => {
+    const short = (c: Call) => c.mode === 'YSF'
+    expect(heartbeat(busy, NOW, 60, short, knownSince).summary).toBe(
+      '50 calls in the last 19 minutes, 40 DMR, 10 YSF (10 short key-ups); earlier minutes not known',
+    )
+    const hb = heartbeat([call('DMR', 1)], NOW, 10, () => false, NOW - 2 * 60_000)
+    expect(hb.unknown).toBe(7)
+    expect(hb.summary).toBe('1 call in the last 3 minutes, 1 DMR; earlier minutes not known')
+  })
+
+  it('knows at least the current minute, even from a hotspot clock ahead', () => {
+    const hb = heartbeat([call('DMR', 0)], NOW, 60, () => false, NOW + 5 * 60_000)
+    expect(hb.unknown).toBe(59)
+    expect(hb.summary).toBe('1 call in the last minute, 1 DMR; earlier minutes not known')
+  })
+
+  it('reads as before once the known calls reach back past the window', () => {
+    const plain = heartbeat(busy, NOW)
+    expect(plain.unknown).toBe(0)
+    expect(plain.summary).toBe('50 calls in the last hour, 40 DMR, 10 YSF')
+    for (const since of [NOW - 60 * 60_000, NOW - 59 * 60_000 - 30_000, -Infinity]) {
+      expect(heartbeat(busy, NOW, 60, () => false, since)).toEqual(plain)
+    }
+  })
+})

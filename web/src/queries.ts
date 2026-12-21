@@ -1,9 +1,10 @@
 // The REST reads the dashboard shows, on the shared query cache (query.ts,
 // #35): one request per key however many cards read it. While the live
-// stream is up it sends health and config status itself (`snapshot`,
-// `health` and `config` events, #146), so these aren't fetched at all
-// (#234); otherwise they are fetched when a card mounts, on focus and when
-// contact with the hotspot comes back. Nothing polls. api.ts decodes every
+// stream is up it sends health, config status and the services' run state
+// itself (`snapshot`, `health`, `config` and `service` events, #146), so
+// these aren't fetched at all (#234; services.ts); otherwise they are
+// fetched when a card mounts, on focus and when contact with the hotspot
+// comes back. Nothing polls. api.ts decodes every
 // reply before it is cached.
 import { getConfigStatus, getHealth, type ConfigStatus, type Health } from './api.ts'
 import { fetchQuery, useQuery } from './query.ts'
@@ -11,8 +12,8 @@ import type { Load } from './status.ts'
 
 export const HEALTH_KEY = 'health'
 export const CONFIG_STATUS_KEY = 'config/status'
-/** The services' run state (services.ts); a config apply refreshes it
- * (connection.ts). */
+/** The services' run state (services.ts); the stream sends it, and a config
+ * apply refreshes it (connection.ts). */
 export const SERVICES_KEY = 'services'
 
 let streamUp = () => false
@@ -23,7 +24,8 @@ export function setStreamUp(up: () => boolean): void {
   streamUp = up
 }
 
-const PUSHED = { live: () => streamUp() }
+/** Query options for a key the stream sends while it is up. */
+export const PUSHED = { live: () => streamUp() }
 
 /** `GET /api/v1/health`, unless the stream sends it. */
 export const useHealth = (): Load<Health> => useQuery(HEALTH_KEY, getHealth, PUSHED)

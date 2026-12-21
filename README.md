@@ -166,7 +166,10 @@ The read-only view leaves out device paths and master addresses; which API
 route needs what is one table in [`docs/auth.md`](docs/auth.md#anonymous-read-only-view).
 
 To reach the UI from the LAN, set `FSP_LISTEN=0.0.0.0:8080` and
-`FSP_ALLOWED_HOSTS` to the hotspot's address. Until the admin account exists,
+`FSP_ALLOWED_HOSTS` to the hotspot's address and name, the ones you type in
+the browser. Any other gets a page that names it and the line to add; how to
+find the Pi's address is in the
+[quick start, 5.1](docs/quick-start.md#51-find-the-hotspot-on-your-network). Until the admin account exists,
 that also needs `FSP_ALLOW_UNAUTHENTICATED_NETWORK=1`; remove it afterwards
 (the log says when). Over plain HTTP the password and session cookie cross
 the network unencrypted: turn on HTTPS (see *HTTPS* below) or use a
@@ -191,6 +194,7 @@ which come from fixed-size buffers in the G4KLX programs:
 |---|---|
 | `mqtt.topic_prefix` | 64 ASCII bytes; no wildcards, spaces or empty levels |
 | `mqtt.username`, `mqtt.password`, `dmr.networks.password` | 1 to 256 bytes |
+| `dmr.networks.password` | required for an enabled network while DMR is on, and not only spaces: DMRGateway stops at start without one (#457) |
 | `dmr.networks.options` | 1 to 291 bytes (bytes, not characters: letters with accents and emoji take 2 to 4 bytes each) |
 | `ysf.options` | 36 bytes of DG-IDs separated by semicolons, e.g. `20;21;` |
 | `mqtt.host`, `dmr.networks.address` | IP address or hostname (RFC 1123 plus `_`): letters, digits, `-`, `_` and dots (a trailing dot is fine) |
@@ -199,6 +203,7 @@ which come from fixed-size buffers in the G4KLX programs:
 | `range` in `tg_rewrite`, `pc_rewrite`, `type_rewrite`, `src_rewrite`, `tg_dyn_rewrite` | at least 1, and the last TG or ID it covers (start + range - 1, on each side the rule spans) at most 16,777,215, the largest DMR ID |
 | `rf.rx_frequency_hz`, `rf.tx_frequency_hz` | 1 Hz to 2 GHz; with `rf.region` set, in one amateur band of the region (see *Frequencies and offsets*) |
 | `modem.port` | 256 bytes, a path under `/dev/` whose parts hold only letters, digits and `-` `_` `.` `:` `+` |
+| `modem.rx_offset_hz`, `modem.tx_offset_hz` (serial modems) | -10000 to 10000 Hz (0 by default); see *Calibration* |
 | `station.location`, `station.description`, `station.url` | 64 characters; `station.url` needs no scheme but can't be `javascript:` or `data:` |
 | `station.cw_id.interval_min` | 1 to 60 minutes (10 by default) |
 | `display.oled_type`, `display.brightness` | type 3 (0.96" SSD1306, the default) or 6 (1.3" SH1106); brightness 0 to 255, 0 keeps the controller's own |
@@ -260,6 +265,21 @@ allows, and the dashboard and the log say the override is on until you set
 `band_check = "enforce"` again. A config without `region` works as before,
 unchecked, and the dashboard's Configuration row asks you to pick a region
 (decision 40).
+
+**Calibration.** A hat whose crystal is off by a few hundred hertz shows a
+high bit error rate (BER) on your calls, or doesn't hear you at all.
+`rx_offset_hz` and `tx_offset_hz` under `[modem]` (a serial modem) are
+added to the receive and transmit frequencies before they go to the modem
+(MMDVM-Host's `RXOffset` and `TXOffset`); they are not the duplex offset.
+If the hotspot transmits high, use a negative value. Without a measurement,
+try `rx_offset_hz = -100`, then `100`, keep the side where the BER falls and
+go on in 25 to 50 Hz steps; below 1 % BER is good. The transmit offset is
+usually close to the receive one, because one crystal sets both. MMDVMCal or
+a frequency counter gives an exact figure. The limit is ±10 kHz: crystals
+are rarely more than about 1 kHz off, and more would move the hotspot most
+of a 12.5 kHz channel away, a wrong frequency rather than a calibration.
+The SX1255 shield has one `frequency_correction_hz` for both frequencies.
+Settings → Radio shows them under *Calibration* (#438).
 
 **Caller names (DMR ID database).** The hotspot downloads RadioID.net's
 DMR user list once a day (around 06:00 UTC, only when it changed) and shows

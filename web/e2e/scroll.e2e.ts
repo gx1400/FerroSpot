@@ -74,6 +74,19 @@ async function swipe(page: Page, { x, y, dx = 0, dy = 0 }: { x: number; y: numbe
 
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY)
 
+/** Waits until a touch fling has stopped: two reads 200 ms apart agree. */
+async function settled(page: Page) {
+  let last = -1
+  await expect
+    .poll(async () => {
+      const now = await scrollY(page)
+      const still = now === last
+      last = now
+      return still
+    }, { intervals: [200] })
+    .toBe(true)
+}
+
 for (const device of DEVICES) {
   test.describe(`${device.name}: the document scrolls`, () => {
     test.use({ viewport: device.viewport, hasTouch: true, isMobile: true })
@@ -122,7 +135,11 @@ for (const device of DEVICES) {
         // Back at the top, a downward drag isn't taken by the page: no
         // touch-action that stops it on the way to the root, no handler
         // that cancels it (what the browser needs for pull-to-refresh).
+        // The drag above flings: let it stop, so its momentum can't move the
+        // page after we put it back at the top.
+        await settled(page)
         await page.evaluate(() => window.scrollTo(0, 0))
+        await expect.poll(() => scrollY(page)).toBe(0)
         const probe = await page.evaluate(
           ({ x, y }) => {
             const cancelled: string[] = []

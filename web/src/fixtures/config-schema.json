@@ -376,7 +376,7 @@
         },
         "password": {
           "default": null,
-          "description": "Hotspot password for this network, 1 to 256 bytes. Stored in plain text here and in\nthe rendered `DMRGateway.ini` (`DMRGateway` needs it); never logged.",
+          "description": "Hotspot password for this network, 1 to 256 bytes; required while the network is\nenabled (`DMRGateway` stops at start without one). Stored in plain text here and in\nthe rendered `DMRGateway.ini` (`DMRGateway` needs it); never logged.",
           "type": [
             "string",
             "null"
@@ -742,6 +742,31 @@
         }
       ]
     },
+    "LookupSite": {
+      "description": "Where callsign lookup links go (`[web] lookup`).",
+      "oneOf": [
+        {
+          "const": "qrz",
+          "description": "QRZ.com.",
+          "type": "string"
+        },
+        {
+          "const": "hamqth",
+          "description": "`HamQTH`.",
+          "type": "string"
+        },
+        {
+          "const": "radioid",
+          "description": "RadioID.net.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "No lookup links.",
+          "type": "string"
+        }
+      ]
+    },
     "M17": {
       "additionalProperties": false,
       "description": "M17 settings (`[m17]`), run by m17-gateway (decision 51). Off by default.",
@@ -832,10 +857,26 @@
               "description": "Device path under `/dev/`, at most 256 bytes. Each part may hold\nletters, digits and `-`, `_`, `.`, `:`, `+`; no `..`.",
               "type": "string"
             },
+            "rx_offset_hz": {
+              "default": 0,
+              "description": "Receive frequency calibration in Hz, -10000 to 10000 (0 by\ndefault): added to `rf.rx_frequency_hz` before it goes to the\nmodem (MMDVM-Host `[Modem] RXOffset`). If the hotspot receives\nhigh, use a negative value.",
+              "format": "int32",
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "integer"
+            },
             "speed": {
               "default": 115200,
               "format": "uint32",
               "minimum": 0,
+              "type": "integer"
+            },
+            "tx_offset_hz": {
+              "default": 0,
+              "description": "Transmit frequency calibration in Hz, -10000 to 10000 (0 by\ndefault): added to `rf.tx_frequency_hz` before it goes to the\nmodem (MMDVM-Host `[Modem] TXOffset`). If the hotspot transmits\nhigh, use a negative value.",
+              "format": "int32",
+              "maximum": 10000,
+              "minimum": -10000,
               "type": "integer"
             }
           },
@@ -891,6 +932,8 @@
               "default": 0,
               "description": "Reference oscillator correction in Hz, added to both frequencies,\n-32768 to 32767 (0 by default). If the radio transmits high, use a\nnegative value.",
               "format": "int32",
+              "maximum": 32767,
+              "minimum": -32768,
               "type": "integer"
             },
             "gpio_chip": {
@@ -1227,6 +1270,11 @@
           "default": "x-forwarded",
           "description": "Which forwarded headers a trusted proxy's request is read from:\n`x-forwarded` (the default: `X-Forwarded-For`, `-Proto` and `-Host`,\nas Caddy, nginx and Traefik send them), `forwarded` (RFC 7239) or\n`both` (the two must agree). Pick one your proxy always sets or\noverwrites."
         },
+        "lookup": {
+          "$ref": "#/$defs/LookupSite",
+          "default": "qrz",
+          "description": "Where callsign lookup links go (#304, decision 56): `qrz` (QRZ.com,\nthe default), `hamqth` (`HamQTH`), `radioid` (RadioID.net) or `off`\n(no links). The station-wide default, for visitors who aren't signed\nin and for every browser that hasn't picked its own in Display\nsettings; a browser's own choice wins."
+        },
         "public_url": {
           "default": null,
           "description": "The address people use to reach this hotspot through the proxy,\nsuch as `https://hotspot.example.net` (http or https, a host, an\noptional port and path, no query). Optional; when set, it is the\nbrowser's host and scheme for requests through a trusted proxy (the\nforwarded host and scheme are not read), and its name passes the\n`Host` check. `FSP_PUBLIC_URL` overrides it.",
@@ -1430,6 +1478,7 @@
       "default": {
         "base_path": null,
         "forwarded_headers": "x-forwarded",
+        "lookup": "qrz",
         "public_url": null,
         "tls": {
           "cert_file": null,

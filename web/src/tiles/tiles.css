@@ -138,8 +138,12 @@
   grid-template-rows: 0fr;
 }
 
-/* Clips only while folding; focus rings near the edge stay visible. */
+/* Clips only while folding; focus rings near the edge stay visible. The
+   body may be narrower than its content's widest line (min-width: 0): as
+   the body grid's item it would otherwise grow to that line and push the
+   card's content past the card in a narrow column (#428). */
 .tile-body-inner {
+  min-width: 0;
   min-height: 0;
   overflow: clip;
   overflow-clip-margin: 0.25rem;

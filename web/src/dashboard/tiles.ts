@@ -67,8 +67,9 @@ export interface NetworkRow {
   status: Status
 }
 
-/** A DMR network's row from its latest `link` report (#193). */
-export function dmrRowStatus(link: NetworkLink | undefined, gatewayUp: boolean): Status {
+/** A DMR network's row from its latest `link` report (#193). A BrandMeister
+ * network that refused the login adds that a new account waits for approval. */
+export function dmrRowStatus(link: NetworkLink | undefined, gatewayUp: boolean, brandmeister = false): Status {
   if (!link) {
     return gatewayUp
       ? { tone: 'pending', text: 'Waiting', detail: 'No login report yet' }
@@ -81,9 +82,12 @@ export function dmrRowStatus(link: NetworkLink | undefined, gatewayUp: boolean):
         ? { tone: 'ok', text: 'Linked', detail: t('dashboard.dmr.xlxModule', { module: link.module }) }
         : { tone: 'ok', text: 'Logged in' }
     case 'failed':
-      return link.reason === 'auth'
-        ? { tone: 'error', text: 'Auth failed', detail: reason }
-        : { tone: 'error', text: 'Login failed', detail: reason }
+      if (link.reason === 'auth') return { tone: 'error', text: 'Auth failed', detail: reason }
+      return {
+        tone: 'error',
+        text: 'Login failed',
+        detail: brandmeister && link.reason === 'login' ? `${reason} ${t('dashboard.dmr.bmApproval')}` : reason,
+      }
     case 'unlinked':
       // Logging in again after a restart is expected, not a fault.
       return link.reason === 'starting'
@@ -139,6 +143,11 @@ export function ysfRowStatus(
   }
 }
 
+/** A BrandMeister master's address, by the server's rule (`is_brandmeister`,
+ * links/dmr.rs). A viewer gets no address (decision 53), so it never says so.
+ * Settings → Network logins uses it too (networkLogin.ts). */
+export const isBrandMeister = (address: unknown) => typeof address === 'string' && /brandmeister/i.test(address)
+
 export type NetworksSnapshot = Pick<Snapshot, 'dmr_networks' | 'ysf_gateway' | 'ysf_link' | 'station' | 'modes' | 'services'>
 
 /** One row per DMR network (configured ones in routing order, then any
@@ -167,14 +176,26 @@ export function networkRows(s: NetworksSnapshot | undefined): NetworkRow[] {
       const net = configured.find((n) => n.name === name)
       const status: Status =
         net && !net.enabled
-          ? { tone: 'pending', text: 'Off', detail: 'Turned off in Settings → Networks' }
-          : dmrRowStatus(Object.hasOwn(reports, name) ? reports[name] : undefined, dmrUp)
+          ? { tone: 'pending', text: 'Off', detail: 'Turned off in Settings → Network logins' }
+          : dmrRowStatus(Object.hasOwn(reports, name) ? reports[name] : undefined, dmrUp, isBrandMeister(net?.address))
       rows.push({ id: `dmr-${name}`, label: `DMR ${name}`, status })
     }
     if (unique.length === 0) rows.push({ id: 'dmr', label: 'DMR', status: dmrNetworkStatus({ stream: 'open', snapshot: s }) })
   }
   if (ysfOn) rows.push({ id: 'ysf', label: 'YSF', status: ysfRowStatus(s.ysf_gateway, s.ysf_link, ysfUp) })
   return rows
+}
+
+/** The configured, enabled DMR networks whose latest report is *Auth failed*
+ * (#440): their rows link to their login fields in Settings. Only someone
+ * signed in is shown the link (decision 53). */
+export function authFailedNetworks(s: NetworksSnapshot | undefined): Set<string> {
+  const reports = s?.dmr_networks ?? {}
+  const failed = (s?.station?.dmr?.networks ?? []).filter((n) => {
+    const link = n.enabled && Object.hasOwn(reports, n.name) ? reports[n.name] : undefined
+    return link !== undefined && networkState(link) === 'failed' && link.reason === 'auth'
+  })
+  return new Set(failed.map((n) => n.name))
 }
 
 // --- Radio -------------------------------------------------------------------

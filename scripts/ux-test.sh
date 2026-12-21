@@ -1,8 +1,9 @@
 #!/bin/sh
 # Run the end-to-end UX suite (web/e2e, issue #95) against a built image.
-# Starts five instances of the image on a private network (simulator with busy
+# Starts six instances of the image on a private network (simulator with busy
 # traffic, first start, invalid config, a writable first start for the
-# operator journey, and a simulator under /ferrospot behind Caddy, #205), then
+# operator journey, a simulator under /ferrospot behind Caddy, #205, and a
+# simulator whose station default turns callsign lookup links off, #304), then
 # runs Playwright inside the pinned Playwright image, which reaches them only
 # over HTTP, like a phone on the Pi's network.
 # Usage: scripts/ux-test.sh <image> [playwright test arguments...]
@@ -60,7 +61,7 @@ esac
 
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 cleanup() {
-	for n in sim fresh invalid journey proxied caddy; do
+	for n in sim fresh invalid journey proxied nolookup caddy; do
 		"$engine" rm -f "fsp-ux-$n-$id" >/dev/null 2>&1 || true
 	done
 	"$engine" rm -f "fsp-ux-runner-$id" >/dev/null 2>&1 || true
@@ -69,12 +70,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Config directories: none, a syntax mistake, and an empty writable one.
-mkdir -p "$tmp/fresh" "$tmp/invalid" "$tmp/journey"
+# Config directories: none, a syntax mistake, an empty writable one, and the
+# simulator's with the station's lookup default off (#304).
+mkdir -p "$tmp/fresh" "$tmp/invalid" "$tmp/journey" "$tmp/nolookup"
+printf '\n[web]\nlookup = "off"\n' | cat "$root/examples/simulator.toml" - >"$tmp/nolookup/simulator.toml"
 printf '[station]\ncallsign = "N0CALL"\ndmr_id = 1234567\nduplex = false\n\n[modem\nkind = "null"\n' \
 	>"$tmp/invalid/ferrospot.toml"
-chmod 755 "$tmp/fresh" "$tmp/invalid"
-chmod 644 "$tmp/invalid/ferrospot.toml"
+chmod 755 "$tmp/fresh" "$tmp/invalid" "$tmp/nolookup"
+chmod 644 "$tmp/invalid/ferrospot.toml" "$tmp/nolookup/simulator.toml"
 # The container user (uid 1000) writes the journey's config.
 chmod 777 "$tmp/journey"
 
@@ -101,6 +104,14 @@ start sim "$root/examples" ro \
 start fresh "$tmp/fresh" ro
 start invalid "$tmp/invalid" ro
 start journey "$tmp/journey" rw
+# Real-time traffic (the image default, a call every ~16 s), not UX_SIM_SPEED:
+# its tests need only a few calls, and a second busy simulator would take CPU
+# from the perf budgets measured on sim. Seed 7 starts its third call at 36 s
+# and in its first hour never leaves N0CALL (no link) as the Now card's last
+# caller for more than 35 s; the e2e waits allow 60 s.
+start nolookup "$tmp/nolookup" ro \
+	-e FSP_SIMULATOR=1 -e FSP_SIM_SPEED=1 -e FSP_SIM_SEED=7 \
+	-e FSP_CONFIG=/config/simulator.toml
 # The simulator under /ferrospot (#205 part B), reached only through Caddy,
 # which it trusts as a proxy (every private range: on this network that is
 # Caddy and the runner). Later -e values win over start()'s.
@@ -148,7 +159,7 @@ echo "ok: image has no display stack or browser"
 # First-run setup codes (#10): the suite creates each admin account with the
 # code from its log, as a person would, and a random password for this run.
 codes=
-for n in sim fresh invalid journey proxied; do
+for n in sim fresh invalid journey proxied nolookup; do
 	i=0
 	until code=$(fsp_setup_code "$engine" "fsp-ux-$n-$id") && [ -n "$code" ]; do
 		i=$((i + 1))
@@ -173,12 +184,13 @@ status=0
 	-e FSP_UX_INVALID="http://fsp-ux-invalid-$id:8080" \
 	-e FSP_UX_JOURNEY="http://fsp-ux-journey-$id:8080" \
 	-e FSP_UX_PROXIED="http://fsp-ux-caddy-$id:8080/ferrospot" \
+	-e FSP_UX_NOLOOKUP="http://fsp-ux-nolookup-$id:8080" \
 	-e FSP_UX_PROXIED_EDGE="http://fsp-ux-caddy-$id:8081/edge/ferrospot" \
 	-v "$root/web:/work" -w /work \
 	"$playwright" node node_modules/@playwright/test/cli.js test "$@" || status=$?
 
 if [ "$status" -ne 0 ]; then
-	for n in sim fresh invalid journey proxied caddy; do
+	for n in sim fresh invalid journey proxied nolookup caddy; do
 		echo "--- logs: $n" >&2
 		"$engine" logs "fsp-ux-$n-$id" 2>&1 | tail -20 >&2 || true
 	done

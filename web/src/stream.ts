@@ -22,8 +22,10 @@ import {
   decodeHeartbeat,
   decodeHistoryCalls,
   decodeRestartWaits,
+  decodeServiceRuns,
   decodeSnapshot,
   type RestartWait,
+  type StreamServiceRun,
 } from './decode.ts'
 import { applyEvent, STATUS_EVENTS } from './events.ts'
 import type { Call, Heartbeat, Snapshot, StreamState } from './feed.ts'
@@ -44,6 +46,9 @@ export interface StreamHandlers {
   /** The restarts waiting for a call to end (#179), from a `snapshot` or
    * `service` event that lists them. */
   waits?(w: RestartWait[]): void
+  /** The services' run state, from a `service` event that carries it or from
+   * every `snapshot`: `undefined` when the snapshot had none. */
+  services?(run: StreamServiceRun[] | undefined): void
   /** The GPS state (#284), from a `snapshot` or `gps` event, unchecked
    * (gps/gps.ts checks it); `null` without a config. */
   gps?(data: unknown): void
@@ -145,6 +150,8 @@ export function openStatusStream(
     if (isObject(data.services) && 'waiting' in data.services) {
       on.waits?.(decodeRestartWaits(data.services.waiting))
     }
+    const run = isObject(data.services) && 'run' in data.services ? data.services.run : undefined
+    on.services?.(run === undefined ? undefined : decodeServiceRuns(run))
     if ('gps' in data) on.gps?.(data.gps)
   }
 
@@ -173,6 +180,9 @@ export function openStatusStream(
         if (name === 'health' && isObject(data)) on.health?.(decodeHealth(data))
         if (name === 'service' && isObject(data) && 'waiting' in data) {
           on.waits?.(decodeRestartWaits(data.waiting))
+        }
+        if (name === 'service' && isObject(data) && 'run' in data) {
+          on.services?.(decodeServiceRuns(data.run))
         }
         if (!scheduled && latest !== shown) {
           scheduled = true

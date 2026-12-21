@@ -64,6 +64,22 @@ describe('Activity page: states', () => {
     expect(key.closest('[aria-hidden="true"]')).not.toBeNull()
   })
 
+  it("marks minutes not known until the server's whole hour arrives (#383)", () => {
+    render(<Activity />)
+    // The oldest 12 min 45 s ago: 13 or 14 minutes known, by the clock.
+    const busy = Array.from({ length: 50 }, (_, i) => makeCall(30 + i * 15))
+    sendCalls(busy)
+    const bar = screen.getByTestId('heartbeat')
+    expect(bar).toHaveTextContent(/^50 calls in the last 1[34] minutes, 50 DMR; earlier minutes not known/)
+    expect(bar.querySelectorAll('[data-unknown]').length).toBeGreaterThanOrEqual(46)
+    FakeEventSource.last!.emit('snapshot', {
+      status: { connected: true, services: {}, last_heard: busy },
+      history: { calls: [...busy, makeCall(3000)] },
+    })
+    expect(bar).toHaveTextContent(/^51 calls in the last hour, 51 DMR/)
+    expect(bar.querySelector('[data-unknown]')).toBeNull()
+  })
+
   it('says when the feed is down before any data, and when nothing was heard', () => {
     render(<Activity />)
     FakeEventSource.last!.emit('error')

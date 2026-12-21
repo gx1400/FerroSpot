@@ -13,7 +13,9 @@ import { isReachable, reportContact, subscribeContact } from './contact.ts'
 import { CONFIG_STATUS_KEY, fetchHealth, HEALTH_KEY, SERVICES_KEY, setStreamUp } from './queries.ts'
 import { invalidate, setQueryData } from './query.ts'
 import { HISTORY_STREAM_URL, STREAM_URL, type Feed, type FeedOf, type Heartbeat, type Snapshot } from './feed.ts'
+import { setStationLookup } from './lookupSite.ts'
 import { setRestartWaits } from './serviceActivity.ts'
+import { streamRuns } from './services.ts'
 import { shareSnapshot } from './share.ts'
 import { createStore, useStore } from './store.ts'
 import { openStatusStream, retryDelay, type StreamControl } from './stream.ts'
@@ -184,11 +186,12 @@ function probe() {
  * and config status, so REST needn't ask (#234). */
 const streamUp = () => stream !== undefined && !feedDown
 
-/** The stream failed: the REST fallback fetches health and config status
- * again for whoever shows them. */
+/** The stream failed: the REST fallback fetches health, config status and
+ * the services' run state again for whoever shows them. */
 function streamDown() {
   invalidate(HEALTH_KEY)
   invalidate(CONFIG_STATUS_KEY)
+  invalidate(SERVICES_KEY)
 }
 
 function start() {
@@ -207,6 +210,7 @@ function start() {
       // and caller, not position (share.ts, #154).
       const prev = store.get().feed
       const next = shareSnapshot(prev.snapshot, snapshot)
+      setStationLookup(next.station?.lookup)
       const link = touched(store.get().link)
       // A frame equal to the last one, on an open feed, changes the feed
       // nothing (only the link's last-event time).
@@ -227,6 +231,9 @@ function start() {
     // to 5 s away (decision 44).
     apply: () => invalidate(SERVICES_KEY),
     waits: (w) => setRestartWaits(w),
+    // A snapshot without the run state (another stream is still filling it
+    // in on the server) asks REST once instead.
+    services: (run) => (run ? setQueryData(SERVICES_KEY, streamRuns(run)) : invalidate(SERVICES_KEY)),
     gps: setGps,
     heartbeat: (beat) => {
       feedDown = false
@@ -320,6 +327,10 @@ export const feedSource = {
   get: (): Feed => store.get().feed,
   subscribe: (fn: () => void): (() => void) => store.subscribe(fn),
 }
+
+/** The hotspot's clock now, ms since the epoch: this browser's, corrected by
+ * the last heartbeat's skew (#446). Not a hook: it doesn't re-render. */
+export const hotspotNow = (): number => Date.now() + (store.get().link.skewMs ?? 0)
 
 /** Whether contact with the hotspot has been lost (after the grace period). */
 export function useConnectionLost(): boolean {

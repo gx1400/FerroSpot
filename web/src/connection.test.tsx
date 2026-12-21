@@ -8,6 +8,8 @@ import { HISTORY_STREAM_URL, STREAM_URL } from './feed.ts'
 import { isReachable, reportContact, subscribeContact } from './contact.ts'
 import { navigate } from './location.ts'
 import { resetAuth } from './auth/session.ts'
+import { getServices } from './api.ts'
+import { useQuery } from './query.ts'
 
 class FakeEventSource {
   static all: FakeEventSource[] = []
@@ -358,9 +360,23 @@ describe('heartbeat watchdog (#187)', () => {
 })
 
 describe('API contact', () => {
+  /** A REST read the stream doesn't send (as the System page's): while the
+   * stream is up it is the dashboard's only request, so its failure is what
+   * says the API can't be reached. */
+  function RestReader() {
+    useQuery('test/rest', getServices)
+    return null
+  }
+  const app = () => (
+    <>
+      <App />
+      <RestReader />
+    </>
+  )
+
   it('shows the banner when requests cannot reach the Pi, and probes with backoff', async () => {
     health = 'offline'
-    render(<App />)
+    render(app())
     es().emit('open')
     await advance(0)
     expect(isReachable()).toBe(false)
@@ -381,7 +397,7 @@ describe('API contact', () => {
 
   it('treats a gateway error as no contact, other errors as contact', async () => {
     health = 'gateway'
-    render(<App />)
+    render(app())
     await advance(0)
     expect(isReachable()).toBe(false)
     health = 'ok'
@@ -391,7 +407,7 @@ describe('API contact', () => {
 
   it('a live-feed frame counts as contact', async () => {
     health = 'offline'
-    render(<App />)
+    render(app())
     await advance(0)
     expect(isReachable()).toBe(false)
     es().emit('snapshot', { status: SNAPSHOT })
@@ -400,7 +416,7 @@ describe('API contact', () => {
 
   it('Try now probes the API at once', async () => {
     health = 'offline'
-    render(<App />)
+    render(app())
     es().emit('open')
     await advance(GRACE_MS)
     await advance(0)
@@ -421,7 +437,7 @@ describe('API contact', () => {
         release = () => reject(new TypeError('Failed to fetch'))
       })
     })
-    const { unmount } = render(<App />)
+    const { unmount } = render(app())
     await act(async () => release?.()) // first request fails: contact lost
     await advance(1000) // the first probe is now in flight
     const n = healthCalls()
@@ -472,20 +488,20 @@ describe('typed stream extras (#146)', () => {
     state: 'end',
   }
 
-  it('keeps the history, and shows pushed health and config status without asking REST', async () => {
+  it('keeps the history, and shows pushed health, config status and run state without asking REST', async () => {
     // Signed in: the Configuration row is for signed-in users (decision 53).
     resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
     render(<App />)
     es().emit('open')
     await advance(0)
-    const asked = fetchMock.mock.calls.length
-    // The stream is up from the start: no REST request for either (#234).
-    const polled = () =>
-      fetchMock.mock.calls.filter(([p]) => p === '/api/v1/health' || p === '/api/v1/config/status')
-        .length
+    // The stream is up from the start: no REST request for any (#234).
+    const pushed = ['/api/v1/health', '/api/v1/config/status', '/api/v1/services']
+    const polled = () => fetchMock.mock.calls.filter(([p]) => pushed.includes(p)).length
     expect(polled()).toBe(0)
+    const services = { run: [], last_seen: {}, waiting: [] }
     es().emit('snapshot', {
       status: SNAPSHOT,
+      services,
       history: { calls: [CALL] },
       health: { status: 'ok', version: '9.9.9', broker_connected: true },
       config: {
@@ -499,10 +515,9 @@ describe('typed stream extras (#146)', () => {
     await advance(0)
     expect(screen.getAllByText(/Pushed: the config has a mistake/).length).toBeGreaterThan(0)
     // A later status keeps the history it doesn't carry.
-    es().emit('snapshot', { status: { ...SNAPSHOT, mode: 'YSF' } })
+    es().emit('snapshot', { status: { ...SNAPSHOT, mode: 'YSF' }, services })
     expect(feedSource.get().history).toEqual([CALL])
-    // Nor any in the next minutes, a focus included, while heartbeats come
-    // (the services' run state is still polled, every 3 s).
+    // Nor any in the next minutes, a focus included, while heartbeats come.
     for (let i = 0; i < 24; i++) {
       await advance(5_000)
       es().emit('heartbeat', { interval_ms: 5_000, server_ms: Date.now(), version: '9.9.9' })
@@ -510,14 +525,13 @@ describe('typed stream extras (#146)', () => {
     fireEvent.focus(window)
     await advance(0)
     expect(polled()).toBe(0)
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(asked)
-    // The stream fails: REST asks for both at once, once.
+    // The stream fails: REST asks for all three at once, once.
     es().fail()
     await advance(0)
-    expect(polled()).toBe(2)
+    expect(polled()).toBe(3)
     es().fail()
     await advance(0)
-    expect(polled()).toBe(2)
+    expect(polled()).toBe(3)
   })
 
   /** The link as the Live pill reads it. */
@@ -583,6 +597,33 @@ describe('typed stream extras (#146)', () => {
     es().fail()
     es().emit('open')
     expect(link?.reconnects).toBe(1)
+  })
+
+  it('shows the run state from the snapshot and each service event, without polling (#146)', async () => {
+    render(<App />)
+    es().emit('open')
+    const run = (state: string) => [
+      { name: 'mosquitto', state: 'running', since: 1_800_000_000 },
+      { name: 'mmdvm-host', state, since: 1_800_000_000 },
+    ]
+    es().emit('snapshot', { status: SNAPSHOT, services: { run: run('running'), last_seen: {}, waiting: [] } })
+    await advance(0)
+    expect(screen.getAllByText('2/2 running').length).toBeGreaterThan(0)
+    es().emit('service', { run: run('stopped'), last_seen: {}, waiting: [] })
+    await advance(0)
+    expect(screen.getAllByText('1/2 running').length).toBeGreaterThan(0)
+    // A minute of heartbeats asks REST for none of it.
+    for (let i = 0; i < 12; i++) {
+      await advance(5_000)
+      es().emit('heartbeat', { interval_ms: 5_000, server_ms: Date.now(), version: '9.9.9' })
+    }
+    const services = () => fetchMock.mock.calls.filter(([p]) => p === '/api/v1/services').length
+    expect(services()).toBe(0)
+    // A snapshot without the run state (another stream still filling it in
+    // on the server) asks once.
+    es().emit('snapshot', { status: SNAPSHOT, services: null })
+    await advance(0)
+    expect(services()).toBe(1)
   })
 
   it('refreshes the run state when an apply finishes', async () => {

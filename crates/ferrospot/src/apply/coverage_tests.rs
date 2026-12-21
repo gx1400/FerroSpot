@@ -268,3 +268,176 @@ fn band_check_override_applies_with_a_warning() {
         Err(ApplyError::Invalid(_))
     ));
 }
+
+/// `EXAMPLE` with one enabled `BrandMeister` network and `password` lines.
+fn with_bm_network(password: &str) -> String {
+    EXAMPLE.replacen(
+        "\n[ysf]\n",
+        &format!(
+            "\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n{password}pass_all_tg = [1, 2]\n\n[ysf]\n"
+        ),
+        1,
+    )
+}
+
+/// `[DMR Network <n>]` of a rendered `DMRGateway.ini`, without its header.
+fn network_section(ini: &str, n: u8) -> String {
+    ini.split(&format!("[DMR Network {n}]\n"))
+        .nth(1)
+        .expect("the network is written")
+        .split("\n[")
+        .next()
+        .expect("a section")
+        .to_owned()
+}
+
+/// Every managed file `reconcile` renders from `config` in a fresh layout.
+fn rendered_from(tag: &str, config: &str) -> Vec<(&'static str, Option<String>)> {
+    let t = TempLayout::new(tag);
+    std::fs::create_dir_all(t.paths.config.parent().expect("a config folder")).expect("mkdir");
+    std::fs::write(&t.paths.config, config).expect("write config");
+    reconcile(&t.paths, &Recorder::default())
+        .expect("renders")
+        .expect("a config");
+    MANAGED
+        .iter()
+        .map(|(name, _)| {
+            (
+                *name,
+                std::fs::read_to_string(t.paths.rendered_dir.join(name)).ok(),
+            )
+        })
+        .collect()
+}
+
+/// A fresh start with an enabled `BrandMeister` network without a password
+/// (#457, decision 91): everything renders as for the same config with that
+/// network switched off, so YSF keeps working, and `DMRGateway.ini` has the
+/// network at `Enabled=0`, which `DMRGateway` skips instead of aborting.
+#[test]
+fn reconcile_switches_off_a_network_without_a_password() {
+    let rendered = rendered_from("nopassword", &with_bm_network(""));
+    assert_eq!(
+        rendered,
+        rendered_from("nopassword-off", &with_bm_network("enabled = false\n")),
+        "the same as with the network switched off"
+    );
+    let file = |name: &str| {
+        rendered
+            .iter()
+            .find(|(n, _)| *n == name)
+            .and_then(|(_, text)| text.clone())
+            .expect("rendered")
+    };
+    for name in ["MMDVM-Host.ini", "YSFGateway.ini"] {
+        file(name);
+    }
+    let network = network_section(&file("DMRGateway.ini"), 1);
+    assert!(network.starts_with("Enabled=0\nName=BM\n"), "{network}");
+    assert!(!network.contains("Password="), "{network}");
+}
+
+/// A second network that has a password stays on.
+#[test]
+fn reconcile_keeps_a_network_with_a_password_on() {
+    let config = with_bm_network("").replacen(
+        "\n[ysf]\n",
+        "\n[[dmr.networks]]\nname = \"TGIF\"\naddress = \"tgif.network\"\npassword = \"pw\"\n\n[ysf]\n",
+        1,
+    );
+    let rendered = rendered_from("nopassword-two", &config);
+    let dmr = rendered
+        .iter()
+        .find(|(n, _)| *n == "DMRGateway.ini")
+        .and_then(|(_, text)| text.clone())
+        .expect("rendered");
+    assert!(
+        network_section(&dmr, 1).starts_with("Enabled=0\nName=BM\n"),
+        "{dmr}"
+    );
+    let tgif = network_section(&dmr, 2);
+    assert!(tgif.starts_with("Enabled=1\n"), "{dmr}");
+    assert!(tgif.contains("\nName=TGIF\n"), "{dmr}");
+    assert!(tgif.contains("\nPassword=pw\n"), "{dmr}");
+}
+
+/// A missing password with any other mistake renders nothing, as for any
+/// invalid config on disk: both are reported.
+#[test]
+fn reconcile_renders_nothing_for_a_missing_password_and_another_mistake() {
+    let t = TempLayout::new("nopassword-mixed");
+    std::fs::create_dir_all(t.paths.config.parent().expect("a config folder")).expect("mkdir");
+    let config = with_bm_network("").replacen("\"N0CALL\"", "\"nocall\"", 1);
+    std::fs::write(&t.paths.config, config).expect("write config");
+    let svc = Recorder::default();
+    match reconcile(&t.paths, &svc) {
+        Err(ApplyError::Invalid(errors)) => assert_eq!(
+            errors.into_iter().map(|e| e.path).collect::<Vec<_>>(),
+            ["station.callsign", "dmr.networks[0].password"]
+        ),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert!(!t.paths.rendered_dir.exists());
+    assert!(svc.restarted.lock().expect("lock").is_empty());
+}
+
+/// With a good render in place, a hand edit that drops the password
+/// switches that network off: only `DMRGateway.ini` changes and only
+/// `DMRGateway` restarts, so the other modes keep running.
+#[test]
+fn reconcile_switches_off_a_network_whose_password_was_removed() {
+    let t = TempLayout::new("nopassword-edit");
+    std::fs::create_dir_all(t.paths.config.parent().expect("a config folder")).expect("mkdir");
+    std::fs::write(&t.paths.config, with_bm_network("password = \"pw\"\n")).expect("write");
+    let svc = Recorder::default();
+    reconcile(&t.paths, &svc)
+        .expect("a good config")
+        .expect("a config");
+    let ini = t.paths.rendered_dir.join("DMRGateway.ini");
+    let good = std::fs::read_to_string(&ini).expect("rendered");
+    assert!(good.contains("\nPassword=pw\n"), "{good}");
+
+    std::fs::write(&t.paths.config, with_bm_network("password = \"  \"\n")).expect("write");
+    let report = reconcile(&t.paths, &svc)
+        .expect("switched off")
+        .expect("a config");
+    assert_eq!(report.changed, ["DMRGateway.ini"]);
+    assert_eq!(report.restarted, ["dmrgateway"]);
+    // Written as for `enabled = false`, the spaces included.
+    let network = network_section(&std::fs::read_to_string(&ini).expect("rendered"), 1);
+    assert!(network.starts_with("Enabled=0\nName=BM\n"), "{network}");
+    let off = with_bm_network("password = \"  \"\nenabled = false\n");
+    let want = rendered_from("nopassword-edit-off", &off)
+        .into_iter()
+        .find(|(n, _)| *n == "DMRGateway.ini")
+        .and_then(|(_, text)| text)
+        .expect("rendered");
+    assert_eq!(network, network_section(&want, 1));
+}
+
+/// An apply still refuses such a config (decision 91): only a config already
+/// on disk is rendered with the network switched off.
+#[test]
+fn apply_refuses_a_network_without_a_password() {
+    let t = TempLayout::new("nopassword-apply");
+    let svc = Recorder::default();
+    match apply(&with_bm_network(""), &t.paths, &svc) {
+        Err(ApplyError::Invalid(errors)) => assert_eq!(
+            errors.into_iter().map(|e| e.path).collect::<Vec<_>>(),
+            ["dmr.networks[0].password"]
+        ),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert!(!t.paths.config.exists());
+    assert!(!t.paths.rendered_dir.exists());
+    assert!(svc.restarted.lock().expect("lock").is_empty());
+}
+
+#[test]
+fn the_switched_off_note_names_the_network_and_no_password() {
+    let note = super::switched_off_note("BM");
+    assert_eq!(
+        note,
+        "DMR network \"BM\" has no password; rendered switched off until one is set"
+    );
+}

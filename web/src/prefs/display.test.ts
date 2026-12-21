@@ -16,6 +16,7 @@ import {
   thresholdText,
   useClock,
   useDisplayPrefs,
+  lookupSite,
   windowMs,
 } from './display.ts'
 
@@ -25,7 +26,7 @@ afterEach(() => {
 })
 
 describe('display prefs', () => {
-  it('defaults to a 24-hour clock, metric units, 24 hours of history, 1.5 s kerchunks, QRZ lookups and an open Satellites card', () => {
+  it('defaults to a 24-hour clock, metric units, 24 hours of history, 1.5 s kerchunks, the station lookup default and an open Satellites card', () => {
     expect(parseDisplayPrefs(null)).toEqual({
       clock: '24h',
       zone: 'local',
@@ -33,7 +34,7 @@ describe('display prefs', () => {
       window: '24h',
       rows: 'auto',
       kerchunkS: 1.5,
-      lookup: 'qrz',
+      lookup: 'station',
       satellites: 'shown',
       help: 'detailed',
     })
@@ -52,6 +53,23 @@ describe('display prefs', () => {
     expect(parseDisplayPrefs(JSON.stringify({ lookup: 'evil.example' }))).toEqual(DISPLAY_DEFAULTS)
     expect(parseDisplayPrefs(JSON.stringify({ zone: 'utc' }))).toEqual({ ...DISPLAY_DEFAULTS, zone: 'utc' })
     expect(parseDisplayPrefs(JSON.stringify({ zone: 'Mars/Olympus' }))).toEqual(DISPLAY_DEFAULTS)
+  })
+
+  it('follows the station lookup default until the browser picks its own (#304)', () => {
+    // Nothing stored, or a stored value from before #304 without `lookup`.
+    expect(parseDisplayPrefs(JSON.stringify({ clock: '12h' })).lookup).toBe('station')
+    expect(lookupSite('station', 'hamqth')).toBe('hamqth')
+    expect(lookupSite('station', 'off')).toBe('off')
+    // The hotspot hasn't said (yet): QRZ.com, `[web] lookup`'s default.
+    expect(lookupSite('station', undefined)).toBe('qrz')
+    // The browser's own choice wins, QRZ.com too, and is stored.
+    expect(lookupSite('qrz', 'off')).toBe('qrz')
+    expect(lookupSite('off', 'radioid')).toBe('off')
+    expect(serializeDisplayPrefs({ ...DISPLAY_DEFAULTS, lookup: 'qrz' })).toBe('{"lookup":"qrz"}')
+    expect(parseDisplayPrefs('{"lookup":"qrz"}').lookup).toBe('qrz')
+    // Following the station is the default, so it is never stored.
+    expect(serializeDisplayPrefs({ ...DISPLAY_DEFAULTS, lookup: 'station' })).toBeNull()
+    expect(parseDisplayPrefs('{"lookup":"station"}').lookup).toBe('station')
   })
 
   it('stores only the changes, under one key', () => {

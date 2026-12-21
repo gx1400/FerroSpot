@@ -51,7 +51,8 @@ export const STATIC_ITEMS: readonly PaletteItem[] = [
       group: 'Settings',
       icon: 'settings',
       to: `/settings/${p.page}`,
-      keywords: p.summary,
+      // The old name (#445) keeps matching after the rename.
+      keywords: p.page === 'networks' ? `${p.summary} networks` : p.summary,
     }),
   ),
   {

@@ -249,6 +249,14 @@ Measured on the test bed: 415 MiB of RAM usable, the image pull takes about
 modem is open about 37 s after the kernel starts (see
 [`resource-budgets.toml`](resource-budgets.toml)).
 
+Power (any Pi, #443): a weak supply makes the modem drop out or the Pi
+restart. FerroSpot's System health shows *Power: Under-voltage seen* when
+the Pi reports one, with no setup: it reads the kernel's `rpi_volt` hwmon,
+which `/sys` shows read-only inside the container. To check that the host
+has it: `grep -l rpi_volt /sys/class/hwmon/hwmon*/name`. Use the official
+5 V supply (2.5 A for the Zero 2 W and 3B+) with a short, thick cable, and
+power the modem hat from the Pi.
+
 ## Raspberry Pi 5 with a GPIO MMDVM hat
 
 > Status: **tested** on 2026-12-19 (#7): Pi 5 4 GB, 64-bit Raspberry Pi OS

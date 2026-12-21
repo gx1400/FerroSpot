@@ -96,6 +96,8 @@ pub struct State {
     pub idle_waits: Semaphore,
     /// `[gps]` of the applied config (#284); updated after each apply.
     pub gps_source: watch::Sender<Option<crate::gps::Source>>,
+    /// The CW ID timer's settings (decision 92); `None` while it is off.
+    pub cw_id: watch::Sender<Option<crate::cw_id::Settings>>,
     /// The latest from gpsd.
     pub gps: Arc<crate::gps::Tracker>,
     /// How long Settings → GPS's connection test waits
@@ -133,6 +135,7 @@ impl State {
         let talkgroups = watch::Sender::new(apply::talkgroup_source(&paths));
         let https = watch::Sender::new(crate::tls::settings_on_disk(&paths.config));
         let gps_source = watch::Sender::new(apply::gps_source(&paths));
+        let cw_id = watch::Sender::new(apply::cw_id_settings(&paths));
         let feed = Arc::new(Feed::default());
         let gps = Arc::new(crate::gps::Tracker::new(Arc::clone(&feed)));
         feed.set_config(apply::station_config(&paths).as_ref());
@@ -171,6 +174,7 @@ impl State {
             idle: apply::idle::Policy::default(),
             idle_waits: Semaphore::new(MAX_IDLE_WAITS),
             gps_source,
+            cw_id,
             gps,
             gps_test_wait: crate::gps::http::TEST_WAIT,
             metrics,
@@ -250,6 +254,25 @@ enum CachePolicy {
     Stream,
 }
 
+/// The headers every response of the app carries: no framing, no sniffing,
+/// no referrer, and the CSP. Also used by responses made before the app's
+/// own layers run (the `Host` check's 403, [`crate::host::check`]).
+pub(crate) fn set_security_headers(headers: &mut HeaderMap) {
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CSP_HEADER_VALUE),
+    );
+}
+
 async fn security_headers(req: Request, next: Next) -> Response {
     let path = req.uri().path();
     let cache = if path == "/api/v1/status/stream" || path == crate::stream::PATH {
@@ -270,19 +293,7 @@ async fn security_headers(req: Request, next: Next) -> Response {
         _ => cache,
     };
     let headers = res.headers_mut();
-    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
-    headers.insert(
-        header::X_CONTENT_TYPE_OPTIONS,
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
-    headers.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CSP_HEADER_VALUE),
-    );
+    set_security_headers(headers);
     match cache {
         CachePolicy::Stream => {
             headers.insert(
@@ -453,13 +464,26 @@ async fn require_toml_content_type(req: Request, next: Next) -> Response {
 /// --wait-idle`, the podman auto-update drop-in). Only to a caller on the
 /// hotspot itself (loopback), or to anyone while the dashboard is open to
 /// anonymous viewers, who see the calls anyway (decision 53).
+///
+/// `under_voltage` (#443, as in the stream's `health`): to the same callers
+/// and to a signed-in user, whose System health card falls back to this
+/// answer while the live stream is down.
 async fn health(
     AxState(state): AxState<Arc<State>>,
     client: crate::auth::http::Client,
+    headers: axum::http::HeaderMap,
 ) -> Json<serde_json::Value> {
     let mut answer = json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") });
-    if client.addr.is_some_and(|a| a.is_loopback()) || state.auth.anonymous_reads() {
+    let local_or_open =
+        client.addr.is_some_and(|a| a.is_loopback()) || state.auth.anonymous_reads();
+    if local_or_open {
         answer["busy"] = json!(state.feed.busy_modes(state.idle.hang));
+    }
+    let power = state.feed.hub().power().wire();
+    if let Some(p) = power
+        && (local_or_open || crate::auth::http::current_session(&state.auth, &headers).is_some())
+    {
+        answer["under_voltage"] = json!(p);
     }
     Json(answer)
 }
@@ -792,6 +816,9 @@ pub(crate) fn config_put_response(
             state
                 .gps_source
                 .send_if_modified(|s| replace_if_changed(s, apply::gps_source(&state.paths)));
+            state
+                .cw_id
+                .send_if_modified(|s| replace_if_changed(s, apply::cw_id_settings(&state.paths)));
             state.https.send_if_modified(|h| {
                 replace_if_changed(h, crate::tls::settings_on_disk(&state.paths.config))
             });
@@ -1997,6 +2024,52 @@ mod tests {
             .unwrap();
         let (_, body) = call(app("/nonexistent/ferrospot.toml"), req).await;
         assert_eq!(body["present"], false);
+    }
+
+    /// A stored config with an enabled `BrandMeister` network without a
+    /// password (#457, decision 91): startup renders it with the network
+    /// switched off, but the status still reports the mistake, so Settings
+    /// shows it, and validate and apply still refuse the config.
+    #[tokio::test]
+    async fn a_network_rendered_without_its_password_is_still_reported_and_refused() {
+        let t = TempLayout::new("status-nopassword");
+        std::fs::create_dir_all(t.paths.config.parent().expect("a config folder")).expect("mkdir");
+        let config = EXAMPLE.replacen(
+            "\n[ysf]\n",
+            "\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n\n[ysf]\n",
+            1,
+        );
+        std::fs::write(&t.paths.config, &config).expect("write config");
+        apply::reconcile(&t.paths, &Recorder::default())
+            .expect("rendered with the network off")
+            .expect("a config");
+        assert!(t.paths.rendered_dir.join("DMRGateway.ini").exists());
+
+        let (status, body) = call(
+            app_in(&t),
+            Request::get("/api/v1/config/status")
+                .body(Body::empty())
+                .expect("a request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["valid"], false, "{body}");
+        let errors = body["errors"].as_array().expect("errors");
+        assert_eq!(errors.len(), 1, "{body}");
+        assert_eq!(errors[0]["path"], "dmr.networks[0].password");
+        assert_eq!(errors[0]["kind"], "missing_key");
+        let message = errors[0]["message"].as_str().expect("a message");
+        assert!(
+            message.starts_with("BM: enter your Hotspot Security password"),
+            "{message}"
+        );
+
+        let (status, body) = call(app_in(&t), post_validate_toml(config.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["errors"][0]["path"], "dmr.networks[0].password");
+        let (status, body) = call(app_in(&t), put_toml(config)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["applied"], false);
     }
 
     #[tokio::test]

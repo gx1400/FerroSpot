@@ -395,7 +395,9 @@ sudo -iu ferrospot podman logs ferrospot 2>&1 | grep 'Setup code'
 # ... WARN ferrospot::auth::code: Setup code: 7Q4K-M2XD (valid 30 minutes; ...)
 ```
 
-1. Open `http://hotspot.local:8080` (or `http://10.0.0.50:8080`).
+1. Open `http://hotspot.local:8080` (or `http://10.0.0.50:8080`). Can't
+   find it, or the page says FerroSpot doesn't answer to this address yet?
+   See [5.1](#51-find-the-hotspot-on-your-network).
 2. Enter the setup code, choose the admin user name and a password of at
    least 12 characters.
 3. Sign in.
@@ -435,6 +437,46 @@ Plain HTTP sends the password unencrypted. Beyond a trusted LAN turn on
 HTTPS (README, *HTTPS*; `self_signed = true` needs no certificate of your
 own).
 
+### 5.1 Find the hotspot on your network
+
+The dashboard is at `http://<name or address>:8080`. To find the Pi:
+
+- **Its name.** The host name you set in Raspberry Pi Imager (step 2), with
+  `.local` after it: `hotspot` is `hotspot.local`. On most computers and
+  phones `ping hotspot.local` shows its address. If it says the name is
+  unknown, your network or device doesn't support `.local` names (some
+  routers, some Android phones, older Windows): use the address instead.
+- **Its address.** Your router's web page lists the connected devices,
+  often under *Clients*, *Attached devices* or *DHCP leases*. Look for the
+  Pi's host name. If you are logged in to the Pi, `hostname -I` prints it.
+- **A fixed address.** The router can hand the Pi the same address every
+  time (often *Address reservation* or *Static lease*). Then a bookmark keeps
+  working.
+- **Not there at all?** A Zero 2 W takes a minute or two to start. A phone
+  on a guest network often can't see other devices: use the main network.
+
+**Allow the name or address you type.** FerroSpot only answers to the names
+and addresses in `FSP_ALLOWED_HOSTS`. Any other one gets a page that says
+*FerroSpot doesn't answer to this address yet*, with the name it got and the
+line to add. Put every name and address you use in your drop-in, separated
+by commas, without a port. Only add a name or address you use for this
+hotspot yourself. If you got here from a link and don't recognise the name
+the page shows, don't add it.
+
+```sh
+sudo -iu ferrospot nano .config/containers/systemd/ferrospot.container.d/10-local.conf
+# Environment=FSP_ALLOWED_HOSTS=10.0.0.50,hotspot.local
+sudo systemctl --machine=ferrospot@.host --user daemon-reload
+sudo systemctl --machine=ferrospot@.host --user restart ferrospot
+```
+
+With compose it is `FSP_ALLOWED_HOSTS: 10.0.0.50,hotspot.local` under
+`environment:`, then `podman compose up -d`. The check protects the
+dashboard from DNS rebinding, a trick that lets a web page on another site
+reach devices on your network, so never use `FSP_ALLOWED_HOSTS=*`: it turns
+the check off. The page is in English only: it is shown before the web app,
+and with it its translations, can load.
+
 ## 6. Commissioning checklist
 
 What a working hotspot looks like on the dashboard
@@ -465,8 +507,8 @@ What a working hotspot looks like on the dashboard
       **untested** on the test beds.
 - [ ] **Station identification:** with `[station.cw_id] enabled = true`
       the hotspot sends your callsign in Morse on its transmit frequency
-      every `interval_min` minutes (10 by default) while idle: you hear a
-      short Morse burst on the radio. `[dmr.beacons]` adds DMR roaming
+      every `interval_min` minutes (10 by default), on a busy channel in the
+      first gap between calls: you hear a short Morse burst on the radio. `[dmr.beacons]` adds DMR roaming
       beacons, off by default: `mode = "network"` sends one when the DMR
       network asks for it, `"timed"` every `interval_s` seconds.
 - [ ] **Displays:** an OLED shows the callsign, IP address and temperature
@@ -486,10 +528,12 @@ sudo -iu ferrospot podman logs --since 10m ferrospot
 
 These are the problems hit on the test beds, with their fixes.
 
-**The browser shows `unexpected Host header; add it to FSP_ALLOWED_HOSTS if
-this is intended` (403).** The address or name in the browser's address bar
-isn't in `FSP_ALLOWED_HOSTS`. This applies to direct access by IP address
-too. Add it in `10-local.conf`, `daemon-reload` and restart. Never use
+**The browser shows *FerroSpot doesn't answer to this address yet* (403;
+API clients get `unexpected Host header "<host>"; add it to
+FSP_ALLOWED_HOSTS if this is intended`).** The address or name in the
+browser's address bar isn't in `FSP_ALLOWED_HOSTS`. This applies to direct
+access by IP address too. Add it in `10-local.conf`, `daemon-reload` and
+restart ([5.1](#51-find-the-hotspot-on-your-network)). Never use
 `FSP_ALLOWED_HOSTS=*`: it turns off the DNS-rebinding check.
 
 **The service stops at once and the log says `refusing to listen on
@@ -526,10 +570,30 @@ clears, check internet and DNS:
 4. `[modem] port = "/dev/ttyAMA0"` and `speed = 115200` (both test bed
    hats). On a Pi 5 never use `/dev/serial0`: it is the debug UART there.
 
+**Settings says a DMR network needs a password.** DMRGateway can't start a
+network without one, and one such network used to stop every DMR network.
+Enter the hotspot password (BrandMeister: *Hotspot Security* in SelfCare) in
+Settings → Network logins, or switch that network off. Until then that network
+stays off: after an image update or a restart the hotspot starts without it,
+the other networks and YSF keep working, and the log says
+`DMR network "<name>" has no password; rendered switched off until one is set`
+(#457). Settings won't apply other changes until this one is fixed.
+
 **DMR shows *Auth failed* or *Login failed*.** The hotspot password doesn't
 match BrandMeister SelfCare, or `id` (ESSID) isn't your DMR ID plus two
 digits. Older images showed *linking* forever after a good login (#193);
 update the image.
+
+**DMR shows *No reply*: logged in, but nothing came back from the parrot.**
+The login works (it goes out from the hotspot), but what BrandMeister sends
+back doesn't reach it. This is the router or a firewall: the hotspot needs
+UDP replies from the master (port 62031) let back in. Most home routers do this
+by themselves; behind carrier-grade NAT, a strict or symmetric NAT, or a
+firewall that drops unknown UDP (guest Wi-Fi, mobile hotspots, office
+networks), they don't. Allow UDP from the master's port back to the hotspot,
+or try another network such as a phone's hotspot to confirm. A quiet
+talkgroup is normal: only the parrot call (private call 9990) expects an
+answer.
 
 **The dashboard is slow or freezes now and then on Wi-Fi.** Wi-Fi power save
 is still on (step 3.1, #196). `sudo iw dev wlan0 set power_save off` turns it

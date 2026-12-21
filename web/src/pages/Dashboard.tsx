@@ -4,6 +4,7 @@ import SatellitesSlot from '../gps/SatellitesSlot.tsx'
 import { useSatellitesShown } from '../gps/shown.ts'
 import { t } from '../i18n/index.ts'
 import { useMasonry } from '../dashboard/masonry.ts'
+import { applyTileBounds, clearTileBounds, measureSlot, onTileScroll, tileBounds, type SlotSize } from '../dashboard/tileScroll.ts'
 import {
   CARDS,
   defaultLayout,
@@ -187,6 +188,13 @@ type Item = CardId | 'satellites'
 
 const itemTitle = (item: Item) => (item === 'satellites' ? t('gps.card.title') : CARDS[item].title)
 
+/** The heights a pager's pages were packed by, and for which size. */
+interface Packing {
+  room: number
+  columns: number
+  heights: Map<string, number>
+}
+
 /** The pages by height (decision 81): the cards in their layout order, one
  * column on a phone and two on a tablet, as many rows to a page as fit in the
  * pager. Everything on one page when it all fits, nav and all. `null` until
@@ -201,6 +209,10 @@ function usePackedPages(
   const [packed, setPacked] = useState<Item[][] | null>(null)
   const nav = useRef(52)
   const open = useRef(new Map<string, number>())
+  // Once the user touches the pager, growth no longer repacks the pages
+  // (decision 90): the heights they were packed by stay until the pager's
+  // size changes, and a card that grows scrolls within its bounds.
+  const frozen = useRef<Packing | null>(null)
   const key = items.join(' ')
   useLayoutEffect(() => {
     const el = pager.current
@@ -213,18 +225,39 @@ function usePackedPages(
       if (navEl) nav.current = navEl.offsetHeight
       const page = el.querySelector<HTMLElement>('.pager-page')
       const gap = page ? parseFloat(getComputedStyle(page).rowGap) || 0 : 0
+      if (frozen.current && (frozen.current.room !== room || frozen.current.columns !== columns)) frozen.current = null
+      const sizes = new Map<string, SlotSize>()
       const heights = new Map<string, number>()
-      slots().forEach((slot) => heights.set(slot.dataset.card!, packHeight(slot, open.current)))
+      slots().forEach((slot) => {
+        const card = slot.dataset.card!
+        const size = measureSlot(slot)
+        sizes.set(card, size)
+        heights.set(card, frozen.current?.heights.get(card) ?? packHeight(slot, open.current, size.natural))
+      })
       // Three px: the page's 1 px padding, which keeps focus rings inside it,
       // and a pixel so rounding never wraps a card into a column off the page.
       const height = (item: Item) => heights.get(item) ?? 0
       const all = packPages(items, height, room - 3, columns, gap)
-      const next = all.length === 1 ? all : packPages(items, height, room - nav.current - 3, columns, gap)
+      const fits = all.length === 1 ? room - 3 : room - nav.current - 3
+      const next = all.length === 1 ? all : packPages(items, height, fits, columns, gap)
+      if (frozen.current) frozen.current.heights = heights
+      else latest = { room, columns, heights }
+      const natural = (item: Item) => sizes.get(item)?.natural ?? 0
+      applyTileBounds(slots(), tileBounds(next, height, natural, fits, gap), sizes)
+      watch()
       setPacked((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
     }
+    let latest: Packing | null = null
+    const freeze = () => {
+      if (!frozen.current && latest) frozen.current = latest
+    }
     const sizes = new ResizeObserver(measure)
-    // A card that arrives later (the lazy Satellites card) is watched too.
-    const watch = () => slots().forEach((slot) => sizes.observe(slot))
+    // A card that arrives later (the lazy Satellites card) is watched too, and
+    // so is what a tile's body holds, which grows past a bounded card.
+    const watch = () => {
+      slots().forEach((slot) => sizes.observe(slot))
+      el.querySelectorAll('.pager-page > [data-card] .tile-body-inner > *').forEach((part) => sizes.observe(part))
+    }
     const arrivals = new MutationObserver(() => {
       watch()
       measure()
@@ -232,14 +265,30 @@ function usePackedPages(
     sizes.observe(el)
     watch()
     el.querySelectorAll('.pager-page').forEach((page) => arrivals.observe(page, { childList: true }))
+    // Opening a folded card changes no size that a bounded card shows.
+    const folds = new MutationObserver(measure)
+    folds.observe(el, { subtree: true, attributes: true, attributeFilter: ['data-collapsed'] })
+    el.addEventListener('pointerdown', freeze, true)
+    el.addEventListener('keydown', freeze, true)
+    el.addEventListener('scroll', onTileScroll, true)
     measure()
     return () => {
       sizes.disconnect()
       arrivals.disconnect()
+      folds.disconnect()
+      el.removeEventListener('pointerdown', freeze, true)
+      el.removeEventListener('keydown', freeze, true)
+      el.removeEventListener('scroll', onTileScroll, true)
     }
     // `key` stands for `items`; `packed` changes re-run it to watch new pages.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pager, key, columns, enabled, packed])
+  // Editing shows the stored pages, unbounded.
+  useLayoutEffect(() => {
+    const el = pager.current
+    if (!enabled || !el) return
+    return () => clearTileBounds(el.querySelectorAll<HTMLElement>('.pager-page > [data-card]'))
+  }, [pager, enabled])
   return enabled ? packed : null
 }
 

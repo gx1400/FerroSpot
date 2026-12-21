@@ -34,6 +34,7 @@ use tokio::sync::broadcast;
 
 use crate::app::State;
 use crate::feed::{Call, Snapshot};
+use crate::power::Power;
 
 pub mod history;
 pub mod log;
@@ -213,6 +214,11 @@ struct Inner {
     config: Option<Value>,
     services: Option<Value>,
     gps: Option<Value>,
+    /// The broker connection, as of the last [`Hub::changed`], for a
+    /// `health` event that isn't about it.
+    connected: bool,
+    /// Under-voltage on a Raspberry Pi (#443).
+    power: Power,
 }
 
 /// The stream's state, owned by the feed: sequence numbers, the replay
@@ -244,13 +250,18 @@ fn unix_ms() -> u64 {
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
-/// The `health` data for a feed connection state.
-fn health(connected: bool) -> Value {
-    json!({
+/// The `health` data for a feed connection state and the supply (#443:
+/// `under_voltage`, `ok` or `seen`, absent where it can't be read).
+fn health(connected: bool, power: Power) -> Value {
+    let mut v = json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "broker_connected": connected,
-    })
+    });
+    if let Some(p) = power.wire() {
+        v["under_voltage"] = json!(p);
+    }
+    v
 }
 
 fn modem_state(s: &Snapshot) -> Value {
@@ -347,9 +358,26 @@ impl Hub {
         if link_state(before) != link {
             inner.push(&self.tx, Kind::Link, &link);
         }
+        inner.connected = after.connected;
         if before.connected != after.connected {
-            inner.push(&self.tx, Kind::Health, &health(after.connected));
+            let data = health(after.connected, inner.power);
+            inner.push(&self.tx, Kind::Health, &data);
         }
+    }
+
+    /// The supply's state (#443); a `health` event when it changed.
+    pub fn set_power(&self, power: Power) {
+        let mut inner = self.lock();
+        if inner.power != power {
+            inner.power = power;
+            let data = health(inner.connected, power);
+            inner.push(&self.tx, Kind::Health, &data);
+        }
+    }
+
+    /// The supply's state, as last set.
+    pub fn power(&self) -> Power {
+        self.lock().power
     }
 
     /// An RSSI or BER sample from MMDVM-Host. `active` is the call in
@@ -446,7 +474,7 @@ impl Hub {
         let mut data = json!({
             "status": snapshot,
             "history": history,
-            "health": health(snapshot.connected),
+            "health": health(snapshot.connected, inner.power),
             "config": inner.config,
             "services": inner.services,
             "gps": inner.gps,

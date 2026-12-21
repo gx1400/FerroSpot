@@ -101,6 +101,20 @@ pub fn load_toml(text: &str) -> Result<Config, LoadError> {
     }
 }
 
+/// [`load_toml`] for the config already on disk, which startup renders
+/// (#457, decision 91): when every mistake is an enabled DMR network without
+/// a password, the config with those networks switched off, and their names.
+/// Any other mistake is the same error as [`load_toml`]'s.
+pub fn load_stored_toml(text: &str) -> Result<(Config, Vec<String>), LoadError> {
+    let config: Config =
+        toml::from_str(text).map_err(|e| LoadError::Parse(ParseError::new(&e, text)))?;
+    let errors = validate(&config);
+    if errors.is_empty() {
+        return Ok((config, Vec::new()));
+    }
+    validate::without_passwordless_networks(&config, &errors).ok_or(LoadError::Invalid(errors))
+}
+
 /// Whether `[auth] anonymous_view` lets people look without signing in
 /// (decision 53), read from a config file's text even when the rest of it has
 /// mistakes, so a typo elsewhere can't open a dashboard its owner closed.
@@ -195,6 +209,44 @@ pub fn json_schema() -> serde_json::Value {
 mod tests {
     use super::*;
 
+    /// The stored config's loader (#457): a valid config as it is, one whose
+    /// only mistake is a network without a password with it switched off,
+    /// and anything else refused as [`load_toml`] refuses it.
+    #[test]
+    fn a_stored_config_switches_off_only_networks_without_a_password() {
+        let example = include_str!("../../../examples/ferrospot.toml");
+        let with_network = |extra: &str| {
+            example.replacen(
+                "\n[ysf]\n",
+                &format!(
+                    "\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n{extra}\n[ysf]\n"
+                ),
+                1,
+            )
+        };
+        let (config, off) = load_stored_toml(example).expect("the example is valid");
+        assert_eq!(config, load_toml(example).expect("valid"));
+        assert_eq!(off, Vec::<String>::new());
+
+        let (config, off) = load_stored_toml(&with_network("")).expect("degraded");
+        assert_eq!(off, ["BM"]);
+        assert_eq!(
+            config,
+            load_toml(&with_network("enabled = false\n")).expect("switched off")
+        );
+
+        let mixed = with_network("").replace("N0CALL", "nocall");
+        let refused = load_stored_toml(&mixed);
+        assert!(
+            matches!(&refused, Err(LoadError::Invalid(e)) if e.len() == 2),
+            "a bad callsign as well is refused: {refused:?}"
+        );
+        assert!(matches!(
+            load_stored_toml("[station"),
+            Err(LoadError::Parse(_))
+        ));
+    }
+
     /// The schema the web editor generates its forms from (#40), as the
     /// server sends it, shared with the web tests and the demo build.
     /// Regenerate with `UPDATE_GOLDEN=1 cargo test`, then review the diff.
@@ -225,11 +277,71 @@ mod tests {
         assert_eq!(text, want, "regenerate with UPDATE_GOLDEN=1 cargo test");
     }
 
+    /// `[web] lookup` (#304): QRZ.com unless set, so a config from before
+    /// it loads unchanged (NFR-12); every documented value parses, and
+    /// anything else is refused.
+    #[test]
+    fn the_station_lookup_default() {
+        use model::LookupSite;
+        let base = include_str!("../../../examples/ferrospot.toml");
+        let old = load_toml(base).expect("the example config loads");
+        assert_eq!(old.web.lookup, LookupSite::Qrz, "no [web] lookup: QRZ.com");
+        assert_eq!(old.web, model::Web::default(), "nothing else changes");
+        let full = load_toml(include_str!("../tests/fixtures/full.toml")).expect("full loads");
+        assert_eq!(full.web.lookup, LookupSite::Qrz);
+        for (text, want) in [
+            ("qrz", LookupSite::Qrz),
+            ("hamqth", LookupSite::Hamqth),
+            ("radioid", LookupSite::Radioid),
+            ("off", LookupSite::Off),
+        ] {
+            let config = load_toml(&format!("{base}\n[web]\nlookup = \"{text}\"\n"))
+                .expect("a documented value loads");
+            assert_eq!(config.web.lookup, want);
+            assert_eq!(want.as_str(), text);
+            assert_eq!(validate(&config), [], "{text} is valid");
+        }
+        for bad in ["\"QRZ\"", "\"qrz.com\"", "\"\"", "true"] {
+            let text = format!("{base}\n[web]\nlookup = {bad}\n");
+            let err = load_toml(&text).expect_err("an unknown lookup site is refused");
+            assert!(matches!(err, LoadError::Parse(_)), "{bad}: {err:?}");
+        }
+    }
+
     #[test]
     fn rejects_unknown_fields() {
         let text =
             include_str!("../../../examples/ferrospot.toml").to_owned() + "\n[extra]\nfoo = 1\n";
         assert!(matches!(load_toml(&text), Err(LoadError::Parse(_))));
+    }
+
+    /// #438, NFR-12: a config from before the calibration offsets loads as
+    /// it did, with both at 0.
+    #[test]
+    fn configs_without_modem_offsets_load_unchanged() {
+        let base = include_str!("../../../examples/ferrospot.toml");
+        let config = load_toml(base).expect("the example loads");
+        assert_eq!(
+            config.modem,
+            model::Modem::Serial {
+                port: "/dev/ttyAMA0".into(),
+                speed: 115_200,
+                rx_offset_hz: 0,
+                tx_offset_hz: 0,
+            }
+        );
+        let set = base.replace(
+            "speed = 115200\n",
+            "speed = 115200\nrx_offset_hz = -150\ntx_offset_hz = 275\n",
+        );
+        assert!(matches!(
+            load_toml(&set).expect("offsets load").modem,
+            model::Modem::Serial {
+                rx_offset_hz: -150,
+                tx_offset_hz: 275,
+                ..
+            }
+        ));
     }
 
     #[test]

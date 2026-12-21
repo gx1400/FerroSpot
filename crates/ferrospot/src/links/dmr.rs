@@ -105,10 +105,6 @@ fn slots(config: &Config) -> Vec<u8> {
     }
 }
 
-pub(super) fn is_brandmeister(n: &DmrNetwork) -> bool {
-    n.address.to_ascii_lowercase().contains("brandmeister")
-}
-
 /// The parrot capability: the slots whose private calls go to a
 /// `BrandMeister` network (`PassAllPC`), or `None` without one.
 fn parrot(config: &Config) -> Option<Value> {
@@ -117,7 +113,7 @@ fn parrot(config: &Config) -> Option<Value> {
         .dmr
         .networks
         .iter()
-        .filter(|n| n.enabled && is_brandmeister(n))
+        .filter(|n| n.enabled && n.is_brandmeister())
         .collect();
     let slots: BTreeSet<u8> = bm
         .iter()
@@ -133,6 +129,44 @@ fn parrot(config: &Config) -> Option<Value> {
             "network": network.name,
         })
     })
+}
+
+/// Whether `n` has a rewrite that takes an RF private call to `id` on
+/// `slot`: a `PCRewrite` whose range holds it, or a `TGDynRewrite` on the
+/// slot whose range, disconnect or status ID is it. Excluded talkgroups count
+/// too: this only has to be sure where the call does *not* go.
+fn rewrites_private(n: &DmrNetwork, slot: u8, id: u32) -> bool {
+    let pc = n.pc_rewrite.iter().any(|&[from_slot, from, _, _, range]| {
+        from_slot == u32::from(slot) && from <= id && id - from < range
+    });
+    let dynamic = n.tg_dyn_rewrite.iter().any(|r| match r.as_slice() {
+        [s, from, disc, status, _, range, ..] => {
+            *s == u32::from(slot)
+                && (*disc == id || *status == id || (*from <= id && id - from < *range))
+        }
+        _ => false,
+    });
+    pc || dynamic
+}
+
+/// Where `DMRGateway` sends an RF private call to the parrot, per slot the
+/// hotspot carries (#446): `(slot, network)` where that is a `BrandMeister`
+/// network. `DMRGateway` (`CDMRGateway::run`) tries every enabled network's
+/// rewrites first, then the first network in routing order that passes the
+/// slot's private calls (`PassAllPC`). A slot where any enabled network has a
+/// rewrite that takes the call is left out: FerroSpot doesn't model where a
+/// rewritten call ends up, so it can't say who should answer.
+#[must_use]
+pub fn parrot_routes(config: &Config) -> Vec<(u8, String)> {
+    let enabled: Vec<&DmrNetwork> = config.dmr.networks.iter().filter(|n| n.enabled).collect();
+    slots(config)
+        .into_iter()
+        .filter(|&slot| !enabled.iter().any(|n| rewrites_private(n, slot, PARROT_ID)))
+        .filter_map(|slot| {
+            let first = enabled.iter().find(|n| n.pass_all_pc.contains(&slot))?;
+            first.is_brandmeister().then(|| (slot, first.name.clone()))
+        })
+        .collect()
 }
 
 impl Provider for Dmr {
@@ -194,7 +228,7 @@ impl Provider for Dmr {
             }
         } else {
             Capabilities::unavailable(
-                "On this hotspot the talkgroup is picked from the radio: key up the talkgroup on its slot. To change it from here, add a dynamic talkgroup rule to the DMR network in Settings → Networks.",
+                "On this hotspot the talkgroup is picked from the radio: key up the talkgroup on its slot. To change it from here, add a dynamic talkgroup rule to the DMR network in Settings → Network logins.",
             )
         };
         caps.targets = json!({ "kind": "talkgroups", "slots": per_slot });
@@ -263,5 +297,100 @@ impl Provider for Dmr {
             payloads,
             then: Some(Box::new(move |feed| feed.set_dmr_selected(slot, selected))),
         })
+    }
+}
+
+#[cfg(test)]
+mod parrot_route_tests {
+    use super::*;
+
+    const CONFIG: &str = r#"
+[station]
+callsign = "N0CALL"
+dmr_id = 3137136
+duplex = true
+[modem]
+kind = "serial"
+port = "/dev/ttyAMA0"
+[rf]
+rx_frequency_hz = 438650000
+tx_frequency_hz = 433650000
+[dmr]
+enabled = true
+[[dmr.networks]]
+name = "TGIF"
+enabled = false
+address = "tgif.network"
+pass_all_pc = [1, 2]
+[[dmr.networks]]
+name = "BM"
+address = "3104.master.brandmeister.network"
+password = "p"
+pass_all_pc = [1, 2]
+[[dmr.networks]]
+name = "XLX"
+address = "xlx.example.org"
+password = "p"
+pass_all_pc = [1, 2]
+[ysf]
+enabled = false
+"#;
+
+    fn config() -> Config {
+        ferrospot_config::load_toml(CONFIG).expect("the test config loads")
+    }
+
+    fn route(slot: u8, network: &str) -> (u8, String) {
+        (slot, network.to_owned())
+    }
+
+    #[test]
+    fn the_first_enabled_network_passing_private_calls_takes_the_parrot() {
+        let mut c = config();
+        // TGIF is first but off: BM, not XLX after it.
+        assert_eq!(parrot_routes(&c), [route(1, "BM"), route(2, "BM")]);
+        // Simplex carries slot 2 only.
+        c.station.duplex = false;
+        assert_eq!(parrot_routes(&c), [route(2, "BM")]);
+    }
+
+    #[test]
+    fn a_slot_that_reaches_another_network_first_has_no_route() {
+        let mut c = config();
+        c.dmr.networks[0].enabled = true;
+        c.dmr.networks[0].pass_all_pc = vec![1];
+        // TGIF takes slot 1's private calls before BM: no BM parrot there.
+        assert_eq!(parrot_routes(&c), [route(2, "BM")]);
+        // Not `BrandMeister` at all: no route.
+        c.dmr.networks.remove(1);
+        c.dmr.networks[0].pass_all_pc = vec![1, 2];
+        assert_eq!(parrot_routes(&c), []);
+    }
+
+    #[test]
+    fn a_rewrite_that_takes_the_parrot_call_leaves_the_slot_out() {
+        let mut c = config();
+        // A private-call rewrite on XLX for 9000-9999 on slot 1.
+        c.dmr.networks[2].pc_rewrite = vec![[1, 9000, 1, 9000, 1000]];
+        assert_eq!(parrot_routes(&c), [route(2, "BM")]);
+        // Its range ends below 9990: the route stands.
+        c.dmr.networks[2].pc_rewrite = vec![[1, 9000, 1, 9000, 990], [2, 1, 2, 1, 9]];
+        assert_eq!(parrot_routes(&c), [route(1, "BM"), route(2, "BM")]);
+        // A dynamic talkgroup rule whose range, disconnect or status ID is it.
+        for rule in [
+            vec![2, 1, 4000, 5000, 9, 9999],
+            vec![2, 1, 9990, 5000, 9, 99],
+            vec![2, 1, 4000, 9990, 9, 99, 7],
+        ] {
+            c.dmr.networks[1].tg_dyn_rewrite = vec![rule];
+            assert_eq!(parrot_routes(&c), [route(1, "BM")]);
+        }
+        // On the other slot, below the parrot, or malformed: no effect.
+        c.dmr.networks[1].tg_dyn_rewrite = vec![
+            vec![1, 1, 4000, 5000, 9, 99],
+            vec![2, 10_000, 4000, 5000, 9, 9],
+            vec![2, 1],
+        ];
+        assert_eq!(parrot_routes(&c), [route(1, "BM"), route(2, "BM")]);
     }
 }

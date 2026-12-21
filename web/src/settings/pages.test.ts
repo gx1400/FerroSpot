@@ -31,6 +31,17 @@ describe('mode sections', () => {
     expect(sectionShown(pageSpec('station')!.sections[0]!, doc(false, false))).toBe(true)
   })
 
+  it('show a section with its own condition only while it holds (#438)', () => {
+    const calibration = pageSpec('radio')!.sections.find((s) => 'title' in s && s.title === 'settings.radio.calibrationTitle')!
+    expect(sectionShown(calibration, { modem: { kind: 'serial' } })).toBe(true)
+    expect(sectionShown(calibration, { modem: { kind: 'sx1255' } })).toBe(true)
+    expect(sectionShown(calibration, { modem: { kind: 'null' } })).toBe(false)
+    expect(sectionShown(calibration, {})).toBe(false)
+    // Its fields go to the Radio page's diagnostics only while it shows.
+    expect(pagePaths(pageSpec('radio')!, { modem: { kind: 'serial' } }).fields).toContain('modem.rx_offset_hz')
+    expect(pagePaths(pageSpec('radio')!, { modem: { kind: 'null' } }).fields).not.toContain('modem.rx_offset_hz')
+  })
+
   it('name the modes a page hides, once each', () => {
     expect(hiddenModes(networks, doc(true, true))).toEqual([])
     expect(hiddenModes(networks, doc(true, false))).toEqual(['ysf'])

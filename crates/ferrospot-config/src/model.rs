@@ -497,6 +497,20 @@ pub enum Modem {
         port: String,
         #[serde(default = "default_uart_speed")]
         speed: u32,
+        /// Receive frequency calibration in Hz, -10000 to 10000 (0 by
+        /// default): added to `rf.rx_frequency_hz` before it goes to the
+        /// modem (MMDVM-Host `[Modem] RXOffset`). If the hotspot receives
+        /// high, use a negative value.
+        #[serde(default)]
+        #[schemars(range(min = -MAX_MODEM_OFFSET_HZ, max = MAX_MODEM_OFFSET_HZ))]
+        rx_offset_hz: i32,
+        /// Transmit frequency calibration in Hz, -10000 to 10000 (0 by
+        /// default): added to `rf.tx_frequency_hz` before it goes to the
+        /// modem (MMDVM-Host `[Modem] TXOffset`). If the hotspot transmits
+        /// high, use a negative value.
+        #[serde(default)]
+        #[schemars(range(min = -MAX_MODEM_OFFSET_HZ, max = MAX_MODEM_OFFSET_HZ))]
+        tx_offset_hz: i32,
     },
     /// No modem; for testing the stack without hardware.
     Null,
@@ -506,6 +520,19 @@ pub enum Modem {
     /// is optional, with m17-gateway's defaults for the shield.
     Sx1255(Sx1255),
 }
+
+/// Largest RX or TX calibration offset of a serial modem, in Hz, either way
+/// (#438).
+///
+/// MMDVM-Host reads `RXOffset` and `TXOffset` as signed whole hertz with no
+/// bound and adds each to its frequency before sending it to the modem (the
+/// transmit one also moves the POCSAG frequency). m17-gateway's equivalent,
+/// `FrequencyCorr`, allows -32768 to 32767. A hat's crystal is typically
+/// 0.5 to 2.5 ppm off, about 1 kHz at most on 70 cm; even a 10 ppm crystal
+/// on 33 cm stays under 10 kHz. Beyond that the offset would move the
+/// hotspot most of a 12.5 kHz channel away, which is a wrong frequency to
+/// fix in `[rf]`, not a calibration.
+pub const MAX_MODEM_OFFSET_HZ: i32 = 10_000;
 
 const fn default_uart_speed() -> u32 {
     115_200
@@ -554,6 +581,7 @@ pub struct Sx1255 {
     /// -32768 to 32767 (0 by default). If the radio transmits high, use a
     /// negative value.
     #[serde(default)]
+    #[schemars(range(min = -32_768, max = 32_767))]
     pub frequency_correction_hz: i32,
 }
 
@@ -806,7 +834,8 @@ pub struct DmrNetwork {
     pub address: String,
     #[serde(default = "default_dmr_network_port")]
     pub port: u16,
-    /// Hotspot password for this network, 1 to 256 bytes. Stored in plain text here and in
+    /// Hotspot password for this network, 1 to 256 bytes; required while the network is
+    /// enabled (`DMRGateway` stops at start without one). Stored in plain text here and in
     /// the rendered `DMRGateway.ini` (`DMRGateway` needs it); never logged.
     #[serde(default)]
     #[schemars(extend("writeOnly" = true))]
@@ -848,6 +877,14 @@ pub struct DmrNetwork {
     /// `IdRewrite`: RF ID, network ID.
     #[serde(default)]
     pub id_rewrite: Vec<[u32; 2]>,
+}
+
+impl DmrNetwork {
+    /// Whether this is a `BrandMeister` master, by its address.
+    #[must_use]
+    pub fn is_brandmeister(&self) -> bool {
+        self.address.to_ascii_lowercase().contains("brandmeister")
+    }
 }
 
 impl std::fmt::Debug for DmrNetwork {
@@ -983,6 +1020,41 @@ pub struct Web {
     /// `FSP_BASE_PATH` overrides it.
     #[serde(default)]
     pub base_path: Option<String>,
+    /// Where callsign lookup links go (#304, decision 56): `qrz` (QRZ.com,
+    /// the default), `hamqth` (`HamQTH`), `radioid` (RadioID.net) or `off`
+    /// (no links). The station-wide default, for visitors who aren't signed
+    /// in and for every browser that hasn't picked its own in Display
+    /// settings; a browser's own choice wins.
+    #[serde(default)]
+    pub lookup: LookupSite,
+}
+
+/// Where callsign lookup links go (`[web] lookup`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LookupSite {
+    /// QRZ.com.
+    #[default]
+    Qrz,
+    /// `HamQTH`.
+    Hamqth,
+    /// RadioID.net.
+    Radioid,
+    /// No lookup links.
+    Off,
+}
+
+impl LookupSite {
+    /// The setting's value as written in the config.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Qrz => "qrz",
+            Self::Hamqth => "hamqth",
+            Self::Radioid => "radioid",
+            Self::Off => "off",
+        }
+    }
 }
 
 /// Which forwarded headers are read from a trusted proxy (`[web]

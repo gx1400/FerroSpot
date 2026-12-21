@@ -17,6 +17,7 @@ import {
   HELPS,
   KERCHUNKS,
   LOOKUPS,
+  lookupSite,
   ROWS,
   SATELLITES,
   UNITS,
@@ -24,9 +25,11 @@ import {
   WINDOWS,
   ZONES,
   type DisplayPrefs,
+  type LookupPref,
 } from './prefs/display.ts'
 import { t } from './i18n/index.ts'
 import { languagePref } from './i18n/language.ts'
+import { useStationLookup } from './lookupSite.ts'
 import LanguageSetting from './i18n/LanguageSetting.tsx'
 import Sheet from './Sheet.tsx'
 import { displaySheet, openDisplaySettings } from './displaySheet.ts'
@@ -39,6 +42,16 @@ const whole = (v: boolean) => v
 
 const satellitesLabel = (v: DisplayPrefs['satellites']) =>
   v === 'shown' ? t('gps.display.shown') : v === 'folded' ? t('gps.display.folded') : t('gps.display.hidden')
+
+/** The lookup choices (#304): first *Station default*, naming where the
+ * station's default goes, so a browser that follows it sees what it gets
+ * and that picking a site overrides it. */
+function useLookupChoices(): readonly (readonly [LookupPref, string])[] {
+  const site = lookupSite('station', useStationLookup())
+  const name = LOOKUPS.find(([v]) => v === site)![1]
+  const station = site === 'off' ? t('display.lookup.stationOff') : t('display.lookup.station', { site: name })
+  return [['station', station], ...LOOKUPS]
+}
 
 /** The button beside the theme toggle. `before` runs first (the status
  * sheet closes itself, so the two sheets don't stack). */
@@ -216,6 +229,7 @@ function StatusBarSettings() {
 export default function DisplaySettings() {
   const [prefs, update] = useDisplayPrefs()
   const [theme, setTheme] = useThemePref()
+  const lookups = useLookupChoices()
   const set =
     <K extends keyof DisplayPrefs>(key: K) =>
     (v: DisplayPrefs[K]) =>
@@ -269,10 +283,16 @@ export default function DisplaySettings() {
       <Pick
         label="Callsign lookup links"
         value={prefs.lookup}
-        options={LOOKUPS}
+        options={lookups}
         onChange={set('lookup')}
         testId="set-lookup"
-        hint="A link to the caller's page beside the callsign on the Now card, in a call's details and in Activity's Latest per station. Nothing is sent to the site until you open one."
+        hint={
+          <>
+            A link to the caller's page beside the callsign on the Now card, in a call's details and in Activity's
+            Latest per station. Nothing is sent to the site until you open one.{' '}
+            {prefs.lookup === 'station' ? t('display.lookup.following') : t('display.lookup.own')}
+          </>
+        }
       />
       <Choice
         legend="Units"

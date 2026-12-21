@@ -2,7 +2,17 @@ import { render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Call } from '../feed.ts'
 import { createStore } from '../store.ts'
-import { callHistory, HISTORY_CAP, mergeHistory, useCallHistory, useKeepHistory, type CallHistory } from './history.ts'
+import { DASHBOARD_HISTORY_CALLS, MAX_CALLS, MAX_HISTORY_CALLS } from '../decode.ts'
+import {
+  callHistory,
+  HISTORY_CAP,
+  historyCap,
+  knownSince,
+  mergeHistory,
+  useCallHistory,
+  useKeepHistory,
+  type CallHistory,
+} from './history.ts'
 import { FakeEventSource, makeCall, sendCalls } from './test-feed.ts'
 
 const NOW = Date.parse('2026-12-18T12:00:00Z')
@@ -32,6 +42,60 @@ describe('mergeHistory', () => {
     const many = Array.from({ length: 10 }, (_, i) => at(-i))
     expect(mergeHistory(many, [at(100)], 4)).toHaveLength(4)
     expect(HISTORY_CAP).toBeGreaterThanOrEqual(50)
+  })
+})
+
+describe('knownSince (#383)', () => {
+  /** `n` calls, newest first, one every 10 s, the newest `newest` s ago. */
+  const run = (n: number, newest = 0) => Array.from({ length: n }, (_, i) => makeCall(newest + i * 10, {}, NOW))
+  const startOf = (c: Call) => Date.parse(c.started)
+
+  it('is whole as far back as it goes from a list below its cap', () => {
+    expect(knownSince(-Infinity, [], [[run(49), MAX_CALLS]], run(49))).toBe(-Infinity)
+    // Below its cap after a cut-short one: the server had nothing more.
+    expect(knownSince(NOW, run(3), [[run(10), MAX_CALLS]], run(10))).toBe(-Infinity)
+  })
+
+  it('starts at the oldest call of a list at its cap', () => {
+    const latest = run(50)
+    expect(knownSince(-Infinity, [], [[latest, MAX_CALLS]], latest)).toBe(startOf(latest.at(-1)!))
+  })
+
+  it('joins on to what it knew when the list reaches back to the newest kept call', () => {
+    const kept = run(50, 30)
+    const latest = run(50)
+    const before = startOf(kept.at(-1)!)
+    expect(knownSince(before, kept, [[latest, MAX_CALLS]], mergeHistory(kept, latest))).toBe(before)
+    // One that starts after the newest kept call may leave a gap.
+    const later = run(50, 600)
+    const gap = run(50)
+    expect(knownSince(-Infinity, later.slice(-1), [[gap, MAX_CALLS]], gap)).toBe(startOf(gap.at(-1)!))
+  })
+
+  it('takes the furthest reach of the lists that came together', () => {
+    const history = run(DASHBOARD_HISTORY_CALLS)
+    const latest = run(50)
+    expect(knownSince(-Infinity, [], [[history, DASHBOARD_HISTORY_CALLS], [latest, MAX_CALLS]], latest)).toBe(
+      startOf(latest.at(-1)!),
+    )
+  })
+
+  it('says nothing new from lists at their cap without a readable start', () => {
+    const odd = Array.from({ length: 2 }, () => ({ ...at(1), started: 'garbage' }))
+    expect(knownSince(NOW, [], [[odd, 2]], odd)).toBe(NOW)
+  })
+
+  it('starts no earlier than the oldest kept call once the history is full', () => {
+    const merged = run(5)
+    expect(knownSince(-Infinity, [], [[merged, MAX_CALLS]], merged, 5)).toBe(startOf(merged.at(-1)!))
+    const odd = Array.from({ length: 5 }, () => ({ ...at(1), started: 'garbage' }))
+    expect(knownSince(-Infinity, [], [[run(2), MAX_CALLS]], odd, 5)).toBe(-Infinity)
+  })
+
+  it("tells the dashboard's few calls from the whole hour", () => {
+    expect(historyCap(0)).toBe(DASHBOARD_HISTORY_CALLS)
+    expect(historyCap(DASHBOARD_HISTORY_CALLS)).toBe(DASHBOARD_HISTORY_CALLS)
+    expect(historyCap(DASHBOARD_HISTORY_CALLS + 1)).toBe(MAX_HISTORY_CALLS)
   })
 })
 
@@ -71,6 +135,30 @@ describe('the feed history', () => {
 
     stop()
     expect(callHistory.get()).toEqual({ calls: [], ready: false, stream: 'connecting' })
+  })
+
+  it('knows from when its calls are whole (#383)', () => {
+    const stop = callHistory.subscribe(() => {})
+    FakeEventSource.last!.emit('open')
+    // A busy hotspot: its last 50 calls and the dashboard's 8 of its history.
+    const busy = Array.from({ length: MAX_CALLS }, (_, i) => makeCall(i * 20))
+    FakeEventSource.last!.emit('snapshot', {
+      status: { connected: true, services: {}, last_heard: busy },
+      history: { calls: busy.slice(0, DASHBOARD_HISTORY_CALLS) },
+    })
+    const oldest = Date.parse(busy.at(-1)!.started)
+    expect(callHistory.get().knownSince).toBe(oldest)
+    // A live call keeps it: the list still reaches back to what was kept.
+    sendCalls([makeCall(0, { from: 'K0NEW' }), ...busy.slice(0, -1)])
+    expect(callHistory.get().knownSince).toBe(oldest)
+    // The whole hour (the Activity page's `history` topic) fills it in.
+    FakeEventSource.last!.emit('snapshot', {
+      status: { connected: true, services: {}, last_heard: busy },
+      history: { calls: [...busy, makeCall(3000)] },
+    })
+    expect(callHistory.get().knownSince).toBe(-Infinity)
+    stop()
+    expect(callHistory.get().knownSince).toBeUndefined()
   })
 
   it('starts from the server history the stream sends (#146)', () => {

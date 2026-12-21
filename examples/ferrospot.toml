@@ -17,6 +17,11 @@ interval_min = 10
 kind = "serial"
 port = "/dev/ttyAMA0"
 speed = 115200
+# Calibration in Hz, -10000 to 10000: added to the receive and transmit
+# frequencies to correct the hat's crystal (high BER or no receive). If the
+# hotspot transmits high, use a negative value. Most hats need 0.
+# rx_offset_hz = 0
+# tx_offset_hz = 0
 
 [rf]
 rx_frequency_hz = 438800000
@@ -39,7 +44,8 @@ color_code = 1
 
 # DMR networks for DMRGateway, in routing order. A typical BrandMeister
 # hotspot passes all talkgroup and private-call traffic to it. The password
-# is the hotspot password from your network's self-care page.
+# is the hotspot password from your network's self-care page (BrandMeister:
+# Hotspot Security in SelfCare); an enabled network needs one.
 # [[dmr.networks]]
 # name = "BM"
 # address = "<your nearest BrandMeister master>"
@@ -145,6 +151,7 @@ enabled = true
 # forwarded_headers = "x-forwarded"        # or "forwarded", "both"; one your proxy overwrites
 # public_url = "https://hotspot.example.net"   # FSP_PUBLIC_URL overrides
 # base_path = "/ferrospot"   # serve under a sub-path; unset: public_url's path; FSP_BASE_PATH overrides
+# lookup = "qrz"             # callsign lookup links for browsers that haven't picked: "hamqth", "radioid", "off"
 
 # HTTPS for the web UI and API with your own certificate, e.g. renewed by
 # acme.sh or certbot on the host (README "HTTPS"). Mount the files read-only

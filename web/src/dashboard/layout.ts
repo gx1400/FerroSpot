@@ -173,14 +173,16 @@ export function fitPages(pages: readonly (readonly CardId[])[], device: PagedDev
  * it was seen open keeps the room it had open (`open`, filled here), so
  * folding a card never moves it, or the cards after it, to another page
  * under the user's finger. A card that has been folded since it appeared
- * (Health's "All OK" line) packs at its folded height. */
-export function packHeight(slot: HTMLElement, open: Map<string, number>): number {
+ * (Health's "All OK" line) packs at its folded height. `height` is the
+ * card's own (tileScroll.ts `measureSlot`, which counts what a bounded
+ * card's body hides). */
+export function packHeight(slot: HTMLElement, open: Map<string, number>, height = slot.offsetHeight): number {
   const card = slot.dataset.card ?? ''
   if (!slot.querySelector('.tile[data-collapsed]')) {
-    open.set(card, slot.offsetHeight)
-    return slot.offsetHeight
+    open.set(card, height)
+    return height
   }
-  return Math.max(slot.offsetHeight, open.get(card) ?? 0)
+  return Math.max(height, open.get(card) ?? 0)
 }
 
 /** Pages by height (decision 81): the items in order fill a page's

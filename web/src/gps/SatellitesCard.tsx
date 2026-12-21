@@ -98,10 +98,12 @@ function SkyPlot({ satellites }: { satellites: readonly Satellite[] }) {
 
 function SatelliteTable({ satellites }: { satellites: readonly Satellite[] }) {
   const sorted = [...satellites].sort((a, b) => Number(b.used) - Number(a.used) || b.el - a.el)
+  const id = useId()
   return (
     <details className="sat-list">
-      <summary>{t('gps.card.list')}</summary>
-      <div className="table-scroll">
+      <summary id={`${id}-list`}>{t('gps.card.list')}</summary>
+      {/* Scrolls sideways in a narrow card: named and reachable by keyboard. */}
+      <div className="table-scroll" role="region" aria-labelledby={`${id}-list`} tabIndex={0} data-testid="sat-table-scroll">
         <table data-testid="sat-table">
           <thead>
             <tr>

@@ -1,7 +1,10 @@
 //! Apply a config: validate, render every INI, write only what changed, and
 //! restart only the services whose files changed (FR-7).
 //!
-//! Nothing is written unless the whole config validates and renders. Files
+//! Nothing is written unless the whole config validates and renders. One
+//! exception, at startup only: a stored config whose only mistakes are enabled
+//! DMR networks without a password renders with those networks switched off
+//! (#457, decision 91; see [`reconcile`]). Files
 //! are written atomically (temp file + rename) with mode 0600, because the
 //! rendered INI files and the config hold network and broker passwords. The
 //! rendered files live in memory, never in `/data` (decision 16).
@@ -488,10 +491,9 @@ fn read_secret(path: &Path) -> Result<String, ApplyError> {
     Ok(pass)
 }
 
-/// Validate and render `text` without touching anything. Returns the
+/// Render a validated `config` without touching anything. Returns the
 /// desired contents of every managed file (`None` = file must not exist).
-fn plan(text: &str, paths: &Paths) -> Result<Vec<(&'static str, Option<String>)>, ApplyError> {
-    let config = ferrospot_config::load_toml(text)?;
+fn plan(config: &Config, paths: &Paths) -> Result<Vec<(&'static str, Option<String>)>, ApplyError> {
     // At startup (reconcile) and on every apply, so the log shows it (#172).
     if config.rf.band_check == ferrospot_config::model::BandCheck::Override {
         let warning = ferrospot_config::validate::BAND_CHECK_OVERRIDE_WARNING;
@@ -503,7 +505,7 @@ fn plan(text: &str, paths: &Paths) -> Result<Vec<(&'static str, Option<String>)>
     {
         check_in_memory(&mounts, &resolve(&paths.rendered_dir))?;
     }
-    let embedded = render::embedded_broker_enabled(&config);
+    let embedded = render::embedded_broker_enabled(config);
     let password = if embedded {
         read_secret(&paths.mqtt_internal_pass)?
     } else {
@@ -511,17 +513,17 @@ fn plan(text: &str, paths: &Paths) -> Result<Vec<(&'static str, Option<String>)>
     };
     let mut rt = Runtime::new(password);
     rt.embedded_mqtt_port = paths.embedded_mqtt_port;
-    if embedded && render::display_enabled(&config) {
+    if embedded && render::display_enabled(config) {
         rt.display_mqtt_password = read_secret(&paths.mqtt_display_pass())?;
     }
     if config.dstar.enabled {
         rt.dstar_remote_password = read_secret(&paths.dstar_remote_pass())?;
     }
-    if embedded && ferrospot_config::m17::enabled(&config) {
+    if embedded && ferrospot_config::m17::enabled(config) {
         rt.m17_mqtt_password = read_secret(&paths.mqtt_m17_pass())?;
     }
 
-    let files = render::render_all(&config, &rt).map_err(|e| ApplyError::Render(e.to_string()))?;
+    let files = render::render_all(config, &rt).map_err(|e| ApplyError::Render(e.to_string()))?;
 
     Ok(MANAGED
         .iter()
@@ -628,7 +630,7 @@ where
     if let Some(e) = check_ysf_startup(&config, paths).error {
         return Err(ApplyError::Invalid(vec![e]));
     }
-    let desired = plan(text, paths)?;
+    let desired = plan(&config, paths)?;
     let planned = snapshot_rendered(desired, paths)?;
     ensure_private_dir(&paths.rendered_dir)?;
     // The values of `text`, the comments and layout of the file (#320):
@@ -807,10 +809,26 @@ pub fn gps_source(paths: &Paths) -> Option<crate::gps::Source> {
     Some(crate::gps::Source::from_config(&config))
 }
 
+/// The CW ID timer's settings per the config on disk (decision 92); `None`
+/// while it is off or without a valid config.
+pub fn cw_id_settings(paths: &Paths) -> Option<crate::cw_id::Settings> {
+    let text = std::fs::read_to_string(&paths.config).ok()?;
+    let config = ferrospot_config::load_toml(&text).ok()?;
+    crate::cw_id::Settings::from_config(&config)
+}
+
 /// Re-render from the config file on disk (at startup, or after a hand
-/// edit). `Ok(None)` when there is no config file yet.
+/// edit). `Ok(None)` when there is no config file yet. An invalid config
+/// renders nothing, unless its only mistakes are enabled DMR networks without
+/// a password: those are rendered `Enabled=0` and logged at ERROR (#457).
 pub fn reconcile(paths: &Paths, services: &dyn Services) -> Result<Option<Report>, ApplyError> {
     reconcile_with(paths, services, write_atomic, remove_managed)
+}
+
+/// The log line for a DMR network that reconcile switched off for want of a
+/// password (#457). It names the network, never a password.
+fn switched_off_note(name: &str) -> String {
+    format!("DMR network {name:?} has no password; rendered switched off until one is set")
 }
 
 /// [`reconcile`] with the file operations passed in, so tests can make a
@@ -830,7 +848,17 @@ where
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_err("reading", &paths.config, &e)),
     };
-    let desired = plan(&text, paths)?;
+    // An enabled DMR network without a password is rendered switched off
+    // (#457, decision 91): DMRGateway would abort on it, and the other modes
+    // keep working after an image update (NFR-12). The config status still
+    // reports the error, and an apply still refuses it.
+    let (config, switched_off) = ferrospot_config::load_stored_toml(&text)?;
+    for name in &switched_off {
+        // Validation passed every other check, so the name is 1-32 plain
+        // characters; `{:?}` quotes it. The password is never logged.
+        tracing::error!("{}", switched_off_note(name));
+    }
+    let desired = plan(&config, paths)?;
     let planned = snapshot_rendered(desired, paths)?;
     ensure_private_dir(&paths.rendered_dir)?;
 

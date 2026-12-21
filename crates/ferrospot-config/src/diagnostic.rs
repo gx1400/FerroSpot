@@ -380,6 +380,14 @@ fn validation_hint(err: &ValidationError) -> (Kind, String) {
     if let Some(hint) = https_hint(leaf, message) {
         return (Kind::InvalidValue, hint.to_owned());
     }
+    // The message already says where the password comes from (#457).
+    if leaf == "password" && message.ends_with(crate::validate::PASSWORD_NEEDED_END) {
+        return (
+            Kind::MissingKey,
+            "Set `password` for this network, or turn the network off with `enabled = false`."
+                .to_owned(),
+        );
+    }
     if err.path.is_empty() {
         let hint = if message == "enable at least one mode" {
             "Set `enabled = true` under [dmr] or [ysf].".to_owned()
@@ -1166,6 +1174,26 @@ mod tests {
         assert_eq!(d.path, "dmr.networks[0].pass_all_tg");
     }
 
+    /// #438: a calibration offset out of range points at its line and says
+    /// what to change, in words.
+    #[test]
+    fn modem_offset_out_of_range() {
+        let text = BASE.replace("speed = 115200\n", "speed = 115200\ntx_offset_hz = 25000\n");
+        let d = assert_kind(
+            &text,
+            Kind::OutOfRange,
+            "tx_offset_hz",
+            "Change `tx_offset_hz`: it must be between -10000 and 10000 Hz",
+        );
+        assert_eq!(d.path, "modem.tx_offset_hz");
+        assert!(
+            d.hint
+                .as_deref()
+                .expect("a hint")
+                .ends_with("the frequency in [rf] is wrong.")
+        );
+    }
+
     #[test]
     fn out_of_range_number() {
         for value in ["300", "-1"] {
@@ -1198,7 +1226,7 @@ mod tests {
     fn dmr_rewrite_range_errors_are_located() {
         let net = |rules: &str| {
             format!(
-                "{BASE}\n[[dmr.networks]]\nname = \"BM\"\naddress = \"a\"\ntg_rewrite = [\n  [2, 9, 2, 9, 1],\n  {rules},\n]\n"
+                "{BASE}\n[[dmr.networks]]\nname = \"BM\"\naddress = \"a\"\npassword = \"p\"\ntg_rewrite = [\n  [2, 9, 2, 9, 1],\n  {rules},\n]\n"
             )
         };
         // A range that runs past the largest DMR ID.
@@ -1275,6 +1303,37 @@ mod tests {
         assert!(diag(&text).hint.unwrap().contains("'''"));
     }
 
+    /// An enabled network without a password (#457): the message says where
+    /// the password comes from, so the hint only says what to change, and the
+    /// network's header is where to look.
+    #[test]
+    fn a_missing_network_password_points_at_the_network() {
+        let text = format!(
+            "{BASE}\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n"
+        );
+        let d = diag(&text);
+        assert_eq!(d.path, "dmr.networks[0].password");
+        assert_eq!(d.kind, Kind::MissingKey);
+        assert!(d.message.contains("BrandMeister SelfCare"), "{d:?}");
+        // The header is the third line from the end.
+        assert_eq!(d.line, Some(text.lines().count() - 2));
+        assert_eq!(d.excerpt.as_deref(), Some("[[dmr.networks]]"));
+        assert_eq!(
+            d.hint.as_deref(),
+            Some(
+                "Set `password` for this network, or turn the network off with `enabled = false`."
+            )
+        );
+        // Spaces only: the same mistake, at the password's line.
+        let text = text.replace(
+            "brandmeister.network\"\n",
+            "brandmeister.network\"\npassword = \"  \"\n",
+        );
+        let d = diag(&text);
+        assert_eq!(d.kind, Kind::MissingKey);
+        assert_eq!(d.line, Some(text.lines().count()));
+    }
+
     #[test]
     fn validation_errors_are_located() {
         let text = BASE.replace("N0CALL", "nocall");
@@ -1288,12 +1347,14 @@ mod tests {
         assert_eq!(d.excerpt.as_deref(), Some("callsign = \"nocall\""));
 
         // Array-of-tables entries, and a table with no such key.
-        let net = |name: &str| format!("[[dmr.networks]]\nname = \"{name}\"\naddress = \"a\"\n");
+        let net = |name: &str| {
+            format!("[[dmr.networks]]\nname = \"{name}\"\naddress = \"a\"\npassword = \"p\"\n")
+        };
         let text = format!("{BASE}\n{}{}", net("BM"), net("BM"));
         let d = diag(&text);
         assert_eq!(d.kind, Kind::DuplicateValue);
         assert_eq!(d.path, "dmr.networks[1].name");
-        assert_eq!(d.line, Some(text.lines().count() - 1));
+        assert_eq!(d.line, Some(text.lines().count() - 2));
 
         let text = BASE.replace("enabled = true", "enabled = false");
         let d = diag(&text);
@@ -1500,7 +1561,7 @@ mod tests {
         );
         // A validation error on the options line itself: too long.
         let text = format!(
-            "{BASE}\n[[dmr.networks]]\nname = \"X\"\naddress = \"x.example\"\noptions = \"PASS={SECRET};{}\"\n",
+            "{BASE}\n[[dmr.networks]]\nname = \"X\"\naddress = \"x.example\"\npassword = \"p\"\noptions = \"PASS={SECRET};{}\"\n",
             "TS2=91;".repeat(50)
         );
         let err = load_toml(&text).unwrap_err();
@@ -1671,7 +1732,9 @@ mod tests {
     /// A network with `n` rewrite rules that each break two rules.
     fn bad_rules(n: usize) -> String {
         let rules = vec!["[0, 9, 0, 9, 0]"; n].join(", ");
-        format!("[[dmr.networks]]\nname = \"N{n}\"\naddress = \"a\"\ntg_rewrite = [{rules}]\n")
+        format!(
+            "[[dmr.networks]]\nname = \"N{n}\"\naddress = \"a\"\npassword = \"p\"\ntg_rewrite = [{rules}]\n"
+        )
     }
 
     #[test]

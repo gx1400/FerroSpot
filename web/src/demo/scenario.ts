@@ -146,6 +146,22 @@ function toCall(s: Scripted, startMs: number, nowMs: number): Call {
   }
 }
 
+/** Every call that started in the hour up to `nowMs`, newest first: the
+ * server's whole history (the `history` topic, #146), as the Activity page
+ * gets it. */
+export function hourAt(nowMs: number): Call[] {
+  const periodMs = PERIOD_S * 1000
+  const from = nowMs - 60 * 60_000
+  const calls: Call[] = []
+  for (let base = Math.floor(nowMs / periodMs) * periodMs; base + periodMs > from; base -= periodMs) {
+    for (const s of SCRIPT) {
+      const start = base + s.at * 1000
+      if (start > from && start <= nowMs) calls.push(toCall(s, start, nowMs))
+    }
+  }
+  return calls.sort((a, b) => Date.parse(b.started) - Date.parse(a.started))
+}
+
 /** The hotspot's state at `nowMs` (milliseconds since the epoch). */
 export function snapshotAt(nowMs: number): Snapshot {
   const periodMs = PERIOD_S * 1000

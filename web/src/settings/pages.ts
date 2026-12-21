@@ -23,8 +23,10 @@ import type { Scale } from './model.ts'
 import { isTable, type Doc } from './toml.ts'
 import GpsTest from '../gps/GpsTest.tsx'
 import HostfilesCredit from './HostfilesCredit.tsx'
+import StationIdWarning from './StationIdWarning.tsx'
 import FrequencySection from './radio/FrequencySection.tsx'
 import StartupSection from './ysf/StartupSection.tsx'
+import { passwordAdvice, passwordHelp } from './networkLogin.ts'
 
 /** A catalogue key without parameters. */
 export type Key = { [K in MessageKey]: keyof Messages[K] extends never ? K : never }[MessageKey]
@@ -43,12 +45,20 @@ export interface FieldSpec {
   mono?: boolean
   /** Slot numbers (1 and 2) as two boxes instead of a list. */
   control?: 'slots'
+  /** A warning of its own under the help, e.g. RadioID's word on a DMR ID. */
+  warning?: ComponentType<import('./Fields.tsx').WarningProps>
   /** Shown only while this holds, e.g. beacon timing only for timed beacons. */
   when?: (doc: Doc, entry?: Doc) => boolean
   autoComplete?: string
   /** The schema's default means "not given" (0° latitude), not a value to
    * reset to: no *Reset to default*. */
   noDefault?: boolean
+  /** Help that depends on the draft, in place of `help`: a network's
+   * password names that network's secret (#440). */
+  helpFor?: (entry?: Doc) => Key
+  /** Warnings under the help (the value is still taken), e.g. a password
+   * BrandMeister refuses (#440). Never quote a secret value in them. */
+  advice?: (value: import('./toml.ts').Value | undefined, entry?: Doc) => Key[]
 }
 
 /** A mode that has settings of its own elsewhere (the `<mode>.enabled`
@@ -66,6 +76,9 @@ export interface SectionSpec {
   fields: FieldSpec[]
   /** Draws this section instead of the generic fields (see the top). */
   render?: ComponentType<import('./Fields.tsx').SectionProps>
+  /** Shown only while this holds, e.g. calibration only for a radio that
+   * has some; hiding never touches the values. */
+  when?: (doc: Doc) => boolean
 }
 
 /** An editable list of tables, e.g. the DMR networks. */
@@ -105,7 +118,7 @@ export const PAGES: readonly PageSpec[] = [
         title: 'settings.station.identityTitle',
         fields: [
           { path: 'station.callsign', label: 'settings.station.callsign', help: 'settings.station.callsignHelp', mono: true, autoComplete: 'off' },
-          { path: 'station.dmr_id', label: 'settings.station.dmrId', help: 'settings.station.dmrIdHelp', mono: true },
+          { path: 'station.dmr_id', label: 'settings.station.dmrId', help: 'settings.station.dmrIdHelp', mono: true, warning: StationIdWarning },
           { path: 'station.description', label: 'settings.station.description', help: 'settings.station.descriptionHelp' },
           { path: 'station.url', label: 'settings.station.url', help: 'settings.station.urlHelp', mono: true },
         ],
@@ -127,6 +140,24 @@ export const PAGES: readonly PageSpec[] = [
           { path: 'station.cw_id.enabled', label: 'settings.cwId.enabled' },
           { path: 'station.cw_id.interval_min', label: 'settings.cwId.interval', unit: 'settings.unit.min', when: on('station.cw_id.enabled') },
           { path: 'station.cw_id.callsign', label: 'settings.cwId.callsign', help: 'settings.cwId.callsignHelp', mono: true, when: on('station.cw_id.enabled') },
+        ],
+      },
+      {
+        // #304: the default for visitors and for browsers that haven't
+        // picked their own in Display settings.
+        title: 'settings.station.lookupTitle',
+        fields: [
+          {
+            path: 'web.lookup',
+            label: 'settings.station.lookup',
+            help: 'settings.station.lookupHelp',
+            options: {
+              qrz: 'settings.station.lookupQrz',
+              hamqth: 'settings.station.lookupHamqth',
+              radioid: 'settings.station.lookupRadioid',
+              off: 'settings.station.lookupOff',
+            },
+          },
         ],
       },
     ],
@@ -170,6 +201,25 @@ export const PAGES: readonly PageSpec[] = [
             options: { standard: 'settings.freq.offsetStandard', custom: 'settings.freq.offsetCustom' },
           },
           { path: 'rf.band_check', label: 'settings.freq.checkTitle', options: { enforce: 'settings.freq.checkEnforce', override: 'settings.freq.checkOverride' } },
+        ],
+      },
+      {
+        // #438: the crystal's error, under the frequencies it corrects. A
+        // serial modem has an offset each way (MMDVM-Host), the SX1255 one
+        // correction for both (m17-gateway); the schema's variant leaves out
+        // the other kind's fields, and a null modem has none to show.
+        title: 'settings.radio.calibrationTitle',
+        intro: 'settings.radio.calibrationIntro',
+        when: (doc) => isTable(doc.modem) && doc.modem.kind !== 'null',
+        fields: [
+          { path: 'modem.rx_offset_hz', label: 'settings.radio.rxOffset', help: 'settings.radio.rxOffsetHelp', unit: 'settings.unit.hz' },
+          { path: 'modem.tx_offset_hz', label: 'settings.radio.txOffset', help: 'settings.radio.txOffsetHelp', unit: 'settings.unit.hz' },
+          {
+            path: 'modem.frequency_correction_hz',
+            label: 'settings.radio.correction',
+            help: 'settings.radio.correctionHelp',
+            unit: 'settings.unit.hz',
+          },
         ],
       },
     ],
@@ -223,8 +273,15 @@ export const PAGES: readonly PageSpec[] = [
             { path: 'enabled', label: 'settings.networks.enabled' },
             { path: 'address', label: 'settings.networks.address', help: 'settings.networks.addressHelp', mono: true },
             { path: 'port', label: 'settings.networks.port' },
-            { path: 'password', label: 'settings.networks.password', help: 'settings.networks.passwordHelp', autoComplete: 'new-password' },
-            { path: 'id', label: 'settings.networks.id', help: 'settings.networks.idHelp', mono: true },
+            {
+              path: 'password',
+              label: 'settings.networks.password',
+              help: 'settings.networks.passwordHelp',
+              helpFor: passwordHelp,
+              advice: passwordAdvice,
+              autoComplete: 'new-password',
+            },
+            { path: 'id', label: 'settings.networks.id', help: 'settings.networks.idHelp', mono: true, warning: StationIdWarning },
             { path: 'pass_all_tg', label: 'settings.networks.passTg', control: 'slots' },
             { path: 'pass_all_pc', label: 'settings.networks.passPc', control: 'slots' },
             { path: 'options', label: 'settings.networks.options', help: 'settings.networks.optionsHelp', mono: true },
@@ -353,9 +410,11 @@ export const sectionMode = (s: AnySection): Mode | undefined => ('list' in s ? s
  * as in the schema). */
 export const modeOn = (doc: Doc, mode: Mode): boolean => on(`${mode}.enabled`)(doc)
 
-/** Whether a section shows for `doc`: it belongs to no mode, or its mode is on. */
+/** Whether a section shows for `doc`: it belongs to no mode, or its mode is
+ * on, and its own condition (`when`) holds. */
 export function sectionShown(s: AnySection, doc: Doc): boolean {
   const mode = sectionMode(s)
+  if ('fields' in s && s.when && !s.when(doc)) return false
   return mode === undefined || modeOn(doc, mode)
 }
 

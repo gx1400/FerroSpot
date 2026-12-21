@@ -22,6 +22,14 @@ export interface SectionProps {
   errors: Map<string, ConfigDiagnostic[]>
 }
 
+/** What a field's own warning (`warning` in pages.ts) is drawn from; `id`
+ * is already in the control's description. */
+export interface WarningProps {
+  id: string
+  path: Path
+  editor: Editor
+}
+
 interface FieldProps {
   spec: FieldSpec
   path: Path
@@ -63,12 +71,17 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
   const kind = setting.secret ? 'secret' : spec.control ?? setting.kind
   const label = t(spec.label)
   const m = fieldMeta({ spec, setting, kind, value, saved: getIn(editor.saved, path), fresh: !!fresh })
-  const hint = spec.help && `${id}-help`
+  const help = spec.helpFor?.(entry) ?? spec.help
+  const hint = help && `${id}-help`
+  const advice = spec.advice?.(value, entry) ?? []
+  const warned = advice.length ? `${id}-advice` : undefined
   const unit = spec.unit && `${id}-unit`
   const err = shown.length ? `${id}-error` : undefined
   const was = m.was !== undefined ? `${id}-was` : undefined
   const dflt = m.default !== undefined ? `${id}-default` : undefined
-  const describedBy = [unit, hint, was, dflt, err].filter(Boolean).join(' ') || undefined
+  const Warning = spec.warning
+  const warn = Warning && `${id}-warn`
+  const describedBy = [unit, hint, warned, warn, was, dflt, err].filter(Boolean).join(' ') || undefined
   const props: ControlProps = { id, spec, path, setting, value, describedBy, invalid: shown.length > 0, onLeave: () => setLeft(true), editor }
   let control: ReactNode
   if (kind === 'boolean') control = <Switch {...props} />
@@ -93,11 +106,18 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
           )}
         </span>
       )}
-      {spec.help && (
+      {help && (
         <span className="detail cfg-help" id={hint}>
-          {t(spec.help)}
+          {t(help)}
         </span>
       )}
+      {warned && (
+        <span className="cfg-warn" id={warned}>
+          <ToneIcon tone="warn" />
+          <span>{advice.map((k) => t(k)).join(' ')}</span>
+        </span>
+      )}
+      {Warning && <Warning id={warn!} path={path} editor={editor} />}
       {(was || dflt) && (
         <span className="cfg-meta">
           {was && (
@@ -198,6 +218,14 @@ function Choice(p: ControlProps) {
   )
 }
 
+/** The on-screen keyboard for a number field. Phone number pads have no
+ * minus key, so a setting that can be negative (a calibration offset,
+ * a longitude) gets the full keyboard. */
+function inputMode(p: ControlProps): 'numeric' | 'decimal' | 'text' {
+  if (p.setting.min === undefined || p.setting.min < 0) return 'text'
+  return p.setting.kind === 'integer' && !p.spec.scale ? 'numeric' : 'decimal'
+}
+
 /** The text a number field shows: what was typed while it can't be read
  * yet, else the value. */
 function NumberInput(p: ControlProps) {
@@ -218,7 +246,7 @@ function NumberInput(p: ControlProps) {
     <input
       {...common(p)}
       type="text"
-      inputMode={p.setting.kind === 'integer' && !p.spec.scale ? 'numeric' : 'decimal'}
+      inputMode={inputMode(p)}
       autoComplete="off"
       spellCheck={false}
       className={p.spec.mono ? 'mono' : undefined}

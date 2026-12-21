@@ -234,6 +234,7 @@ describe('services card', () => {
       },
     })
     render(<App />)
+    // A snapshot without the run state: the card asks REST for it.
     FakeEventSource.last?.emit('snapshot', { status: SNAPSHOT })
     const row = (id: string) => screen.getByTestId(`service-${id}`)
     expect(
@@ -248,17 +249,21 @@ describe('services card', () => {
   })
 
   it('shows services waiting for a config, and hides an unknown broker', async () => {
-    mockFetch({
-      '/api/v1/services': {
-        services: [
-          { name: 'mosquitto', state: 'unknown' },
-          { name: 'mmdvm-host', state: 'waiting_for_config', for_secs: 5 },
-          { name: 'dmrgateway', state: 'off', for_secs: 5 },
-          { name: 'ysfgateway', state: 'starting', for_secs: 1 },
+    mockFetch({})
+    render(<App />)
+    // The run state as the stream sends it (#146).
+    const since = Math.floor(Date.now() / 1000) - 10
+    FakeEventSource.last?.emit('snapshot', {
+      status: SNAPSHOT,
+      services: {
+        run: [
+          { name: 'mosquitto', state: 'unknown', since: null },
+          { name: 'mmdvm-host', state: 'waiting_for_config', since },
+          { name: 'dmrgateway', state: 'off', since },
+          { name: 'ysfgateway', state: 'starting', since },
         ],
       },
     })
-    render(<App />)
     const row = (id: string) => screen.getByTestId(`service-${id}`)
     expect(await within(row('mmdvm-host')).findByText('Waiting for setup')).toBeInTheDocument()
     expect(within(row('dmr-gateway')).getByText('Off')).toBeInTheDocument()
@@ -306,6 +311,24 @@ describe('radio and system split', () => {
       expect(within(system).getByRole('button', { name: 'System health details' })).toHaveAttribute('aria-expanded', 'true'),
     )
     expect(within(screen.getByTestId('config')).getByText('Invalid')).toBeInTheDocument()
+  })
+
+  it('shows a Power row with supply advice once the Pi reported under-voltage (#443)', async () => {
+    mockFetch({})
+    render(<App />)
+    const snapshot = full(SNAPSHOT)
+    FakeEventSource.last?.emit('snapshot', { ...snapshot, health: { ...snapshot.health, under_voltage: 'ok' } })
+    await screen.findByText('All OK')
+    expect(screen.queryByTestId('power')).toBeNull()
+    act(() =>
+      FakeEventSource.last?.emit('health', { status: 'ok', version: '0.1.0', broker_connected: true, under_voltage: 'seen' }),
+    )
+    const row = await screen.findByTestId('power')
+    expect(within(row).getByText('Under-voltage seen')).toBeInTheDocument()
+    expect(row).toHaveTextContent('Use the official 5 V supply (2.5 A for a Zero 2 W or 3B+)')
+    expect(screen.getByText('Power')).toBeInTheDocument()
+    expect(screen.getByTestId('system')).toHaveAttribute('data-degraded', 'true')
+    expect(screen.getByText('1 problem')).toBeInTheDocument()
   })
 
   it('keeps a manual fold until the degraded state changes', async () => {

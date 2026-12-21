@@ -30,7 +30,23 @@ struct Server {
 
 /// A fresh, empty temporary directory for one server's files.
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fsp-e2e-{tag}-{}", std::process::id()));
+    temp_dir_in(&std::env::temp_dir(), tag)
+}
+
+/// [`temp_dir`] in memory where Linux has `/dev/shm`, so the server's check
+/// that rendered files (which hold passwords) stay off disk passes there.
+/// Other systems have no `/proc/self/mounts` and skip that check.
+fn memory_dir(tag: &str) -> PathBuf {
+    let shm = Path::new("/dev/shm");
+    if cfg!(target_os = "linux") && shm.is_dir() {
+        temp_dir_in(shm, tag)
+    } else {
+        temp_dir(tag)
+    }
+}
+
+fn temp_dir_in(base: &Path, tag: &str) -> PathBuf {
+    let dir = base.join(format!("fsp-e2e-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -43,7 +59,8 @@ fn command(dir: &Path, listen: &str, allowed_hosts: &str) -> Command {
         .arg(listen)
         .arg("--allowed-hosts")
         .arg(allowed_hosts)
-        // No config file yet: startup renders nothing and restarts nothing.
+        // No config file unless the test writes one: without one, startup
+        // renders nothing and restarts nothing.
         .arg("--config")
         .arg(dir.join("ferrospot.toml"))
         .arg("--rendered-dir")
@@ -71,7 +88,19 @@ fn command(dir: &Path, listen: &str, allowed_hosts: &str) -> Command {
 
 impl Server {
     fn start(tag: &str, listen: &str, allowed_hosts: &str) -> Self {
-        let dir = temp_dir(tag);
+        Self::spawn(temp_dir(tag), listen, allowed_hosts)
+    }
+
+    /// A server on loopback that starts with `config` on disk, and the
+    /// broker password it renders with.
+    fn start_with_config(tag: &str, config: &str) -> Self {
+        let dir = memory_dir(tag);
+        std::fs::write(dir.join("ferrospot.toml"), config).unwrap();
+        std::fs::write(dir.join("mqtt-internal.pass"), "internal-pw\n").unwrap();
+        Self::spawn(dir, "127.0.0.1:0", "")
+    }
+
+    fn spawn(dir: PathBuf, listen: &str, allowed_hosts: &str) -> Self {
         let mut child = command(&dir, listen, allowed_hosts)
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -353,6 +382,68 @@ fn listening_on_all_interfaces_warns_and_still_accepts_loopback_on_the_bound_por
     let head = String::from_utf8_lossy(&received).to_ascii_lowercase();
     assert!(head.starts_with("http/1.1 200 "), "{head}");
     drop(conn);
+
+    server.sigterm();
+    let status = server.wait_for_exit();
+    assert!(
+        status.success(),
+        "exit status {status}; log: {:#?}",
+        server.log
+    );
+}
+
+/// An existing config whose enabled DMR network has no password, which a
+/// newer image refuses (#457, decision 91): startup renders it with that
+/// network switched off, so `DMRGateway` doesn't abort and the other modes
+/// keep working (NFR-12), and logs that at ERROR without the password. The
+/// server comes up, and the config status (the dashboard's config card and
+/// Settings) names the password and where it comes from.
+#[test]
+fn a_dmr_network_without_a_password_keeps_the_server_up_and_reports_it() {
+    let config = include_str!("../../../examples/ferrospot.toml").replacen(
+        "\n[ysf]\n",
+        "\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n\n[ysf]\n",
+        1,
+    );
+    let mut server = Server::start_with_config("dmr-no-password", &config);
+    let line = server.wait_for_line("has no password");
+    assert!(line.contains("ERROR"), "{line}");
+    assert!(
+        line.contains("DMR network \"BM\" has no password; rendered switched off until one is set"),
+        "{line}"
+    );
+    server.wait_for_line("reconciled rendered files");
+    let addr = server.bound_addr();
+    let ini = std::fs::read_to_string(server.dir.join("rendered/DMRGateway.ini"))
+        .expect("DMRGateway.ini is rendered");
+    assert!(
+        ini.contains("[DMR Network 1]\nEnabled=0\nName=BM\n"),
+        "{ini}"
+    );
+    assert!(
+        server.dir.join("rendered/YSFGateway.ini").exists(),
+        "YSF still renders"
+    );
+    let cookie = create_admin(&mut server, addr.port());
+
+    let mut conn = TcpStream::connect(("127.0.0.1", addr.port())).expect("connect");
+    conn.set_read_timeout(Some(TIMEOUT)).expect("a timeout");
+    write!(
+        conn,
+        "GET /api/v1/config/status HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n",
+        addr.port()
+    )
+    .expect("a request");
+    let mut reply = String::new();
+    conn.read_to_string(&mut reply).expect("a reply");
+    assert!(reply.starts_with("HTTP/1.1 200 "), "{reply}");
+    for part in [
+        "\"valid\":false",
+        "\"path\":\"dmr.networks[0].password\"",
+        "BM: enter your Hotspot Security password from BrandMeister SelfCare.",
+    ] {
+        assert!(reply.contains(part), "{part} not in {reply}");
+    }
 
     server.sigterm();
     let status = server.wait_for_exit();

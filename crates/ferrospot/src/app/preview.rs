@@ -190,6 +190,40 @@ mod tests {
         assert_eq!(s.restarted(), Vec::<String>::new());
     }
 
+    /// #438: a calibration offset reviews as an MMDVM-Host restart, and with
+    /// a call on air it waits like any change that restarts MMDVM-Host.
+    #[tokio::test]
+    async fn a_modem_offset_restarts_mmdvm_host_when_idle() {
+        const DMR_START: &[u8] = br#"{"DMR":{"timestamp":"t1","source":"rf","action":"start","slot":2,"src_id":1000003,"dst_id":91,"group":"yes"}}"#;
+        let s = Setup::applied("api-offset");
+        let services: Arc<dyn crate::apply::Services> = s.services.clone();
+        let state = State::new(s.t.paths.clone(), services);
+        let feed = Arc::clone(&state.feed);
+        let app = router(state);
+        let modem = "[modem]\nkind = \"serial\"\nport = \"/dev/ttyAMA0\"\n";
+        assert!(FULL.contains(modem), "the fixture's modem section");
+        let text = FULL.replace(modem, &format!("{modem}rx_offset_hz = -150\n"));
+        let (status, body) = call(app.clone(), preview_req(text.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        let v = json(&body);
+        assert_eq!(
+            v["changes"],
+            serde_json::json!([{
+                "path": "modem.rx_offset_hz",
+                "kind": "changed",
+                "old": 0,
+                "new": -150,
+                "secret": false,
+            }])
+        );
+        assert_eq!(v["restarts"], serde_json::json!(["mmdvm-host"]));
+        assert_eq!(v["busy"], serde_json::json!([]));
+        feed.apply("mmdvm-host", DMR_START, "t1");
+        let (_, body) = call(app, preview_req(text)).await;
+        assert_eq!(json(&body)["busy"], serde_json::json!(["DMR"]));
+        assert_eq!(s.restarted(), Vec::<String>::new());
+    }
+
     #[tokio::test]
     async fn valid_with_changes() {
         let s = Setup::applied("api-changes");

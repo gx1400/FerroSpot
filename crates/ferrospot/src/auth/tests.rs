@@ -1033,6 +1033,39 @@ async fn viewers_get_less_than_signed_in_users() {
     assert_eq!(r.body["valid"], true, "{}", r.body);
 }
 
+/// The station's lookup default (`[web] lookup`, #304) is in the status
+/// for signed-in users and, while the anonymous view is on, for viewers;
+/// with it off a viewer gets nothing (decision 53).
+#[tokio::test]
+async fn the_station_lookup_default_reaches_viewers_and_users() {
+    let t = TempLayout::new("policy-lookup");
+    std::fs::create_dir_all(t.paths.config.parent().expect("a config dir")).expect("mkdir");
+    std::fs::write(
+        &t.paths.config,
+        format!("{EXAMPLE}\n[web]\nlookup = \"off\"\n"),
+    )
+    .expect("write the config");
+    let (app, auth, cookie, _) = app_with_admin(&t).await;
+
+    let viewer = send(&app, get("/api/v1/status")).await;
+    let user = send(&app, with_cookie(get("/api/v1/status"), &cookie)).await;
+    assert_eq!(viewer.body["station"]["lookup"], "off", "{}", viewer.body);
+    assert_eq!(user.body["station"]["lookup"], "off", "{}", user.body);
+
+    auth.set_anonymous_view(false);
+    let viewer = send(&app, get("/api/v1/status")).await;
+    assert_eq!(viewer.status, StatusCode::UNAUTHORIZED);
+    assert!(viewer.body.get("station").is_none(), "{}", viewer.body);
+    let user = send(&app, with_cookie(get("/api/v1/status"), &cookie)).await;
+    assert_eq!(user.body["station"]["lookup"], "off", "{}", user.body);
+
+    // The example config has none: QRZ.com.
+    let t = with_example("policy-lookup-default");
+    let (app, _, _, _) = app_with_admin(&t).await;
+    let viewer = send(&app, get("/api/v1/status")).await;
+    assert_eq!(viewer.body["station"]["lookup"], "qrz", "{}", viewer.body);
+}
+
 /// The data of the next SSE event of `event` type on `body`.
 async fn next_event(body: &mut Body, event: &str) -> Value {
     let want = format!("event: {event}\n");
@@ -1319,4 +1352,52 @@ async fn an_anonymous_live_stream_ends_when_the_anonymous_view_goes_off() {
         .await
         .expect("the stream ends within a heartbeat");
     assert!(end.is_none());
+}
+
+/// `under_voltage` (#443) in `GET /api/v1/health`: to loopback, a signed-in
+/// user or anyone while the view is open, as the stream's `health` is; never
+/// while it is unknown.
+#[tokio::test]
+async fn health_tells_under_voltage_to_who_sees_the_dashboard() {
+    let t = TempLayout::new("auth-power");
+    let auth = auth();
+    auth.ensure_setup_code();
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    let state = State::with_shutdown(
+        t.paths.clone(),
+        Arc::new(Recorder::default()),
+        rx,
+        Arc::clone(&auth),
+    );
+    let feed = Arc::clone(&state.feed);
+    let app = router(state);
+    let cookie = cookie_of(&create_admin(&app, &auth).await);
+    auth.set_anonymous_view(false);
+    let health = |addr: &str, cookie: Option<&str>| {
+        let req = Request::get("/api/v1/health")
+            .body(Body::empty())
+            .expect("a request");
+        let req = from(addr, req);
+        match cookie {
+            Some(c) => with_cookie(req, c),
+            None => req,
+        }
+    };
+    let local = send(&app, health("127.0.0.1:4000", None)).await;
+    assert!(local.body.get("under_voltage").is_none(), "{}", local.body);
+
+    feed.hub().set_power(crate::power::Power::Seen);
+    let local = send(&app, health("127.0.0.1:4000", None)).await;
+    assert_eq!(local.body["under_voltage"], "seen");
+    let user = send(&app, health("192.168.1.9:4000", Some(&cookie))).await;
+    assert_eq!(user.body["under_voltage"], "seen");
+    let remote = send(&app, health("192.168.1.9:4000", None)).await;
+    assert!(
+        remote.body.get("under_voltage").is_none(),
+        "{}",
+        remote.body
+    );
+    auth.set_anonymous_view(true);
+    let viewer = send(&app, health("192.168.1.9:4000", None)).await;
+    assert_eq!(viewer.body["under_voltage"], "seen");
 }

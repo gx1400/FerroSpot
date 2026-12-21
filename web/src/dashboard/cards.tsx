@@ -33,6 +33,7 @@ import {
   isDegraded,
   modemStatus,
   modeStatus,
+  powerRows,
   summaryStatus,
   type Load,
   type Status,
@@ -68,11 +69,14 @@ import Sparkline from '../tiles/Sparkline.tsx'
 import Stat, { StatGroup } from '../tiles/Stat.tsx'
 import StatusChip from '../tiles/StatusChip.tsx'
 import Tile from '../tiles/Tile.tsx'
-import { modeChips, networkRows, radioFacts, trxState, type Trx } from './tiles.ts'
+import { authFailedNetworks, modeChips, networkRows, radioFacts, trxState, type Trx } from './tiles.ts'
+import { useSignedIn } from '../auth/session.ts'
+import { networkLoginPath } from '../settings/loginLink.ts'
 import ChangeReflector from '../links/ChangeReflector.tsx'
 import ProgramRadioButton from '../program/ProgramRadioButton.tsx'
+import { RETURN_TRAFFIC_HELP, withNoReply } from './parrotReply.ts'
 
-function StatusRow({ label, status, testId }: { label: string; status: Status; testId: string }) {
+function StatusRow({ label, status, testId, action }: { label: string; status: Status; testId: string; action?: ReactNode }) {
   return (
     <div className="status-row">
       <dt>
@@ -81,6 +85,7 @@ function StatusRow({ label, status, testId }: { label: string; status: Status; t
       <dd data-testid={testId} aria-busy={status.tone === 'pending'}>
         <StatusChip tone={status.tone} text={status.text} />
         {status.detail && <bdi className="detail">{status.detail}</bdi>}
+        {action}
       </dd>
     </div>
   )
@@ -295,6 +300,7 @@ export function ActivityCard({
   variant = 'full',
   stale,
   history,
+  knownSince,
 }: {
   feed: FeedOf<Fields<typeof ACTIVITY_FIELDS>>
   variant?: Variant
@@ -302,6 +308,8 @@ export function ActivityCard({
   /** The kept history (activity/history.ts), for a heartbeat bar that
    * reaches further back than the feed's recent calls. */
   history?: readonly Call[]
+  /** When `history` starts to be whole (activity/history.ts, #383). */
+  knownSince?: number
 }) {
   const snapshot = feed.snapshot
   const calls = callsOf(snapshot)
@@ -334,7 +342,7 @@ export function ActivityCard({
         <p className="empty">Radio activity shows here once the live feed reconnects.</p>
       ) : (
         <>
-          <HeartbeatBar calls={history ?? calls} />
+          <HeartbeatBar calls={history ?? calls} knownSince={history ? knownSince : undefined} />
           {variant === 'full' && (
           <div className="chips" role="group" aria-label="Source">
             {FILTERS.map(([id, label]) => (
@@ -636,17 +644,42 @@ export const RadioCard = memo(function RadioCard({
 /** Test ids kept from the first Networks card: `dmr-link`, `ysf-link`. */
 const rowTestId = (id: string) => (id === 'ysf' ? 'ysf-link' : id === 'dmr' ? 'dmr-link' : `dmr-link-${id.slice(4)}`)
 
-/** One row per DMR network and the YSF reflector (#38). */
+/** Quick start §7's advice for a DMR network whose parrot call got nothing
+ * back (#446): opens the docs in a new tab. */
+const noReplyHelp = (
+  <a href={RETURN_TRAFFIC_HELP} target="_blank" rel="noopener noreferrer" data-testid="no-reply-help">
+    {t('dashboard.dmr.noReplyHelp')}
+    <span className="visually-hidden"> {t('lookup.newTab')}</span>
+  </a>
+)
+
+/** The link from a DMR network's *Auth failed* row to its login fields. */
+function loginLink(id: string, failed: Set<string>): ReactNode {
+  const name = id.slice('dmr-'.length)
+  if (!id.startsWith('dmr-') || !failed.has(name)) return undefined
+  return (
+    <Link to={networkLoginPath(name)} data-testid={`${id}-fix`}>
+      {t('dashboard.dmr.checkLogin', { network: name })}
+    </Link>
+  )
+}
+
+/** One row per DMR network and the YSF reflector (#38). `noReply`: the DMR
+ * network whose parrot call got nothing back (#446, parrotReply.ts). */
 export const NetworksCard = memo(function NetworksCard({
   feed,
   variant = 'full',
   stale,
+  noReply,
 }: {
   feed: FeedOf<Fields<typeof NETWORKS_FIELDS>>
   variant?: Variant
   stale?: boolean
+  noReply?: string
 }) {
-  const rows = networkRows(feed.snapshot)
+  const rows = withNoReply(networkRows(feed.snapshot), noReply)
+  // Signed in, *Auth failed* links to that network's login fields (#440).
+  const failed = useSignedIn() ? authFailedNetworks(feed.snapshot) : new Set<string>()
   const collapse = useCardCollapse('networks', rows.some((r) => isDegraded(r.status)))
   return (
     <Tile
@@ -669,7 +702,13 @@ export const NetworksCard = memo(function NetworksCard({
       ) : (
         <dl className="status-list">
           {rows.map((r) => (
-            <StatusRow key={r.id} label={r.label} status={r.status} testId={rowTestId(r.id)} />
+            <StatusRow
+              key={r.id}
+              label={r.label}
+              status={r.status}
+              testId={rowTestId(r.id)}
+              action={loginLink(r.id, failed) ?? (r.id === `dmr-${noReply}` ? noReplyHelp : undefined)}
+            />
           ))}
         </dl>
       )}
@@ -818,6 +857,7 @@ export function HealthCard({
   config,
   feed,
   gps,
+  station,
 }: {
   health: Load<Health>
   /** Absent for an anonymous viewer (decision 53): no Configuration row. */
@@ -825,6 +865,8 @@ export function HealthCard({
   feed: FeedOf<Fields<typeof HEALTH_FIELDS>>
   /** GPS connection, fix and clock rows while `[gps]` is on (#284). */
   gps?: [string, Status, string][]
+  /** The DMR ID row while RadioID disagrees with it (#441, stationId.ts). */
+  station?: [string, Status, string][]
 }) {
   return (
     <SystemHealth
@@ -832,7 +874,9 @@ export function HealthCard({
         ['Backend', healthStatus(health), 'health'],
         ...(config ? [['Configuration', configStatus(config), 'config'] as [string, Status, string]] : []),
         ['Live feed', feedStatus(feed), 'feed'],
+        ...powerRows(health),
         ...(gps ?? []),
+        ...(station ?? []),
       ]}
     />
   )

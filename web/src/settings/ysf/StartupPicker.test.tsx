@@ -1,4 +1,4 @@
-// The YSF startup picker (#353) on Settings → Networks, against the demo's
+// The YSF startup picker (#353) on Settings → Network logins, against the demo's
 // config API and a reflector list: keyboard, free text, the stored value and
 // the host-file line.
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'

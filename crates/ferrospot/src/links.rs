@@ -49,6 +49,7 @@ mod m17;
 pub mod statics;
 mod ysf;
 
+pub use dmr::{PARROT_ID, parrot_routes};
 pub use dstar::dstar_repeater;
 
 #[cfg(test)]
