@@ -1,0 +1,478 @@
+{
+  "dashboard-card-now-dstar-wrong-rpt1-desktop-light": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 28,
+      "incomplete": [
+        "color-contrast"
+      ],
+      "noticeNodes": 43
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 298,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 266-538",
+        "p.[D-Star call from NZ0] 290-538",
+        "button.icon-button.dstar-dismiss[] 510-546"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [],
+    "bar": "Live Hotspot rig-zero Frequency 438.750 MHz Idle · last heard NZ0P/INFO 6 min ago All systems normal",
+    "rows": [
+      0,
+      18
+    ],
+    "lefts": [
+      266,
+      266
+    ]
+  },
+  "dashboard-card-now-dstar-wrong-rpt1-mobile-dark": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 30,
+      "incomplete": [],
+      "noticeNodes": 28
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 284,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 51-309",
+        "p.[D-Star call from NZ0] 75-309",
+        "button.icon-button.dstar-dismiss[] 273-317"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [
+      "div.pager-page:660",
+      "div.card-slot.slot-activity:659",
+      "section.card.tile.activity:659",
+      "div.tile-header:642",
+      "h2.:412",
+      "button.icon-button.tile-toggle:652",
+      "svg.icon:640",
+      "path.:635",
+      "div.tile-body:642",
+      "div.tile-body-inner:646",
+      "div.heartbeat:642",
+      "p.heartbeat-summary:642"
+    ],
+    "bar": "Live Hotspot rig-zero Idle Status: Healthy +2 , 2 more",
+    "rows": [
+      0,
+      22
+    ],
+    "lefts": [
+      51,
+      51
+    ]
+  },
+  "dashboard-card-now-dstar-not-repeater-desktop-dark": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 28,
+      "incomplete": [
+        "color-contrast"
+      ],
+      "noticeNodes": 42
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 298,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 266-538",
+        "p.[D-Star call from NZ0] 290-538",
+        "button.icon-button.dstar-dismiss[] 510-546"
+      ],
+      "fieldScroll": [
+        0
+      ]
+    },
+    "offenders": [],
+    "bar": "Live Hotspot rig-zero Frequency 438.750 MHz Idle · last heard NZ0P/INFO 6 min ago All systems normal",
+    "rows": [
+      18
+    ],
+    "lefts": [
+      266
+    ]
+  },
+  "extra-wrong-rpt1-desktop-dark": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 28,
+      "incomplete": [
+        "color-contrast"
+      ],
+      "noticeNodes": 43
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 298,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 266-538",
+        "p.[D-Star call from NZ0] 290-538",
+        "button.icon-button.dstar-dismiss[] 510-546"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [],
+    "bar": "Live Hotspot rig-zero Frequency 438.750 MHz Idle · last heard NZ0P/INFO 6 min ago All systems normal",
+    "rows": [
+      0,
+      18
+    ],
+    "lefts": [
+      266,
+      266
+    ]
+  },
+  "extra-not-repeater-desktop-light": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 28,
+      "incomplete": [
+        "color-contrast"
+      ],
+      "noticeNodes": 42
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 298,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 266-538",
+        "p.[D-Star call from NZ0] 290-538",
+        "button.icon-button.dstar-dismiss[] 510-546"
+      ],
+      "fieldScroll": [
+        0
+      ]
+    },
+    "offenders": [],
+    "bar": "Live Hotspot rig-zero Frequency 438.750 MHz Idle · last heard NZ0P/INFO 6 min ago All systems normal",
+    "rows": [
+      18
+    ],
+    "lefts": [
+      266
+    ]
+  },
+  "extra-forced-colors": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 28,
+      "incomplete": [
+        "color-contrast"
+      ],
+      "noticeNodes": 43
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 298,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 266-538",
+        "p.[D-Star call from NZ0] 290-538",
+        "button.icon-button.dstar-dismiss[] 510-546"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [],
+    "bar": "Live Hotspot rig-zero Frequency 438.750 MHz Idle · last heard NZ0P/INFO 6 min ago All systems normal",
+    "rows": [
+      0,
+      18
+    ],
+    "lefts": [
+      266,
+      266
+    ]
+  },
+  "extra-copied-mobile": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 30,
+      "incomplete": [],
+      "noticeNodes": 28
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 284,
+      "underWhat": [
+        "P[D-Star call from]"
+      ],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 51-309",
+        "p.[D-Star call from NZ0] 75-309",
+        "button.icon-button.dstar-dismiss[] 273-317"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [
+      "div.pager-page:660",
+      "div.card-slot.slot-activity:659",
+      "section.card.tile.activity:659",
+      "div.tile-header:642",
+      "h2.:412",
+      "button.icon-button.tile-toggle:652",
+      "svg.icon:640",
+      "path.:635",
+      "div.tile-body:642",
+      "div.tile-body-inner:646",
+      "div.heartbeat:642",
+      "p.heartbeat-summary:642"
+    ],
+    "bar": "Live Hotspot rig-zero Idle Status: Healthy +2 , 2 more",
+    "rows": [
+      0,
+      13
+    ],
+    "lefts": [
+      51,
+      51
+    ]
+  },
+  "extra-pseudo-360": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 30,
+      "incomplete": [],
+      "noticeNodes": 28
+    },
+    "sideways": 0,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 12,
+      "spill": -1,
+      "pastBorder": -13,
+      "underDismiss": 1,
+      "width": 284,
+      "underWhat": [
+        "P[[D-Star call fro]"
+      ],
+      "over": [
+        "div.dstar-notice-head[[D-Star call from ~~] 51-309",
+        "p.[[D-Star call from ~~] 75-309",
+        "button.icon-button.dstar-dismiss[] 273-317"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [
+      "div.pager-page:660",
+      "div.card-slot.slot-activity:659",
+      "section.card.tile.activity:659",
+      "div.tile-header:642",
+      "h2.:412",
+      "button.icon-button.tile-toggle:652",
+      "svg.icon:640",
+      "path.:635",
+      "div.tile-body:642",
+      "div.tile-body-inner:646",
+      "div.heartbeat:642",
+      "p.heartbeat-summary:642"
+    ],
+    "bar": "Live Hotspot rig-zero Idle Status: Healthy +2 , 2 more",
+    "rows": [
+      0,
+      22
+    ],
+    "lefts": [
+      51,
+      51
+    ]
+  },
+  "extra-wrong-rpt1-320-text200": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 30,
+      "incomplete": [],
+      "noticeNodes": 23
+    },
+    "sideways": 270,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 24,
+      "spill": 15,
+      "pastBorder": -9,
+      "underDismiss": 0,
+      "width": 172,
+      "underWhat": [],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 99-221",
+        "p.[D-Star call from NZ0] 99-221",
+        "dl.dstar-facts[Your radio sentNZ0P ] 83-237",
+        "div.[Your radio sentNZ0P ] 83-237",
+        "dt.[Your radio sent] 83-237",
+        "dd.[NZ0P  B NZ0P + 2 spa] 83-237",
+        "span.dsf-row[NZ0P  B ] 83-237",
+        "bdi.call-field[NZ0P  B ] 83-232",
+        "span.call-space[ ] 213-232",
+        "span.detail.call-spelled[NZ0P + 2 spaces + B ] 83-237"
+      ],
+      "fieldScroll": [
+        0,
+        0
+      ]
+    },
+    "offenders": [
+      "aside.sidebar:590",
+      "nav.site-nav:590",
+      "li.:356",
+      "a.:356",
+      "span.nav-label:343",
+      "li.:473",
+      "a.:473",
+      "svg.icon:434",
+      "path.:431",
+      "path.:431",
+      "path.:405",
+      "path.:405"
+    ],
+    "bar": "Live Hotspot rig-zero Idle Status: Healthy +2 , 2 more",
+    "rows": [
+      0,
+      104
+    ],
+    "lefts": [
+      83,
+      83
+    ]
+  },
+  "extra-not-repeater-320-text200": {
+    "axe": {
+      "version": "4.14.1",
+      "violations": [],
+      "passes": 30,
+      "incomplete": [],
+      "noticeNodes": 23
+    },
+    "sideways": 270,
+    "notice": {
+      "scroll": 0,
+      "padEnd": 24,
+      "spill": 15,
+      "pastBorder": -9,
+      "underDismiss": 0,
+      "width": 172,
+      "underWhat": [],
+      "over": [
+        "div.dstar-notice-head[D-Star call from NZ0] 99-221",
+        "p.[D-Star call from NZ0] 99-221",
+        "dl.dstar-facts[RPT1 (repeater)NZ0P ] 83-237",
+        "div.[RPT1 (repeater)NZ0P ] 83-237",
+        "dt.[RPT1 (repeater)] 83-237",
+        "dd.[NZ0P   BCopy RPT1NZ0] 83-237",
+        "span.dsf-row[NZ0P   BCopy RPT1] 83-237",
+        "bdi.call-field[NZ0P   B] 83-232",
+        "span.[B] 213-232",
+        "span.detail.call-copied[] 224-224"
+      ],
+      "fieldScroll": [
+        0
+      ]
+    },
+    "offenders": [
+      "aside.sidebar:590",
+      "nav.site-nav:590",
+      "li.:356",
+      "a.:356",
+      "span.nav-label:343",
+      "li.:473",
+      "a.:473",
+      "svg.icon:434",
+      "path.:431",
+      "path.:431",
+      "path.:405",
+      "path.:405"
+    ],
+    "bar": "Live Hotspot rig-zero Idle Status: Healthy +2 , 2 more",
+    "rows": [
+      104
+    ],
+    "lefts": [
+      83
+    ]
+  }
+}
