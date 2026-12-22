@@ -11,6 +11,7 @@
 pub mod device;
 pub mod frame;
 pub mod link;
+pub mod recording;
 
 use std::net::{SocketAddr, UdpSocket};
 use std::path::PathBuf;
@@ -20,6 +21,7 @@ use anyhow::Context as _;
 
 use device::{Device, Fault, Outage, Protocol, Settings};
 use link::{Peer, Pty};
+use recording::Recorder;
 
 /// Longest `--description`. With [`SIM_SUFFIX`] it still fits a short
 /// version reply of either protocol.
@@ -70,6 +72,10 @@ pub struct Options {
     /// Answer again after this many seconds of silence (default: never).
     #[arg(long, value_name = "SECONDS", value_parser = seconds, requires = "silent_after")]
     silent_for: Option<Duration>,
+    /// Write every frame to and from the host to this new capture file
+    /// (`serial` records; an existing file is never overwritten).
+    #[arg(long, value_name = "FILE")]
+    record: Option<PathBuf>,
 }
 
 fn seconds(arg: &str) -> Result<Duration, String> {
@@ -120,6 +126,12 @@ fn exposure(addr: SocketAddr, peer: Option<Peer>) -> Option<&'static str> {
 /// Run the modem. Only returns if the link fails.
 pub fn run(options: &Options) -> anyhow::Result<()> {
     let device = Device::new(settings(options));
+    let recorder = match &options.record {
+        Some(path) => {
+            Some(Recorder::create(path).with_context(|| format!("creating {}", path.display()))?)
+        }
+        None => None,
+    };
     if let Some(addr) = options.udp {
         let socket = UdpSocket::bind(addr).with_context(|| format!("binding UDP {addr}"))?;
         if let Some(warning) = exposure(addr, options.peer) {
@@ -129,7 +141,7 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
             .peer
             .map_or_else(|| "any".to_owned(), |p| p.to_string());
         tracing::info!(addr = %socket.local_addr()?, %peer, "modem listening on UDP");
-        return link::serve_udp(&socket, device, options.peer).context("modem UDP link");
+        return link::serve_udp(&socket, device, options.peer, recorder).context("modem UDP link");
     }
     let pty = Pty::open().context("opening a pseudo-terminal")?;
     if let Some(path) = &options.link {
@@ -137,7 +149,7 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
             .with_context(|| format!("linking {}", path.display()))?;
     }
     tracing::info!(port = %pty.path().display(), "modem listening on a pseudo-terminal");
-    pty.serve(device).context("modem pseudo-terminal")
+    pty.serve(device, recorder).context("modem pseudo-terminal")
 }
 
 #[cfg(test)]
@@ -284,6 +296,67 @@ mod tests {
         // A bind that fails is reported, not served.
         let options = parse(&["--udp", "192.0.2.1:3334"]).unwrap();
         assert!(run(&options).is_err());
+    }
+
+    #[test]
+    fn run_records_the_frames_it_serves() {
+        let dir =
+            std::env::temp_dir().join(format!("ferrospot-sim-run-rec-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("serial.jsonl");
+        let reply = version_over_udp(&["--record", path.to_str().unwrap()]);
+        let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        let records = crate::capture::read(file).unwrap();
+        // Written before the reply went out, so it ends with that reply.
+        let last = records.last().unwrap();
+        assert_eq!(
+            last.event,
+            crate::capture::Event::Serial {
+                dir: crate::capture::Direction::FromModem,
+                frame: reply,
+            }
+        );
+        // The capture now exists: a second run refuses to overwrite it.
+        let again = parse(&["--record", path.to_str().unwrap()]).unwrap();
+        let err = run(&again).unwrap_err();
+        assert!(format!("{err:#}").starts_with("creating "), "{err:#}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn run_records_a_pty_session_at_the_link_path() {
+        use std::io::{Read as _, Write as _};
+        let dir =
+            std::env::temp_dir().join(format!("ferrospot-sim-run-pty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (link, path) = (dir.join("modem"), dir.join("serial.jsonl"));
+        let options = parse(&[
+            "--link",
+            link.to_str().unwrap(),
+            "--record",
+            path.to_str().unwrap(),
+        ])
+        .unwrap();
+        std::thread::spawn(move || run(&options));
+        for _ in 0..500 {
+            if link.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut host = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&link)
+            .unwrap();
+        host.write_all(&[0xE0, 3, device::kind::GET_VERSION])
+            .unwrap();
+        let mut reply = vec![0; 4 + DEFAULT_DESCRIPTION.len()];
+        host.read_exact(&mut reply).unwrap();
+        // Flushed before the reply was written.
+        let file = std::io::BufReader::new(std::fs::File::open(&path).unwrap());
+        assert_eq!(crate::capture::read(file).unwrap().len(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
