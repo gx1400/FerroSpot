@@ -1,0 +1,15 @@
+# The fake modem (protocol 1, default description) recorded with `ferrospot-sim modem --udp 127.0.0.1:33340 --record`
+# while a host sent the open sequence MMDVM-Host uses: version, frequency, configuration, mode, then status polls.
+# Synthetic, not real hardware: recordings from a rig follow in a later card.
+{"t":1.001137,"kind":"serial","dir":"to_modem","frame":"e00300"}
+{"t":1.001137,"kind":"serial","dir":"from_modem","frame":"e01d0001466572726f53706f742073696d756c61746564206d6f64656d"}
+{"t":1.252493,"kind":"serial","dir":"to_modem","frame":"e00d0400808e271a808e271a64"}
+{"t":1.252493,"kind":"serial","dir":"from_modem","frame":"e0047004"}
+{"t":1.50452,"kind":"serial","dir":"to_modem","frame":"e01a0200060a0080800100808080808080808080048080050500"}
+{"t":1.50452,"kind":"serial","dir":"from_modem","frame":"e0047002"}
+{"t":1.757047,"kind":"serial","dir":"to_modem","frame":"e0040302"}
+{"t":1.757047,"kind":"serial","dir":"from_modem","frame":"e0047003"}
+{"t":2.008139,"kind":"serial","dir":"to_modem","frame":"e00301"}
+{"t":2.008139,"kind":"serial","dir":"from_modem","frame":"e00d010602003214140a0a0a0a"}
+{"t":2.259231,"kind":"serial","dir":"to_modem","frame":"e00301"}
+{"t":2.259231,"kind":"serial","dir":"from_modem","frame":"e00d010602003214140a0a0a0a"}

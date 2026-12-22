@@ -20,8 +20,8 @@ use std::time::Duration;
 use anyhow::Context as _;
 
 use device::{Device, Fault, Outage, Protocol, Settings};
-use link::{Peer, Pty};
-use recording::Recorder;
+use link::{Peer, Pty, Responder};
+use recording::{Recorder, Replay};
 
 /// Longest `--description`. With [`SIM_SUFFIX`] it still fits a short
 /// version reply of either protocol.
@@ -76,6 +76,11 @@ pub struct Options {
     /// (`serial` records; an existing file is never overwritten).
     #[arg(long, value_name = "FILE")]
     record: Option<PathBuf>,
+    /// Answer with the replies recorded in this capture instead of
+    /// simulating a modem: each request gets what followed the same kind of
+    /// request in the recording, in order.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["protocol", "description", "fault", "silent_after"])]
+    replay: Option<PathBuf>,
 }
 
 fn seconds(arg: &str) -> Result<Duration, String> {
@@ -125,7 +130,10 @@ fn exposure(addr: SocketAddr, peer: Option<Peer>) -> Option<&'static str> {
 
 /// Run the modem. Only returns if the link fails.
 pub fn run(options: &Options) -> anyhow::Result<()> {
-    let device = Device::new(settings(options));
+    let responder: Responder = match &options.replay {
+        Some(path) => Replay::load(path)?.into(),
+        None => Device::new(settings(options)).into(),
+    };
     let recorder = match &options.record {
         Some(path) => {
             Some(Recorder::create(path).with_context(|| format!("creating {}", path.display()))?)
@@ -141,7 +149,8 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
             .peer
             .map_or_else(|| "any".to_owned(), |p| p.to_string());
         tracing::info!(addr = %socket.local_addr()?, %peer, "modem listening on UDP");
-        return link::serve_udp(&socket, device, options.peer, recorder).context("modem UDP link");
+        return link::serve_udp(&socket, responder, options.peer, recorder)
+            .context("modem UDP link");
     }
     let pty = Pty::open().context("opening a pseudo-terminal")?;
     if let Some(path) = &options.link {
@@ -149,7 +158,8 @@ pub fn run(options: &Options) -> anyhow::Result<()> {
             .with_context(|| format!("linking {}", path.display()))?;
     }
     tracing::info!(port = %pty.path().display(), "modem listening on a pseudo-terminal");
-    pty.serve(device, recorder).context("modem pseudo-terminal")
+    pty.serve(responder, recorder)
+        .context("modem pseudo-terminal")
 }
 
 #[cfg(test)]
