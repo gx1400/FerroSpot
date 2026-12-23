@@ -3,11 +3,11 @@
 // and Modes follow UI criteria 12 and 13 exactly.
 import { describe, expect, it } from 'vitest'
 import { t } from '../i18n/index.ts'
-import { PAGES, pageSpec, type FieldSpec, type Key, type PageSpec } from './pages.ts'
+import { PAGES, pageSpec, type FieldSpec, type Key, type PageSpec, type SectionSpec } from './pages.ts'
 
-/** Pages not converted yet: #570 (Radio, Screen, GPS) and #571 (Network
- * logins, MQTT, Host files) empty this list. */
-const NOT_CONVERTED: readonly string[] = ['radio', 'networks', 'mqtt', 'hostfiles', 'screen', 'gps']
+/** Pages not converted yet: #571 (Network logins, MQTT, Host files)
+ * empties this list. */
+const NOT_CONVERTED: readonly string[] = ['networks', 'mqtt', 'hostfiles']
 
 /** Every help line over 100 and tip over 240 characters; the help lines of
  * pages in `skip` are not checked yet, their tips are. */
@@ -27,11 +27,10 @@ function tooLong(pages: readonly PageSpec[], skip: readonly string[], say: (k: K
 }
 
 describe('help text', () => {
-  it('lists only real pages as not converted, and never Station or Modes', () => {
+  it('lists only real pages as not converted, and never a converted one', () => {
     const pages = PAGES.map((p) => p.page)
     for (const p of NOT_CONVERTED) expect(pages).toContain(p)
-    expect(NOT_CONVERTED).not.toContain('station')
-    expect(NOT_CONVERTED).not.toContain('modes')
+    for (const p of ['station', 'modes', 'radio', 'screen', 'gps']) expect(NOT_CONVERTED).not.toContain(p)
   })
 
   it('keeps static lines to 100 characters and tips to 240', () => {
@@ -126,5 +125,64 @@ describe('Modes (UI criterion 13)', () => {
       help: null,
       tip: 'Sent to the reflector, for example 20;21;. Leave empty if your reflector needs none.',
     })
+  })
+})
+
+const sectionOf = (page: string, title: Key) => pageSpec(page)!.sections.find((s) => !('list' in s) && s.title === title) as SectionSpec
+
+describe('Radio (UI criteria 1 to 5, #570)', () => {
+  it('says the calibration intro once, with the procedure behind How to calibrate', () => {
+    const cal = sectionOf('radio', 'settings.radio.calibrationTitle')
+    expect(t(cal.intro!)).toBe("Corrects the radio's crystal. Most hotspots need 0.")
+    expect(t(cal.details!.summary)).toBe('How to calibrate')
+    const procedure = cal.details!.paragraphs.map((k) => t(k)).join(' ')
+    expect(procedure).toMatch(/try -100 first; if it gets worse, try \+100/)
+    expect(procedure).toMatch(/MMDVMCal/)
+    for (const path of ['modem.rx_offset_hz', 'modem.tx_offset_hz', 'modem.frequency_correction_hz']) {
+      expect(shown('radio', path)).toMatchObject({ help: null, tip: null })
+    }
+  })
+
+  it('keeps the port help', () => {
+    expect(shown('radio', 'modem.port').help).toBe('For example /dev/ttyAMA0 for a hat, or /dev/serial/by-id/… for USB.')
+  })
+
+  it('has the duplex, region and band-check words of the criteria', () => {
+    expect(t('settings.freq.duplexOn')).toBe('Separate receive and transmit frequencies. Needs a duplex board.')
+    expect(t('settings.freq.duplexOff')).toBe('One frequency for receive and transmit.')
+    expect(t('settings.freq.regionTip')).toBe("Where the hotspot is. The band check and the standard offsets follow this region's band plan.")
+    expect(t('settings.freq.checkOn', { region: 'ITU Region 1' })).toBe('Both frequencies must be in an amateur band of ITU Region 1.')
+  })
+})
+
+describe('Screen (UI criterion 6, #570)', () => {
+  it('has exactly the lines and tips of the criteria', () => {
+    expect(shown('screen', 'display.brightness')).toMatchObject({ help: "0 keeps the screen's own.", tip: null })
+    expect(shown('screen', 'display.idle_brightness')).toEqual({ label: 'Backlight while idle', help: null, tip: null })
+    expect(shown('screen', 'display.rotate')).toEqual({ label: 'Upside down', help: null, tip: null })
+    expect(shown('screen', 'display.sleep_when_idle')).toMatchObject({ help: '0 never sleeps.', tip: null })
+    expect(shown('screen', 'display.screen_layout')).toMatchObject({
+      help: null,
+      tip: 'The WPSD screens need ON7LDS DIY for the IP address, CPU temperature and frequencies.',
+    })
+    expect(shown('screen', 'display.logo_screensaver')).toMatchObject({ help: null, tip: 'With scrolling on, this spares the OLED from burn-in.' })
+    // Both brightness fields (OLED contrast, Nextion backlight %) share the path.
+    const percent = fieldsOf('screen').filter((f) => f.unit === 'settings.unit.percent')
+    expect(percent).toHaveLength(2)
+    for (const f of percent) expect(f.help).toBeUndefined()
+  })
+})
+
+describe('GPS (UI criterion 7, #570)', () => {
+  it('has exactly the lines and tips of the criteria', () => {
+    const [server] = pageSpec('gps')!.sections
+    expect('intro' in server! && t(server.intro!)).toBe("Position and time from a gpsd server. The hotspot's clock is checked, never set.")
+    expect(shown('gps', 'gps.host')).toEqual({ label: 'gpsd host', help: null, tip: null })
+    expect(shown('gps', 'gps.device')).toMatchObject({ help: 'Only when gpsd serves several receivers. Empty uses any.', tip: null })
+    expect(shown('gps', 'gps.sky_card')).toMatchObject({
+      help: null,
+      tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still fold or hide it in its display settings.',
+    })
+    expect(shown('gps', 'gps.location_precision').help).toBe('Signed-in users always see it exactly.')
   })
 })

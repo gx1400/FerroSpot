@@ -132,6 +132,25 @@ describe('a section with a tip', () => {
   })
 })
 
+describe('a section without a title (#570)', () => {
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  it('still says its intro and its disclosure, before the fields', () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    render(
+      <SectionFrame intro="gps.settings.intro" details={{ summary: 'settings.radio.calibrationHow', paragraphs: ['settings.radio.calibrationExact'] }}>
+        <p>fields</p>
+      </SectionFrame>,
+    )
+    const intro = screen.getByText("Position and time from a gpsd server. The hotspot's clock is checked, never set.")
+    const how = screen.getByText('How to calibrate').closest('details')!
+    expect(how).not.toHaveAttribute('open')
+    expect(intro.compareDocumentPosition(how) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(how.compareDocumentPosition(screen.getByText('fields')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('region')).not.toBeInTheDocument()
+  })
+})
+
 describe('a variant switch', () => {
   it('keeps a per-variant setting only for its own variant, and starts a missing table on its default', () => {
     show(TYPE, {})

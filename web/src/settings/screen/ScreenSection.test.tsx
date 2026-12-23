@@ -25,7 +25,9 @@ async function settle() {
 
 /** The labels of the fields on the page, top to bottom. */
 const labels = () =>
-  [...document.querySelectorAll('.cfg-section .cfg-field > label, .cfg-section .cfg-field > .cfg-label')].map((l) => l.textContent)
+  [
+    ...document.querySelectorAll('.cfg-section .cfg-field > label, .cfg-section .cfg-field > .cfg-label-row > label, .cfg-section .cfg-field > .cfg-label'),
+  ].map((l) => l.textContent)
 
 const withDisplay = (table: string) => setDemoConfig(`${DEMO_CONFIG}\n[display]\n${table}\n`)
 
@@ -52,6 +54,27 @@ afterEach(() => {
 })
 
 describe('Settings → Screen', () => {
+  it('still says a backlight over 100 % is out of range, without the range line (#570)', async () => {
+    withDisplay('type = "nextion"')
+    render(<Settings page="screen" />)
+    const idle = await screen.findByLabelText('Backlight while idle')
+    expect(idle).not.toHaveAccessibleDescription(/0 to 100/)
+    fireEvent.change(idle, { target: { value: '150' } })
+    fireEvent.blur(idle)
+    await settle()
+    expect(idle).toHaveAttribute('aria-invalid', 'true')
+    expect(idle).toHaveAccessibleDescription(/0 to 100 \(%\)/)
+  })
+
+  it('puts the layout and logo text behind their (i)', async () => {
+    withDisplay('type = "oled"')
+    render(<Settings page="screen" />)
+    await screen.findByLabelText('Logo while idle')
+    expect(screen.queryByText(/burn-in/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Logo while idle' }))
+    expect(screen.getByText('With scrolling on, this spares the OLED from burn-in.')).toBeInTheDocument()
+  })
+
   it('starts with the screen type in words, and says when there is none', async () => {
     render(<Settings page="screen" />)
     const type = await screen.findByLabelText('Screen type')
@@ -77,7 +100,7 @@ describe('Settings → Screen', () => {
     expect(within(model).getAllByRole('option').map((o) => o.textContent)).toEqual(['0.96″ SSD1306', '1.3″ SH1106'])
     expect(within(model).getAllByRole('option')[0]).toHaveAttribute('translate', 'no')
     expect(model).toHaveDisplayValue('0.96″ SSD1306')
-    expect(screen.getByLabelText('Brightness')).toHaveAccessibleDescription("1 to 255. 0 keeps the screen's own.")
+    expect(screen.getByLabelText('Brightness')).toHaveAccessibleDescription("0 keeps the screen's own.")
     expect(screen.getByRole('switch', { name: 'Logo while idle' })).toBeChecked()
     // The note sits right under the model, an icon and words.
     const note = screen.getByTestId('screen-i2c-note')
@@ -132,7 +155,9 @@ describe('Settings → Screen', () => {
     ])
     // The OLED's contrast 120 isn't a backlight of 120 %.
     expect(screen.getByLabelText('Backlight during a call')).toHaveValue('50')
-    expect(screen.getByLabelText('Backlight during a call')).toHaveAccessibleDescription(/^% 0 to 100\./)
+    // The unit says it; no "0 to 100." line (#570).
+    expect(screen.getByLabelText('Backlight during a call')).toHaveAccessibleDescription(/^%/)
+    expect(screen.getByLabelText('Backlight during a call')).not.toHaveAccessibleDescription(/0 to 100/)
     const group = screen.getByRole('radiogroup', { name: 'Connected to' })
     const header = within(group).getByRole('radio', { name: "The modem's Nextion header (MMDVM_HS hats)" })
     expect(header).toBeChecked()
@@ -140,7 +165,11 @@ describe('Settings → Screen', () => {
     const layout = screen.getByLabelText('Screen layout')
     expect(within(layout).getAllByRole('option').map((o) => o.textContent)).toEqual(['G4KLX', 'ON7LDS', 'ON7LDS DIY (WPSD screens)'])
     expect(layout).toHaveDisplayValue('ON7LDS DIY (WPSD screens)')
-    expect(layout).toHaveAccessibleDescription(/need ON7LDS DIY for the IP address/)
+    // Its words are behind the (i) (#570).
+    expect(layout).not.toHaveAccessibleDescription(/ON7LDS DIY/)
+    fireEvent.click(screen.getByRole('button', { name: 'About Screen layout' }))
+    expect(screen.getByText(/need ON7LDS DIY for the IP address/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Screen layout' }))
 
     // Its own serial port: the device and its speed.
     fireEvent.click(within(group).getByRole('radio', { name: 'Its own serial port' }))

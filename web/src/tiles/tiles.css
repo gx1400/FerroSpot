@@ -152,6 +152,59 @@
   background: var(--hover);
 }
 
+/* The modes that are off (#415, dashboard/OffModes.tsx): one quiet row of
+ * neutral pills at muted contrast (`muted` on `hover` passes 4.5:1 in both
+ * themes, contrast.ts). It wraps on a phone, never scrolls sideways. */
+.off-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.off-row ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.off-row li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.off-name {
+  display: inline-flex;
+}
+
+.off-row .pill[data-tone='neutral'] {
+  color: var(--muted);
+}
+
+/* A linked pill is a target of at least 24×24 CSS px (WCAG 2.5.8). */
+.off-row a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+  min-width: var(--target-min);
+  border-radius: var(--radius-pill);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .off-row a:hover .pill {
+    color: var(--fg);
+  }
+}
+
 .tile-body {
   display: grid;
   grid-template-rows: 1fr;

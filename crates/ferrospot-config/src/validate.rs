@@ -32,6 +32,8 @@ const MAX_YSF_OPTIONS_BYTES: usize = 36;
 /// so this is a byte limit: a non-ASCII character takes 2 to 4 of them.
 const MAX_DMR_OPTIONS_BYTES: usize = 291;
 const MAX_DMR_NETWORKS: usize = 16;
+/// A `BrandMeister` API key (a JWT, about 400 characters in 2026).
+const MAX_API_KEY_BYTES: usize = 2048;
 const MAX_REWRITE_RULES: usize = 128;
 /// Maximum elements in a `tg_dyn_rewrite` entry (6 required + up to 36
 /// excluded TGs). Even with `u32::MAX` (10 digits) for every element,
@@ -141,6 +143,9 @@ pub fn validate(config: &Config) -> Vec<ValidationError> {
         .take(MAX_DMR_NETWORKS)
         .enumerate()
     {
+        // The key is a secret stored whether DMR is on or off: its shape,
+        // network and HTTPS are checked either way (decision 116).
+        validate_api_key(i, net, &config.dmr.brandmeister_api, &mut errors);
         if !config.dmr.enabled {
             // DMRGateway isn't rendered and the station facts leave DMR out,
             // so only what guards the stored file is checked (#356).
@@ -764,6 +769,29 @@ fn validate_dmr_network(
     validate_dmr_rewrites(i, net, errors);
 }
 
+/// Network `i`'s `BrandMeister` API key, sent to `api` (decision 116).
+fn validate_api_key(i: usize, net: &DmrNetwork, api: &str, errors: &mut Vec<ValidationError>) {
+    let Some(key) = net.api_key.as_deref() else {
+        return;
+    };
+    let message = if key.is_empty()
+        || key.len() > MAX_API_KEY_BYTES
+        || !key.bytes().all(|b| b.is_ascii_graphic())
+    {
+        "must be 1-2048 visible ASCII characters: paste the key from BrandMeister SelfCare as it is"
+    } else if !net.is_brandmeister() {
+        "only a BrandMeister network takes an API key: remove it from this network"
+    } else if HttpUrl::parse(api).is_ok_and(|u| !u.may_carry_secrets()) {
+        "is only sent over HTTPS: make dmr.brandmeister_api an https:// address"
+    } else {
+        return;
+    };
+    errors.push(ValidationError::new(
+        &format!("dmr.networks[{i}].api_key"),
+        message,
+    ));
+}
+
 /// How [`password_needed`]'s message ends, so the diagnostic can give it its
 /// own hint.
 pub(crate) const PASSWORD_NEEDED_END: &str = "DMRGateway can't start a network without one.";
@@ -1365,6 +1393,104 @@ mod tests {
         assert_eq!(errors[0].path, "dmr.brandmeister_api");
     }
 
+    /// The API key: its shape, a `BrandMeister` network, and HTTPS (or
+    /// this machine) to send it over. No message quotes it.
+    #[test]
+    fn an_api_key_is_checked_without_being_quoted() {
+        let mut c = valid();
+        c.dmr.enabled = true;
+        let mut bm = network("BM");
+        bm.address = "3102.master.brandmeister.network".into();
+        c.dmr.networks = vec![bm];
+        let error = |c: &Config| -> Option<String> {
+            let errors = validate(c);
+            assert!(errors.len() <= 1, "{errors:?}");
+            let e = errors.first()?;
+            assert_eq!(e.path, "dmr.networks[0].api_key");
+            assert!(!e.message.contains("planted"), "{e}");
+            Some(e.message.clone())
+        };
+        for (key, api, address, problem) in [
+            (
+                "planted.jwt-key_1",
+                "https://api.brandmeister.network/v2",
+                "",
+                None,
+            ),
+            ("planted", "http://127.0.0.1:9/v2", "", None),
+            ("planted", "http://localhost/v2", "", None),
+            ("", "", "", Some("visible ASCII")),
+            ("planted key", "", "", Some("visible ASCII")),
+            ("planted\n", "", "", Some("visible ASCII")),
+            (
+                "planted",
+                "",
+                "tgif.example.net",
+                Some("only a BrandMeister"),
+            ),
+            (
+                "planted",
+                "http://api.brandmeister.network/v2",
+                "",
+                Some("HTTPS"),
+            ),
+        ] {
+            c.dmr.networks[0].api_key = Some(key.to_owned());
+            if !api.is_empty() {
+                c.dmr.brandmeister_api = api.into();
+            }
+            if !address.is_empty() {
+                c.dmr.networks[0].address = address.into();
+            }
+            let got = error(&c);
+            assert_eq!(got.is_some(), problem.is_some(), "{key} {api}: {got:?}");
+            if let (Some(got), Some(want)) = (got, problem) {
+                assert!(got.contains(want), "{got}");
+            }
+            c.dmr.networks[0].address = "3102.master.brandmeister.network".into();
+        }
+        c.dmr.networks[0].api_key = Some("k".repeat(MAX_API_KEY_BYTES + 1));
+        assert!(error(&c).is_some());
+        // With DMR off (D-Star on) the key is still stored: every rule holds.
+        c.dstar.enabled = true;
+        c.dmr.enabled = false;
+        c.dmr.brandmeister_api = "https://api.brandmeister.network/v2".into();
+        let long = format!("planted{}", "k".repeat(MAX_API_KEY_BYTES + 1 - 7));
+        assert_eq!(long.len(), MAX_API_KEY_BYTES + 1);
+        for (key, api, address, problem) in [
+            ("planted", "", "", None),
+            ("planted\n", "", "", Some("visible ASCII")),
+            (long.as_str(), "", "", Some("visible ASCII")),
+            ("", "", "", Some("visible ASCII")),
+            (
+                "planted",
+                "",
+                "tgif.example.net",
+                Some("only a BrandMeister"),
+            ),
+            (
+                "planted",
+                "http://api.brandmeister.network/v2",
+                "",
+                Some("HTTPS"),
+            ),
+        ] {
+            c.dmr.networks[0].api_key = Some(key.to_owned());
+            if !api.is_empty() {
+                c.dmr.brandmeister_api = api.into();
+            }
+            if !address.is_empty() {
+                c.dmr.networks[0].address = address.into();
+            }
+            let got = error(&c);
+            assert_eq!(got.is_some(), problem.is_some(), "off {api}: {got:?}");
+            if let (Some(got), Some(want)) = (got, problem) {
+                assert!(got.contains(want), "{got}");
+            }
+            c.dmr.networks[0].address = "3102.master.brandmeister.network".into();
+        }
+    }
+
     #[test]
     fn updates_url_must_be_fetchable() {
         let mut c = valid();
@@ -1438,6 +1564,7 @@ mod tests {
             password: Some("pw".into()),
             id: None,
             essid: None,
+            api_key: None,
             options: None,
             location: false,
             pass_all_tg: vec![2],

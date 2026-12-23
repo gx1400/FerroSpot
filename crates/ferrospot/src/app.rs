@@ -258,6 +258,7 @@ pub fn router_with(state: State, extra: Router) -> Router {
         .merge(crate::layout::routes())
         .merge(crate::links::routes())
         .merge(crate::modem_probe::http::routes())
+        .merge(crate::setup_draft::routes())
         .fallback(static_asset)
         .with_state(Arc::clone(&state))
         .merge(extra)

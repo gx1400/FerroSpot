@@ -199,6 +199,87 @@ describe('Now card links', () => {
     expect(ysf(undefined, { services: {} })).toEqual({ kind: 'muted', text: 'Not reported' })
   })
 
+  it('words the M17 states the same way, the reflector with its module', () => {
+    const m17 = (g: NowLinksSnapshot['m17_gateway'], over: Partial<NowLinksSnapshot> = {}) =>
+      linkRows(snap({ modes: { M17: on }, m17_gateway: g, services: { 'm17-gateway': '2026-12-22T00:00:00Z' }, ...over }), { state: 'checking' })[0]
+    const at = { since: '' }
+    const to = { reflector: 'M17-M17', module: 'C', ...at }
+    expect(m17({ action: 'linking', reason: 'established', ...to })).toMatchObject({
+      id: 'm17',
+      label: 'M17',
+      value: { kind: 'target', target: 'M17-M17 C' },
+      settled: 'M17-M17 C',
+    })
+    expect(m17({ action: 'linking', reason: 'startup', ...to })?.value).toEqual({ kind: 'muted', text: 'Linking to M17-M17 C' })
+    expect(m17({ action: 'linking', reason: 'established', ...at })?.value).toEqual({ kind: 'muted', text: 'Linking' })
+    expect(m17({ action: 'relinking', ...to })?.value).toEqual({ kind: 'chip', tone: 'warn', text: 'Relinking to M17-M17 C' })
+    expect(m17({ action: 'failed', reason: 'rejected', ...to })).toMatchObject({
+      value: { kind: 'chip', tone: 'error', text: 'Link failed' },
+      settled: '',
+    })
+    expect(m17({ action: 'unlinked', reason: 'timer', ...at })).toMatchObject({ value: { kind: 'muted', text: 'Not linked' }, settled: '' })
+    expect(m17({ action: 'odd', ...at })?.value).toEqual({ kind: 'muted', text: 'Not reported' })
+    // An idle gateway isn't linked; no gateway yet isn't known (decision 105).
+    expect(m17(undefined)).toMatchObject({ value: { kind: 'muted', text: 'Not linked' }, settled: '' })
+    const unknown = m17(undefined, { services: {} })
+    expect(unknown?.value).toEqual({ kind: 'muted', text: 'Not reported' })
+    expect(unknown?.settled).toBeUndefined()
+  })
+
+  it('reads the D-Star link from the gateway’s list: linked, linking, none, or not known', () => {
+    const dstar = (links: NowLinksSnapshot['dstar_links']) =>
+      linkRows(snap({ modes: { 'D-Star': on }, dstar_links: links }), { state: 'checking' })[0]
+    const link = (reflector: string, linked = true) => ({ reflector, protocol: 'dextra', linked, outgoing: true })
+    expect(dstar([link('XRF757 C')])).toMatchObject({
+      id: 'dstar',
+      mode: 'D-Star',
+      label: 'D-Star',
+      value: { kind: 'target', target: 'XRF757 C' },
+      settled: 'XRF757 C',
+    })
+    // The gateway asked and waits: muted, and not announced.
+    const linking = dstar([link('REF030 C', false)])
+    expect(linking?.value).toEqual({ kind: 'muted', text: 'Linking to REF030 C' })
+    expect(linking?.settled).toBeUndefined()
+    // A linked one comes before one still linking; every linked one shows.
+    expect(dstar([link('DCS001 A', false), link('XRF757 C'), link('CCS704')])).toMatchObject({
+      value: { kind: 'target', target: 'XRF757 C · CCS704' },
+      settled: 'XRF757 C',
+    })
+    expect(dstar([])).toMatchObject({ value: { kind: 'muted', text: 'Not linked' }, settled: '' })
+    // No answer from the gateway is unknown, never Not linked (decision 105).
+    const unknown = dstar(undefined)
+    expect(unknown?.value).toEqual({ kind: 'muted', text: 'Not reported' })
+    expect(unknown?.settled).toBeUndefined()
+  })
+
+  it('orders the rows as the Modes card does and leaves out an M17 or D-Star that is off', () => {
+    const all = snap({
+      modes: { M17: on, YSF: on, 'D-Star': on, DMR: on },
+      dstar_links: [],
+      m17_gateway: { action: 'unlinked', since: '' },
+    })
+    expect(linkRows(all, { state: 'unknown' }).map((r) => r.id)).toEqual(['dstar', 'dmr-1', 'dmr-2', 'ysf', 'm17'])
+    // A report from a mode that is off draws nothing.
+    const offModes = snap({ modes: { M17: off, YSF: on }, m17_gateway: { action: 'linking', reflector: 'M17-M17', since: '' } })
+    expect(linkRows(offModes, { state: 'unknown' }).map((r) => r.id)).toEqual(['ysf'])
+    expect(linkRows(snap({ modes: { M17: off } }), { state: 'unknown' })).toEqual([])
+  })
+
+  it('announces an M17 or D-Star link change, and stays quiet while the gateway does not answer', () => {
+    const k: LinksKnown = { state: 'unknown' }
+    const base = { modes: { 'D-Star': on, M17: on }, services: { 'm17-gateway': '2026-12-22T00:00:00Z' } }
+    const m17 = (reflector: string): NowLinksSnapshot['m17_gateway'] => ({ action: 'linking', reason: 'established', reflector, module: 'C', since: '' })
+    const dstar = (reflector: string) => [{ reflector, protocol: 'dcs', linked: true, outgoing: true }]
+    const first = settledMap(new Map(), linkRows(snap({ ...base, m17_gateway: m17('M17-M17'), dstar_links: dstar('DCS001 A') }), k))
+    // DStarGateway missed a poll: nothing said, the last value kept.
+    const silent = linkRows(snap({ ...base, m17_gateway: m17('M17-M17') }), k)
+    expect(linkChanges(first, silent)).toEqual([])
+    expect(settledMap(first, silent).get('dstar')).toBe('DCS001 A')
+    const moved = linkRows(snap({ ...base, m17_gateway: m17('M17-USA'), dstar_links: [] }), k)
+    expect(linkChanges(first, moved)).toEqual(['D-Star not linked', 'M17 linked to M17-USA C'])
+  })
+
   it('announces a changed target or link state only, after a baseline', () => {
     const k = loaded(dmr([slot(1), slot(2, [{ talkgroup: 3100 }])]))
     const first = settledMap(new Map(), linkRows(snap(), k))
@@ -225,6 +306,9 @@ describe('Now card links', () => {
     expect(linkRowCount(snap({ modes: { YSF: on } }))).toBe(1)
     expect(linkRowCount(snap({ station: undefined, modes: { DMR: on } }))).toBe(2)
     expect(linkRowCount(undefined)).toBe(0)
+    // M17 and D-Star take a row each.
+    expect(linkRowCount(snap({ modes: { M17: on } }))).toBe(1)
+    expect(linkRowCount(snap({ modes: { 'D-Star': on, DMR: on, YSF: on, M17: off } }))).toBe(4)
     expect(earlierRows('compact', 3)).toBe(3)
     expect(earlierRows('compact', 2)).toBe(4)
     expect(earlierRows('compact', 1)).toBe(5)

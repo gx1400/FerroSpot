@@ -25,7 +25,7 @@ When and from what they were captured: [`CAPTURED.md`](CAPTURED.md).
 | Review sheet (#337): what changes, by page with an *Edit* link each (changes on Station and Modes), the modes that go off the air and what restarts, then applied | ![review sheet, desktop](settings-review-desktop.png) | ![review sheet, phone](settings-review-mobile.png) ![applied, phone](settings-applied-mobile.png) |
 | A call on air (#179): *Apply when the call ends*, then *Waiting for the call on DMR to end* (light and dark) | | ![call on air, phone](settings-busy-mobile.png) ![waiting, phone](settings-waiting-mobile.png) ![waiting, dark, phone](settings-waiting-dark-mobile.png) |
 | Settings › Security: show the dashboard without signing in (#228) | ![security settings, desktop](settings-security-desktop.png) | ![security settings, phone](settings-security-mobile.png) |
-| Settings › GPS: gpsd host, connection test, position precision for visitors, the Satellites card (#284) | ![GPS settings after a connection test, desktop](settings-gps-desktop.png) | ![GPS settings, phone](settings-gps-mobile.png) |
+| Settings › GPS: gpsd host, connection test, position precision for visitors, the Satellites card (#284) | ![GPS settings, desktop](settings-gps-desktop.png) | ![GPS settings, phone](settings-gps-mobile.png) |
 | Dashboard, the optional Satellites card (#284): sky plot, fix, DOPs, position, locator, clock offset | ![Satellites card, dark, desktop](dashboard-satellites-desktop.png) | |
 | Satellites card, light theme | ![Satellites card, light, desktop](dashboard-satellites-desktop-light.png) | |
 | System health with the GPS, GPS fix and Clock rows (#284) | ![System health with GPS rows, desktop](dashboard-health-gps-desktop.png) | |

@@ -186,8 +186,9 @@ export default function App() {
       <ErrorBoundary resetKey={path}>
         <Page route={route} path={path} />
       </ErrorBoundary>
-      {/* The rusty duck easter egg, last in <main> (docs/ux.md). */}
-      <DuckHost />
+      {/* The rusty duck easter egg, last in <main> (docs/ux.md). Never on
+          the kiosk view: nothing there is focusable or tappable (#36). */}
+      {!route?.kiosk && <DuckHost />}
     </main>
   )
 

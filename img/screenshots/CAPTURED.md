@@ -12,6 +12,121 @@ plus best practice) found nothing on any of them, nor at 480×800, 320×740,
 1024×600 and 2560×1080. Retaken the same way once the top strip (station,
 clock, connection pill) was added.
 
+Taken for #415 (a tile only for each mode that is on, the off ones as quiet
+pills; fs-ux's UI criteria lines 15 to 19) on 2026-12-23 from `vite build
+--mode demo` of the branch merged with `main` @ `e0902e7e` (#667's demo notice), Playwright 1.66 (Chromium,
+the pinned image, `--disable-dev-shm-usage`), reduced motion, signed in unless
+named, Help text at its default (Brief), clock 2026-12-19 12:02:30Z, as these
+shots had before. With YSF off (`?demo-off=YSF`, new in this PR):
+`networks-mobile` and `-mobile-dark` (390 wide, 2×, touch, full page) and
+`networks-desktop` and `-desktop-dark` (1280 wide, 2×, full page): the DMR
+tile only, `Off: YSF` under the heading; `dashboard-card-networks` (1280×900,
+1×, light): *DMR BM*, then `Off: YSF` above *Open Networks*. New:
+`networks-none-on-mobile` (`?demo-off=DMR,YSF`, 390 wide, 2×, full page): the
+off row and *No mode with a network is on. Turn one on in Settings → Modes.*
+Retaken in their earlier state, as DMR now comes before YSF (`MODE_ORDER`) and
+the YSF tile says its link once (criteria 20: no *Linked to …* line under the
+row, no *Over YSF*): `networks-help-open-mobile`, `networks-signed-out-desktop`,
+`networks-signed-out-mobile` / `-mobile-dark` (`?demo-viewer`) and
+`networks-linked-desktop` / `-mobile` (*us* typed, *Link to US-KCWide* pressed,
+then the YSF tile scrolled to the top, since it is now second). Each was also
+taken from `main`'s build with the same script and compared pixel by pixel;
+all differ. Not retaken: `change-reflector-desktop` (the sheet keeps its
+*Linked to* line; only the blurred card behind it loses *Over YSF*). axe (WCAG 2.x
+A/AA plus `target-size`) found nothing in any of the 18 states, including
+signed out with YSF off and every networked mode off at 320 px, where the row
+stays inside the page and each linked pill is 24 px tall.
+
+Retaken for #415 review round 1 on 2026-12-23, from `vite build --mode demo`
+of the branch merged with `main` @ `29a51694`, same Playwright image, reduced
+motion, signed in unless named. The Networks card no longer says *Over YSF*
+(`dashboard/tiles.ts`), so every `dashboard*`, `viewer-dashboard*` and
+`forced-colors-dashboard*` image was looked at, and the ones with that line
+were retaken:
+- **Retaken**, clock 12:00:20Z: `dashboard-card-radio-program-desktop-dark`
+  and `-light` (1280×800, 2×, scrolled to the Radio card),
+  `dashboard-health-gps-desktop` (dark, System health opened, scrolled to its
+  GPS rows), `dashboard-mobile-page4` (390×844, 2×, dark, the pager's page
+  with Modes and Networks), `dashboard-tablet` (820×1180, 2×, dark, page 1)
+  and `dashboard-networks-auth-failed-{desktop,mobile}-{light,dark}` (1280×800
+  at 2× and Pixel 7, scrolled to or paged to the Networks card; the demo's
+  stream rewritten in the tab so BM's snapshot reports `failed` / `auth`,
+  and later `link` events dropped, as in the #440 entry). These also bring in
+  what `main` changed since they were taken: the demo notice, the status bar,
+  the Now card's Links block and packet loss (#606, #343), *Settings → Network
+  logins* in the BM help, and the status bar pill *DMR · Login failed* on the
+  auth-failed desktop shots. `dashboard-mobile-page4` no longer has the old
+  *Waiting for the call on DMR to end* bar, and `dashboard-tablet` now packs
+  Now, Activity, Radio, Modes and Networks on page 1.
+- **Retaken with the long name wrapping** (clock 12:02:30Z, `?demo-viewer`,
+  390 wide, 2×, full page): `networks-signed-out-mobile` and `-mobile-dark`.
+  The YSF pill now reads *Linked to DEMO-REFLECTOR* on two lines instead of
+  cutting it.
+- **Looked at, no YSF row with *Over YSF* in view:**
+  `dashboard-activity-labels-{desktop,mobile}-{dark,light}`,
+  `dashboard-card-radio-program-{mobile-dark,mobile-light,narrow-light}`,
+  `dashboard-collapsed-{desktop,desktop-light,mobile,tablet}` (the card is
+  folded: header pills only), `dashboard-desktop`, `dashboard-desktop-dark`,
+  `dashboard-edit-desktop`, `dashboard-first-start-{desktop,mobile}-{dark,light}`,
+  `dashboard-first-start-viewer-{desktop,mobile}-{dark,light}`,
+  `dashboard-heartbeat-{desktop,mobile}-{dark,light}`,
+  `dashboard-heartbeat-partial-{desktop,mobile}-{dark,light}`,
+  `dashboard-m17-{desktop,mobile}-{dark,light}`,
+  `dashboard-m17-networks-{desktop,mobile}-{dark,light}` (an M17 row only),
+  `dashboard-mobile`, `dashboard-mobile-dark`, `dashboard-mobile-page2`,
+  `-page3`, `-page5`, `dashboard-pager-tablet-{dark,light}`,
+  `dashboard-problems-desktop` (YSF *No report*; the config's modes are
+  unknown there, so there is no off row), `dashboard-satellites-desktop`,
+  `dashboard-satellites-desktop-light`,
+  `dashboard-satellites-scrolled-{mobile,tablet}-{dark,light}`,
+  `dashboard-status-normal-{desktop,mobile}-{dark,light}`,
+  `dashboard-tablet-page2`, `forced-colors-dashboard-desktop`,
+  `viewer-dashboard-desktop` and `viewer-dashboard-mobile`.
+- **Single cards that aren't the Networks card** (not retaken):
+  `dashboard-card-activity`, `-activity-light`, `-modes`, `-radio`,
+  `-now-dstar-not-repeater-desktop-dark`, `-now-dstar-wrong-rpt1-desktop-light`,
+  `-now-dstar-wrong-rpt1-mobile-dark`, `-now-links-mixed-desktop-light`,
+  `-now-links-unlinked-mobile`, `-now-network-desktop-light`,
+  `-now-network-mobile-dark` and `dashboard-radio-sparklines-desktop-{dark,light}`.
+  `dashboard-card-networks` is this PR's own shot with `Off: YSF`.
+
+axe (WCAG 2.x A/AA plus `target-size`) found nothing in the 11 retaken states.
+
+Retaken for #570 (PR #596, merge of `main`) on 2026-12-23 from `vite build
+--mode demo` of the branch merged with `main`, same script and setup as the
+#570 entry below: `settings-radio-standard-desktop`,
+`settings-radio-standard-dark-mobile`, `settings-radio-override-on-dark-desktop`
+and `settings-radio-override-on-mobile`, which both #570 and #337 part 1a had
+retaken, so they show #337's review bar and #570's help lines together. axe
+(WCAG 2.x A/AA plus `target-size`) found nothing in them.
+
+Refreshed for #570 (Radio, Screen and GPS help on demand) on 2026-12-22 from
+`vite build --mode demo` of this branch and of `main`, Playwright 1.66
+(Chromium, the pinned image), reduced motion, signed in, clock 2026-12-19
+12:02:30Z, 1280×800 and 390×844 touch at 2×, Pixel 7 (412×915 at 2.625×) for
+the calibration phone shots. Every state was taken from both builds and only
+the images that differ were kept (`settings-screen-none-desktop-light` and
+`settings-screen-review-mobile-light` came out identical). UI criterion 8:
+`settings-radio-calibration-{desktop,mobile}-{light,dark}` (*How to
+calibrate* closed, the demo's offsets 0) and new
+`settings-radio-calibration-open-{desktop,mobile}-{light,dark}` (opened),
+`settings-screen-oled-desktop-light` and new `-dark`, `settings-gps-desktop`,
+`settings-gps-mobile` (light, no connection test) and new `-dark` versions.
+New: `settings-radio-bands-tip-desktop-light` and
+`settings-radio-bands-tip-mobile-dark` (the band list behind *Band check*'s
+(i)). Refreshed because their content changed: `settings-radio-desktop`,
+`-mobile`, `settings-radio-standard-desktop`, `-standard-dark-mobile`,
+`settings-radio-band-error-dark-desktop`, `-band-error-mobile`,
+`settings-radio-override-dark-desktop`, `-override-mobile`,
+`settings-radio-override-on-dark-desktop`, `-override-on-mobile`,
+`settings-screen-oled-mobile-dark`, `settings-screen-nextion-desktop-dark` and
+`settings-screen-nextion-port-mobile-light`. axe (WCAG 2.x A/AA plus
+`target-size`) found nothing new except `target-size` on controls scrolled
+under the sticky status bar or review bar (the *About ITU region* (i) under
+the phone review bar in `-band-error-mobile`, the *Standard for this band*
+radio under the status bar in `-bands-tip-mobile-dark`), the same kind main
+already shows on the RX field of `-band-error-mobile`.
+
 Added for #343 (the Now card lists only what was measured) on 2026-12-23 from
 `vite build --mode demo` of the branch on `main` @ `9206f438`, Playwright 1.66
 (Chromium, the pinned image), reduced motion, 2× pixels, clock 2026-12-19
@@ -710,7 +825,9 @@ Modes, Networks and Services; phone: the Networks page) and
 `statusbar-m17-expanded-*` (desktop: the chip hovered open over *M17 ·
 Linked · M17-DEMO C*, the top 260 px; phone: the *Hotspot status* sheet),
 each `-desktop-` (1280×800, 2×) and `-mobile-` (Pixel 7) in `light` and
-`dark`.
+`dark`. The four `dashboard-m17-desktop-*` and `dashboard-m17-mobile-*`
+shots were retaken on 2026-12-23 for #606 part B, the same way: the Now
+card's Links block now has its *M17 · M17-DEMO C* row under the caller.
 
 Added for #130 part B1 (labels and the activity log) on 2026-12-21: demo
 build, interim per #461. `npm run build:demo` with Playwright 1.66

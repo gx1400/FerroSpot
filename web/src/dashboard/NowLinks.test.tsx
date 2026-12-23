@@ -168,4 +168,32 @@ describe('Now card Links block', () => {
     expect(chip('now-link-ysf')).toHaveAttribute('data-tone', 'warn')
     expect(chip('now-link-ysf')).toHaveTextContent('Relinking to US-KCWide')
   })
+
+  it('shows the M17 and D-Star links from the stream, and says a change', () => {
+    vi.useFakeTimers()
+    resetAuth({ status: 'signed-out' })
+    const m17 = (reflector: string): Snapshot['m17_gateway'] => ({ action: 'linking', reason: 'established', reflector, module: 'C', since })
+    const base: Partial<Snapshot> = {
+      modes: { 'D-Star': { enabled: true }, M17: { enabled: true } },
+      services: { 'm17-gateway': since },
+      m17_gateway: m17('M17-M17'),
+    }
+    // DStarGateway hasn't answered yet: not known.
+    feed.set(base)
+    render(<NowLinks />)
+    const row = (id: string) => screen.getByTestId(`now-link-${id}`)
+    expect(screen.getAllByRole('term').map((dt) => dt.querySelector('.visually-hidden')?.textContent)).toEqual(['D-Star', 'M17'])
+    expect(row('dstar')).toHaveTextContent('Not reported')
+    expect(row('m17').querySelector('bdi.mono')).toHaveTextContent('M17-M17 C')
+    expect(row('m17').querySelector('bdi')).toHaveAttribute('translate', 'no')
+    // Its first answer is the baseline, then a change is said once.
+    act(() => feed.set({ ...base, dstar_links: [{ reflector: 'XRF757 C', protocol: 'dextra', linked: true, outgoing: true }] }))
+    expect(row('dstar').querySelector('bdi.mono')).toHaveTextContent('XRF757 C')
+    act(() => vi.advanceTimersByTime(ANNOUNCE_MS))
+    expect(announced()).toBe('')
+    act(() => feed.set({ ...base, dstar_links: [], m17_gateway: m17('M17-USA') }))
+    expect(row('dstar')).toHaveTextContent('Not linked')
+    act(() => vi.advanceTimersByTime(ANNOUNCE_MS))
+    expect(announced()).toBe('D-Star not linked. M17 linked to M17-USA C')
+  })
 })

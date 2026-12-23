@@ -298,16 +298,17 @@ describe('Settings', () => {
     render(<Settings page="radio" />)
     const rx = await screen.findByLabelText('Receive offset (RX)')
     const section = screen.getByRole('region', { name: 'Calibration' })
-    // After the frequencies, with the words on what to do.
+    // After the frequencies, with the words on what to do behind How to
+    // calibrate (#570), not under each field.
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headings.indexOf('Calibration')).toBe(headings.indexOf('Frequencies') + 1)
     expect(within(section).getByText(/aren't the duplex offset above/)).toBeInTheDocument()
     expect(rx).toHaveValue('0')
-    expect(rx).toHaveAccessibleDescription(/^Hz Moves the frequency the hotspot listens on\. With a high BER on your calls, try -100 first/)
+    expect(rx).toHaveAccessibleDescription('Hz')
     // A phone's number pad has no minus key.
     expect(rx).toHaveAttribute('inputmode', 'text')
     const tx = within(section).getByLabelText('Transmit offset (TX)')
-    expect(tx).toHaveAccessibleDescription(/If it transmits high, use a negative value/)
+    expect(tx).toHaveAccessibleDescription('Hz')
     expect(within(section).queryByLabelText('Frequency correction')).not.toBeInTheDocument()
     // Out of range in the browser, before the hotspot is asked.
     fireEvent.change(tx, { target: { value: '12000' } })
@@ -331,7 +332,7 @@ describe('Settings', () => {
     const modem = screen.getByLabelText('Modem type')
     fireEvent.change(modem, { target: { value: 'sx1255' } })
     expect(screen.queryByLabelText('Receive offset (RX)')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Frequency correction')).toHaveAccessibleDescription(/Moves both frequencies at once/)
+    expect(screen.getByLabelText('Frequency correction')).toHaveAccessibleDescription('Hz')
     fireEvent.change(modem, { target: { value: 'null' } })
     expect(screen.queryByRole('heading', { name: 'Calibration' })).not.toBeInTheDocument()
     // Back to the saved radio: its offsets come back with it.

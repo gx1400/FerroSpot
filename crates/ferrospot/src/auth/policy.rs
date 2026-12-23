@@ -121,6 +121,12 @@ pub const ROUTES: &[Rule] = &[
     // `config.radio:write`.
     rule("GET", "/api/v1/modem/ports", Access::SignedIn),
     rule("POST", "/api/v1/modem/probe", Access::SignedIn),
+    // The first-run setup's progress (#127 part B): the station's settings
+    // as the user is entering them, without secrets (decision 96). Never
+    // the anonymous view.
+    rule("GET", "/api/v1/setup/draft", Access::SignedIn),
+    rule("PUT", "/api/v1/setup/draft", Access::SignedIn),
+    rule("DELETE", "/api/v1/setup/draft", Access::SignedIn),
     // Prometheus metrics (#299): never anonymous, even with the anonymous
     // view on; a scraper from `[metrics] allow` needs no session until API
     // keys (#183). Answers 404 while `[metrics] enabled` is off.

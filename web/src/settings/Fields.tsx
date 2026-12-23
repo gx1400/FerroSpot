@@ -6,6 +6,7 @@
 // field instead of the (i) (#569).
 import { useId, useState, type ReactNode } from 'react'
 import type { ConfigDiagnostic } from '../api.ts'
+import HelpDetails from '../HelpDetails.tsx'
 import Icon from '../icons.tsx'
 import { t } from '../i18n/index.ts'
 import { useDisplayPrefs } from '../prefs/display.ts'
@@ -429,18 +430,36 @@ export function Section({ section, editor, errors }: SectionProps) {
     <Field key={f.path} spec={f} path={f.path.split('.')} editor={editor} errors={errors} />
   ))
   return (
-    <SectionFrame title={section.title} intro={section.intro} tip={section.tip}>
+    <SectionFrame title={section.title} intro={section.intro} tip={section.tip} details={section.details}>
       {fields}
     </SectionFrame>
   )
 }
 
-type FrameProps = Pick<SectionSpec, 'title' | 'intro' | 'tip'> & { children: ReactNode }
+type FrameProps = Pick<SectionSpec, 'title' | 'intro' | 'tip' | 'details'> & { children: ReactNode }
 
-export function SectionFrame({ title, intro, tip, children }: FrameProps) {
+export function SectionFrame({ title, intro, tip, details, children }: FrameProps) {
   const id = useId()
   const [{ help }] = useDisplayPrefs()
-  if (!title) return <div className="cfg-section">{children}</div>
+  const more = details && (
+    <HelpDetails summary={t(details.summary)}>
+      {details.paragraphs.map((k) => (
+        <p key={k} className="detail">
+          {t(k)}
+        </p>
+      ))}
+    </HelpDetails>
+  )
+  if (!title) {
+    // An untitled section still says its intro (GPS, #570).
+    return (
+      <div className="cfg-section">
+        {intro && <p className="detail">{t(intro)}</p>}
+        {more}
+        {children}
+      </div>
+    )
+  }
   const inline = tip && help === 'detailed'
   return (
     <section className="cfg-section" aria-labelledby={id}>
@@ -454,6 +473,7 @@ export function SectionFrame({ title, intro, tip, children }: FrameProps) {
       )}
       {intro && <p className="detail">{t(intro)}</p>}
       {inline && <p className="detail">{t(tip)}</p>}
+      {more}
       {children}
     </section>
   )

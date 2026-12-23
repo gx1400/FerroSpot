@@ -96,11 +96,26 @@ export function setDemoFresh(on: boolean): void {
   demoFresh = on
 }
 
+/** `?demo-off=YSF` (or `YSF,DMR`): those modes are off in the config, so the
+ * Networks page and card show them in their *Off:* row (#415). */
+let demoOff: readonly string[] = []
+
+export function setDemoOff(modes: readonly string[]): void {
+  demoOff = modes
+}
+
+function withDemoOff(s: Snapshot): Snapshot {
+  if (demoOff.length === 0 || !s.modes) return s
+  const modes = { ...s.modes }
+  for (const m of demoOff) if (modes[m]) modes[m] = { ...modes[m], enabled: false }
+  return { ...s, modes }
+}
+
 /** The status as the hotspot tells it: without device paths and master
  * addresses for a viewer, as the server does (`auth/viewer.rs`), and
  * without the config's station facts on first start. */
 export function demoSnapshot(now: number): Snapshot {
-  const scripted = demoHotspot === 'm17' ? m17SnapshotAt(now) : withDemoLinks(snapshotAt(now), now)
+  const scripted = withDemoOff(demoHotspot === 'm17' ? m17SnapshotAt(now) : withDemoLinks(snapshotAt(now), now))
   const { station: _station, ...unconfigured } = scripted
   const s: Snapshot = demoFresh ? unconfigured : scripted
   if (demoAuth === 'signed-in') return s
@@ -544,6 +559,7 @@ export function installDemo() {
   if (params.has('demo-setup')) setDemoAuth('setup')
   if (params.has('demo-m17')) setDemoHotspot('m17')
   if (params.has('demo-fresh')) setDemoFresh(true)
+  if (params.has('demo-off')) setDemoOff((params.get('demo-off') ?? '').split(',').filter(Boolean))
   const realFetch = window.fetch.bind(window)
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
     const req = input instanceof Request ? input : null

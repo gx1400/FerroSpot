@@ -42,7 +42,7 @@ test('duplex, standard offset, band check and its override', { annotation: issue
 
   // Region 2, then duplex with the standard offset: the hotspot listens 5 MHz up.
   await page.getByRole('combobox', { name: 'ITU region' }).selectOption('itu2')
-  await expect(page.getByText(/^On: both frequencies must be in an amateur band of ITU Region 2/)).toBeVisible()
+  await expect(page.getByText(/^Both frequencies must be in an amateur band of ITU Region 2/)).toBeVisible()
   await duplex.check()
   const tx = page.getByRole('textbox', { name: 'Transmit frequency (TX)' })
   const rx = page.getByRole('textbox', { name: 'Receive frequency (RX)' })

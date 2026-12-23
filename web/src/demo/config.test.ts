@@ -49,6 +49,11 @@ describe('the demo config API', () => {
     expect(demoCheck(parseToml(DEMO_CONFIG.replace('color_code = 1', 'color_code = 16')))).toEqual([
       { path: 'dmr.color_code', kind: 'out_of_range', message: 'must be between 0 and 15', hint: 'Change `color_code`: it must be between 0 and 15.' },
     ])
+    // A Nextion backlight is 0 to 100 %, an OLED's contrast a byte (#570).
+    const display = (t: string) => demoCheck(parseToml(`${DEMO_CONFIG}\n[display]\n${t}\n`)).map((e) => e.path)
+    expect(display('type = "nextion"\nbrightness = 100\nidle_brightness = 0')).toEqual([])
+    expect(display('type = "nextion"\nbrightness = 101\nidle_brightness = 255')).toEqual(['display.brightness', 'display.idle_brightness'])
+    expect(display('type = "oled"\nbrightness = 255')).toEqual([])
     const ok = await demoConfigResponse('POST', url('/api/v1/config/validate'), DEMO_CONFIG.replace(/password = .*/, 'password = "********"'))
     expect(await ok!.json()).toEqual({ valid: true, errors: [], warnings: [] })
   })

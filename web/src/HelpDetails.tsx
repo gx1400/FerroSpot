@@ -7,12 +7,12 @@ import './HelpDetails.css'
 import { t } from './i18n/index.ts'
 import { useDisplayPrefs } from './prefs/display.ts'
 
-export default function HelpDetails({ children, testId }: { children: ReactNode; testId?: string }) {
+export default function HelpDetails({ children, testId, summary }: { children: ReactNode; testId?: string; summary?: string }) {
   const [{ help }] = useDisplayPrefs()
   return (
     // Keyed by the pref, so changing it opens or closes every disclosure.
     <details key={help} className="help-details" open={help === 'detailed'} data-testid={testId}>
-      <summary>{t('help.howThisWorks')}</summary>
+      <summary>{summary ?? t('help.howThisWorks')}</summary>
       <div className="help-details-body">{children}</div>
     </details>
   )

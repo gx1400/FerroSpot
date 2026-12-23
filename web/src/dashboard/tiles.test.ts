@@ -134,7 +134,13 @@ describe('YSF reflector row', () => {
   })
 
   it('is linked once the reflector answers, linking until then', () => {
-    expect(ysfRowStatus(ysf('linking', 'established'), 'US-KCWIDE', true)).toEqual({ tone: 'ok', text: 'Linked to US-KCWIDE', detail: 'Over YSF' })
+    // *Over FCS*, never *YSF … Over YSF* (#415 UI criteria 20).
+    expect(ysfRowStatus(ysf('linking', 'established'), 'US-KCWIDE', true)).toEqual({ tone: 'ok', text: 'Linked to US-KCWIDE' })
+    expect(ysfRowStatus(ysf('linking', 'established', 'FCS00120', 'fcs'), 'FCS00120', true)).toEqual({
+      tone: 'ok',
+      text: 'Linked to FCS00120',
+      detail: 'Over FCS',
+    })
     expect(ysfRowStatus({ action: 'linking', reason: 'established', since: 't' }, undefined, true)).toEqual({ tone: 'ok', text: 'Linked' })
     expect(ysfRowStatus(ysf('linking', 'startup', 'FCS00120', 'fcs'), 'FCS00120', true)).toMatchObject({ tone: 'pending', text: 'Linking to FCS00120' })
     expect(ysfRowStatus(ysf('relinking'), undefined, true)).toMatchObject({ tone: 'warn', text: 'Relinking to US-KCWIDE' })

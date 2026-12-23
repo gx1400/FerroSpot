@@ -2,11 +2,14 @@
 // live stream, and the link control: what each mode is linked to for
 // everyone (#509), and for someone signed in link and unlink a YSF reflector
 // or FCS room, switch a DMR talkgroup. The parrot test shows to everyone.
-// M17 (#275) shows its reflector, read only, while the hotspot runs it. An
-// M17 radio (SX1255) can run nothing else, so it shows only the M17 section.
+// M17 (#275) shows its reflector, read only, while the hotspot runs it.
+// Only a mode that is on has a tile (#415); the ones that are off are one
+// quiet row of pills under the heading.
+import { useLayoutEffect, useRef } from 'react'
 import { feedSlice, useFeedSlice } from '../connection.ts'
-import { networkRows } from '../dashboard/tiles.ts'
-import { m17On, m17Radio } from '../status.ts'
+import { NoneOn, OffRow } from '../dashboard/OffModes.tsx'
+import { anyNetworkOn, offModes } from '../dashboard/offModes.ts'
+import { networkRows, type NetworkRow } from '../dashboard/tiles.ts'
 import { NETWORKS_FIELDS } from '../dashboard/fields.ts'
 import { t } from '../i18n/index.ts'
 import LinkControl from '../links/LinkControl.tsx'
@@ -16,56 +19,77 @@ import '../links/links.css'
 
 const NETWORKS = feedSlice(...NETWORKS_FIELDS)
 
+type TileMode = 'dmr' | 'ysf' | 'm17'
+
+const TITLES: Record<TileMode, () => string> = {
+  dmr: () => t('networks.dmrTitle'),
+  ysf: () => t('networks.ysfTitle'),
+  m17: () => t('networks.m17Title'),
+}
+
+const tileOf = (r: NetworkRow): TileMode => (r.id.startsWith('dmr') ? 'dmr' : (r.id as TileMode))
+
 export default function Networks({ route }: { route: Route }) {
   const feed = useFeedSlice(NETWORKS)
   const s = feed.snapshot
   const rows = networkRows(s)
-  const dmrOn = s?.modes?.DMR?.enabled ?? true
-  const ysfOn = s?.modes?.YSF?.enabled ?? true
-  const m17Only = m17Radio(s)
-  const m17 = s && m17On(s) ? rows.filter((r) => r.id === 'm17') : []
-  const section = (mode: 'dmr' | 'ysf', on: boolean) => {
-    const title = mode === 'dmr' ? t('networks.dmrTitle') : t('networks.ysfTitle')
-    const mine = rows.filter((r) => (mode === 'dmr' ? r.id.startsWith('dmr') : r.id === 'ysf'))
-    return (
-      <section className="card networks-mode" aria-labelledby={`networks-${mode}`} data-testid={`networks-${mode}`}>
-        <h2 id={`networks-${mode}`}>{title}</h2>
-        {!on ? (
-          <p className="empty">{t('networks.off', { mode: title })}</p>
-        ) : (
-          <>
-            <dl className="status-list">
-              {mine.map((r) => (
-                <div className="status-row" key={r.id}>
-                  <dt>
-                    <bdi>{r.label}</bdi>
-                  </dt>
-                  <dd data-testid={`networks-row-${r.id}`}>
-                    <StatusChip tone={r.status.tone} text={r.status.text} />
-                    {r.status.detail && <bdi className="detail">{r.status.detail}</bdi>}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            <LinkControl mode={mode} />
-          </>
-        )}
-      </section>
-    )
-  }
+  // networkRows has a row only for a mode that is on (both, Waiting, before
+  // the config's modes are known), in MODE_ORDER: DMR, YSF, M17.
+  const tiles = [...new Set(rows.map(tileOf))]
+  const off = offModes(s)
+  const noneOn = s !== undefined && tiles.length === 0 && !anyNetworkOn(s)
+
+  // A tile that leaves while focus is in it (the mode turned off in another
+  // tab) hands focus to the heading, not to the page body (UI criteria 10).
+  const heading = useRef<HTMLHeadingElement>(null)
+  const focusIn = useRef<TileMode | null>(null)
+  const key = tiles.join(' ')
+  useLayoutEffect(() => {
+    const gone = focusIn.current !== null && !key.split(' ').includes(focusIn.current)
+    const lost = document.activeElement === null || document.activeElement === document.body
+    if (gone && lost) heading.current?.focus()
+    if (gone) focusIn.current = null
+  }, [key])
+
   return (
-    <section className="page networks-page" aria-labelledby="page-title" data-testid="page-networks">
-      <h1 id="page-title" tabIndex={-1}>
+    <section
+      className="page networks-page"
+      aria-labelledby="page-title"
+      data-testid="page-networks"
+      onFocus={(e) => {
+        const tile = (e.target as Element).closest('[data-tile]')
+        focusIn.current = (tile?.getAttribute('data-tile') as TileMode | null) ?? null
+      }}
+      onBlur={(e) => {
+        // Focus left for nowhere (a click on empty space): forget the tile,
+        // so its leaving later doesn't pull focus to the heading. A tile
+        // that is being removed isn't connected any more; the layout effect
+        // handles that one.
+        if (e.relatedTarget !== null) return
+        const tile = (e.target as Element).closest('[data-tile]')
+        queueMicrotask(() => {
+          if (tile?.isConnected && document.activeElement === document.body) focusIn.current = null
+        })
+      }}
+    >
+      <h1 id="page-title" tabIndex={-1} ref={heading}>
         {route.title}
       </h1>
-      {(m17Only || m17.length > 0) && (
-        <section className="card networks-mode" aria-labelledby="networks-m17" data-testid="networks-m17">
-          <h2 id="networks-m17">{t('networks.m17Title')}</h2>
-          {m17.length === 0 ? (
-            <p className="empty">{t('networks.off', { mode: t('networks.m17Title') })}</p>
-          ) : (
-            <dl className="status-list">
-              {m17.map((r) => (
+      <OffRow modes={off} />
+      {noneOn && <NoneOn />}
+      {tiles.map((mode) => (
+        <section
+          key={mode}
+          className="card networks-mode"
+          aria-labelledby={`networks-${mode}`}
+          data-testid={`networks-${mode}`}
+          data-tile={mode}
+        >
+          <h2 id={`networks-${mode}`}>{TITLES[mode]()}</h2>
+          <dl className="status-list">
+            {rows
+              .filter((r) => tileOf(r) === mode)
+              .map((r) => (
                 <div className="status-row" key={r.id}>
                   <dt>
                     <bdi>{r.label}</bdi>
@@ -76,12 +100,10 @@ export default function Networks({ route }: { route: Route }) {
                   </dd>
                 </div>
               ))}
-            </dl>
-          )}
+          </dl>
+          {mode !== 'm17' && <LinkControl mode={mode} inTile />}
         </section>
-      )}
-      {!m17Only && section('ysf', ysfOn)}
-      {!m17Only && section('dmr', dmrOn)}
+      ))}
     </section>
   )
 }

@@ -93,6 +93,109 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
+type Listener = EventListenerOrEventListenerObject
+
+/** Runs in the page before the app (#415): the simulator has every mode on,
+ * so its first snapshot is rewritten with the modes in `off` turned off and
+ * YSF linked to `reflector`, as now-links.e2e.ts does; later status events
+ * are dropped so the state holds. */
+function pinModes({ off, reflector }: { off: string[]; reflector: string }) {
+  const DROP = new Set(['call', 'modem', 'link', 'health', 'service'])
+  const Orig = window.EventSource
+  const rewrite = (data: string): string => {
+    const snap = JSON.parse(data) as { status: Record<string, unknown> }
+    const s = snap.status
+    const since = new Date(Date.now() - 600_000).toISOString()
+    s.modes = Object.fromEntries(['DMR', 'YSF'].map((m) => [m, { enabled: !off.includes(m), supported: true }]))
+    s.ysf_gateway = { action: 'linking', reason: 'established', reflector, protocol: 'YSF', since }
+    return JSON.stringify({ ...snap, status: s })
+  }
+  function Pinned(url: string | URL, init?: EventSourceInit): EventSource {
+    const source = new Orig(url, init)
+    const add = source.addEventListener.bind(source) as (type: string, l: Listener, o?: boolean | AddEventListenerOptions) => void
+    source.addEventListener = ((type: string, l: Listener | null, o?: boolean | AddEventListenerOptions) => {
+      if (!l || DROP.has(type)) return
+      if (type !== 'snapshot') return add(type, l, o)
+      const deliver = (ev: Event) => (typeof l === 'function' ? l.call(source, ev) : l.handleEvent(ev))
+      add(type, (ev) => deliver(new MessageEvent('snapshot', { data: rewrite((ev as MessageEvent<string>).data) })), o)
+    }) as EventSource['addEventListener']
+    return source
+  }
+  window.EventSource = Object.assign(Pinned, { CONNECTING: 0, OPEN: 1, CLOSED: 2 } as const) as unknown as typeof EventSource
+}
+
+/** The Networks page with `off` turned off, once the off row shows. */
+async function openNetworks(page: Page, off: string[], reflector = 'US-KCWide') {
+  await page.addInitScript(pinModes, { off, reflector })
+  await page.goto(`${TARGETS.sim}/networks`)
+  await expect(page.getByRole('list', { name: 'Off:' })).toHaveText(new RegExp(off.join('.*')))
+}
+
+/** Sideways scroll, linked off pills smaller than 24×24 px, and YSF pills
+ * whose name is cut, on the page as it is now. */
+async function fit(page: Page) {
+  return page.evaluate(() => ({
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    small: [...document.querySelectorAll<HTMLElement>('.off-row a')]
+      .map((a) => ({ text: a.textContent, r: a.getBoundingClientRect() }))
+      .filter(({ r }) => r.width < 24 || r.height < 24)
+      .map(({ text, r }) => `${text}: ${r.width}×${r.height}`),
+    cut: [...document.querySelectorAll<HTMLElement>('.networks-mode .badge-text')]
+      .filter((b) => b.scrollWidth > b.clientWidth + 0.5 || b.getBoundingClientRect().right > window.innerWidth)
+      .map((b) => b.textContent),
+  }))
+}
+
+// The off row (#415, UI criteria lines 5–9, 12–14): axe in both themes,
+// signed in (the pills are links) and signed out (plain text).
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`axe, Networks with modes off, ${scheme} mode`, () => {
+    test.use({ colorScheme: scheme })
+    for (const signedIn of [true, false]) {
+      test.describe(signedIn ? 'signed in' : 'signed out', () => {
+        if (!signedIn) test.use({ storageState: { cookies: [], origins: [] } })
+        test('YSF off: the DMR tile, Off: YSF', { annotation: issue(415) }, async ({ page }) => {
+          await openNetworks(page, ['YSF'])
+          await expect(page.getByRole('region', { name: 'YSF' })).toHaveCount(0)
+          await expect(page.getByRole('list', { name: 'Off:' }).getByRole('link')).toHaveCount(signedIn ? 1 : 0)
+          await axe(page)
+          // At 320 px the row stays inside the page and each linked pill is
+          // a 24×24 px target (line 14, WCAG 2.5.8).
+          await page.setViewportSize({ width: 320, height: 740 })
+          await page.waitForTimeout(200)
+          expect(await fit(page)).toEqual({ sideways: 0, small: [], cut: [] })
+          await axe(page)
+        })
+        test('DMR and YSF off: the off row and the none-on line', { annotation: issue(415) }, async ({ page }) => {
+          await openNetworks(page, ['DMR', 'YSF'])
+          await expect(page.getByTestId('networks-none-on')).toContainText('No mode with a network is on.')
+          await expect(page.locator('.networks-mode')).toHaveCount(0)
+          await axe(page)
+        })
+      })
+    }
+  })
+}
+
+// The YSF row's pill is the only place a tile names its reflector (#415,
+// line 20): on a phone it wraps instead of cutting the name off.
+test.describe('Networks: a long reflector name reads in full on a phone, signed out', () => {
+  test.use({ storageState: { cookies: [], origins: [] } })
+  for (const { width, reflector } of [
+    { width: 390, reflector: 'DEMO-REFLECTOR' },
+    { width: 320, reflector: 'AMERICA-LINK-NET' },
+  ]) {
+    test(`${width} px: Linked to ${reflector}`, { annotation: issue(415) }, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await openNetworks(page, ['DMR'], reflector)
+      const pill = page.getByTestId('networks-row-ysf').locator('.badge-text')
+      await expect(pill).toHaveText(`Linked to ${reflector}`)
+      await page.evaluate(() => document.fonts.ready)
+      expect(await fit(page)).toEqual({ sideways: 0, small: [], cut: [] })
+    })
+  }
+})
+
 /** Fail on any control, link, field, dialog, image or landmark without a
  * name, or with a generic one ("button", "icon"), in the page as the
  * accessibility tree exposes it. */

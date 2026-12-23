@@ -63,7 +63,7 @@ sky_card = true
 `
 
 /** The secrets the server never sends back (`writeOnly` in the schema). */
-const SECRET = /^(dmr\.networks\[\d+\]\.password|mqtt\.password)$/
+const SECRET = /^(dmr\.networks\[\d+\]\.(password|api_key)|mqtt\.password)$/
 
 let saved: Doc = parseToml(DEMO_CONFIG)
 
@@ -150,6 +150,18 @@ export function demoCheck(doc: Doc): Diagnostic[] {
   const cc = isTable(doc.dmr) ? doc.dmr.color_code : undefined
   if (typeof cc === 'number' && cc > 15) {
     errors.push({ path: 'dmr.color_code', kind: 'out_of_range', message: 'must be between 0 and 15', hint: 'Change `color_code`: it must be between 0 and 15.' })
+  }
+  // A Nextion's backlight is a percentage; the schema allows a byte, so this
+  // is the hotspot's own check (validate.rs), and the field has no range line
+  // to say it (#570).
+  const display = isTable(doc.display) ? doc.display : {}
+  if (display.type === 'nextion') {
+    for (const key of ['brightness', 'idle_brightness']) {
+      const v = display[key]
+      if (typeof v === 'number' && v > 100) {
+        errors.push({ path: `display.${key}`, kind: 'out_of_range', message: 'must be 0 to 100 (%)', hint: `Change \`${key}\`: it must be 0 to 100 (%).` })
+      }
+    }
   }
   const nets = isTable(doc.dmr) && Array.isArray(doc.dmr.networks) ? doc.dmr.networks : []
   nets.forEach((n, i) => {

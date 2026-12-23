@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrospot_config::source_url::HttpUrl;
-use http_body_util::{BodyExt as _, Empty};
+use http_body_util::{BodyExt as _, Full};
 use hyper::body::Bytes;
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper_util::rt::TokioIo;
@@ -107,6 +107,10 @@ pub enum FetchError {
     TooLarge(u64),
     #[error("timed out")]
     Timeout,
+    /// A keyed [`call`] to plain HTTP beyond this machine: refused before
+    /// connecting.
+    #[error("the API key is only sent over HTTPS")]
+    NotHttps,
     /// The consumer refused the body.
     #[error("{0}")]
     Consumer(String),
@@ -133,7 +137,7 @@ pub async fn fetch<C: Consumer>(
     let mut url = req.url.clone();
     let mut redirects = 0;
     loop {
-        let (response, conn) = send(req, &url).await?;
+        let (response, conn) = send(req, &url, None).await?;
         let status = response.status().as_u16();
         let headers = response.headers().clone();
         match status {
@@ -179,6 +183,28 @@ pub async fn fetch<C: Consumer>(
     }
 }
 
+/// A keyed call (decision 116): its method, the secret sent as
+/// `Authorization: Bearer`, and a JSON body.
+pub struct Call<'a> {
+    pub method: hyper::Method,
+    pub bearer: &'a str,
+    pub json: Option<String>,
+}
+
+/// Send `call` to `req.url` and return the status, the body unread. The
+/// key goes only over HTTPS or to this machine
+/// ([`HttpUrl::may_carry_secrets`]), checked here before connecting so no
+/// caller can skip it. A redirect is never followed (`fetch`'s loop isn't
+/// used), so the key goes nowhere else.
+pub async fn call(req: &Request, call: &Call<'_>) -> Result<u16, FetchError> {
+    if !req.url.may_carry_secrets() {
+        return Err(FetchError::NotHttps);
+    }
+    let (response, conn) = send(req, &req.url, Some(call)).await?;
+    conn.abort();
+    Ok(response.status().as_u16())
+}
+
 fn header_text(headers: &HeaderMap, name: header::HeaderName) -> Option<String> {
     headers
         .get(name)?
@@ -203,6 +229,7 @@ type Response = hyper::Response<hyper::body::Incoming>;
 async fn send(
     req: &Request,
     url: &HttpUrl,
+    call: Option<&Call<'_>>,
 ) -> Result<(Response, tokio::task::JoinHandle<()>), FetchError> {
     let tls = if url.tls {
         let config = crate::feed::tls::client_config(req.ca_file.as_deref())
@@ -230,9 +257,9 @@ async fn send(
         .await
         .map_err(|_| FetchError::Network(format!("TLS with {}: timed out", url.host)))?
         .map_err(|e| FetchError::Network(format!("TLS with {}: {e}", url.host)))?;
-        request(tls, req, url).await
+        request(tls, req, url, call).await
     } else {
-        request(tcp, req, url).await
+        request(tcp, req, url, call).await
     }
 }
 
@@ -240,6 +267,7 @@ async fn request<S>(
     stream: S,
     req: &Request,
     url: &HttpUrl,
+    call: Option<&Call<'_>>,
 ) -> Result<(Response, tokio::task::JoinHandle<()>), FetchError>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -251,7 +279,10 @@ where
     let task = tokio::spawn(async move {
         let _ = conn.await;
     });
-    let mut builder = hyper::Request::get(url.path.as_str())
+    let method = call.map_or(hyper::Method::GET, |c| c.method.clone());
+    let mut builder = hyper::Request::builder()
+        .method(method)
+        .uri(url.path.as_str())
         .header(header::HOST, url.host_header())
         .header(header::USER_AGENT, req.user_agent.as_str())
         .header(header::ACCEPT, req.accept)
@@ -266,8 +297,21 @@ where
             }
         }
     }
+    let mut body = Bytes::new();
+    if let Some(call) = call {
+        let Ok(mut key) = HeaderValue::from_str(&format!("Bearer {}", call.bearer)) else {
+            task.abort();
+            return Err(FetchError::Network("the API key can't be sent".into()));
+        };
+        key.set_sensitive(true);
+        builder = builder.header(header::AUTHORIZATION, key);
+        if let Some(json) = &call.json {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            body = Bytes::from(json.clone());
+        }
+    }
     // coverage: ignore-start HttpUrl refuses the characters http refuses in a request target, and every header value here is ASCII (test: any_url_that_parses_makes_a_request)
-    let request = builder.body(Empty::<Bytes>::new()).map_err(|e| {
+    let request = builder.body(Full::new(body)).map_err(|e| {
         task.abort();
         FetchError::Network(format!("building the request: {e}"))
     })?;

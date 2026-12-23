@@ -341,6 +341,15 @@
           "description": "Master server hostname (RFC 1123 plus `_`, optionally with a trailing dot) or IP\naddress, without a port.",
           "type": "string"
         },
+        "api_key": {
+          "default": null,
+          "description": "`BrandMeister` API key (a `SelfCare` v2 token), 1 to 2048 visible\nASCII characters; `BrandMeister` networks only. It reaches the whole\n`SelfCare` account, so the hotspot sends it only to\n`dmr.brandmeister_api` over HTTPS, and only for the calls this\ndevice's login ID allows (decision 116). Never sent back or logged.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "writeOnly": true
+        },
         "enabled": {
           "default": true,
           "type": "boolean"

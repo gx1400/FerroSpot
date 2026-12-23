@@ -1,12 +1,13 @@
 //! No API response carries a stored secret (decision 36), and secrets
 //! survive a read-edit-write round trip through the API.
 //!
-//! A config with every kind of secret (DMR network passwords, an external
-//! broker's password, a passphrase in a network's `options`) is applied, then
+//! A config with every kind of secret (DMR network passwords, a
+//! `BrandMeister` API key, an external broker's password, a passphrase in a
+//! network's `options`) is applied, then
 //! every endpoint is called in the ways that could echo it: reads, a
 //! round-trip of `GET /api/v1/config`, invalid documents, documents that
-//! carry the secrets themselves, a broken file on disk. No body may contain
-//! any of the fixture secrets.
+//! carry the secrets themselves, a broken file on disk. No body, log line on
+//! the test's thread or rendered file may contain any of the fixture secrets.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,24 +22,45 @@ use crate::apply::preview::tests::FULL;
 use crate::apply::tests::{Recorder, TempLayout};
 use ferrospot_config::secrets::PLACEHOLDER;
 
-const SECRETS: [&str; 4] = [
+const SECRETS: [&str; 5] = [
+    "fixture-bm-api-key",
     "fixture-bm-password",
     "fixture-tgif-password",
     "fixture-mqtt-password",
     "fixture-options-pass",
 ];
 
-/// FULL with a passphrase in the TGIF options and an external broker with a
-/// password.
+/// The `BrandMeister` network's master in [`stored`].
+const BM_MASTER: &str = "bm-master.brandmeister.example";
+
+/// FULL with a `BrandMeister` API key (its API a closed local port), a
+/// passphrase in the TGIF options and an external broker with a password.
 fn stored() -> String {
-    let text = FULL.replace(
-        "options = \"TS2=31672\"",
-        "options = \"TS2=31672;PASS=fixture-options-pass\"",
-    );
+    let text = FULL
+        .replace(
+            "options = \"TS2=31672\"",
+            "options = \"TS2=31672;PASS=fixture-options-pass\"",
+        )
+        .replace(
+            "\"bm-master.example.net\"\npassword = \"fixture-bm-password\"\n",
+            &format!(
+                "\"{BM_MASTER}\"\npassword = \"fixture-bm-password\"\napi_key = \"fixture-bm-api-key\"\n"
+            ),
+        )
+        .replacen(
+            "[dmr]\n",
+            "[dmr]\nbrandmeister_api = \"http://127.0.0.1:9/v2\"\n",
+            1,
+        );
     format!(
         "{text}\n[mqtt]\nmode = \"external\"\nhost = \"broker.lan\"\nusername = \"hotspot\"\n\
          password = \"fixture-mqtt-password\"\n"
     )
+}
+
+/// [`stored`] with an API key that has a space in it.
+fn bad_key() -> String {
+    stored().replace("fixture-bm-api-key", "fixture-bm-api-key with a space")
 }
 
 fn applied(tag: &str) -> TempLayout {
@@ -104,16 +126,24 @@ fn on_disk(t: &TempLayout) -> ferrospot_config::Config {
 
 #[tokio::test]
 async fn no_endpoint_returns_a_stored_secret() {
+    super::security_tests::capture_logs();
     let t = applied("leak-all");
     let shown = shown(&t).await;
     assert!(
         shown.contains(&format!("password = \"{PLACEHOLDER}\"")),
         "{shown}"
     );
+    // The API key reads as the same mask.
+    assert!(
+        shown.contains(&format!("api_key = \"{PLACEHOLDER}\"")),
+        "{shown}"
+    );
     let full = stored();
     let invalid = full.replace("\"N0CALL\"", "\"nocall\"");
-    let moved = shown.replace("bm-master.example.net", "elsewhere.example.net");
+    let moved = shown.replace(BM_MASTER, "elsewhere.example.net");
     let broken = format!("{full}\npassword = \"fixture-bm-password\n");
+    // A key with a mistake: its error message must not quote it.
+    let bad_key = bad_key();
 
     let mut requests: Vec<(String, Request<Body>)> = [
         ("health", get("/api/v1/health")),
@@ -123,6 +153,8 @@ async fn no_endpoint_returns_a_stored_secret() {
         ("status", get("/api/v1/status")),
         ("status stream", get("/api/v1/status/stream")),
         ("services", get("/api/v1/services")),
+        ("links", get("/api/v1/links")),
+        ("system", get("/api/v1/system")),
         ("unknown API path", get("/api/v1/config/export")),
     ]
     .into_iter()
@@ -134,6 +166,7 @@ async fn no_endpoint_returns_a_stored_secret() {
         ("invalid", invalid.clone()),
         ("moved", moved.clone()),
         ("broken", broken.clone()),
+        ("bad key", bad_key.clone()),
     ] {
         for (endpoint, method, path) in [
             ("validate", Method::POST, "/api/v1/config/validate"),
@@ -155,6 +188,7 @@ async fn no_endpoint_returns_a_stored_secret() {
         ("put of invalid", invalid, StatusCode::UNPROCESSABLE_ENTITY),
         ("put of moved", moved, StatusCode::UNPROCESSABLE_ENTITY),
         ("put of broken", broken, StatusCode::UNPROCESSABLE_ENTITY),
+        ("put of bad key", bad_key, StatusCode::UNPROCESSABLE_ENTITY),
         ("put of stored", full.clone(), StatusCode::OK),
     ] {
         let (status, body) = call(app_in(&t), toml_req(Method::PUT, "/api/v1/config", body)).await;
@@ -168,6 +202,35 @@ async fn no_endpoint_returns_a_stored_secret() {
         let (_, body) = call(app_in(&t), get(path)).await;
         assert_no_secret(path, &body);
     }
+    assert_no_secret("the log", &super::security_tests::take_logs());
+}
+
+/// The typed event stream (`config` and `apply` events) after a good
+/// apply and one refused for a bad key.
+#[tokio::test]
+async fn the_event_stream_carries_no_secret() {
+    let t = applied("leak-stream");
+    let app = app_in(&t);
+    let res = app.clone().oneshot(get("/api/v1/stream")).await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let mut body = res.into_body();
+    let changed = stored().replace("\"N0CALL\"", "\"N0CALM\"");
+    for (doc, want) in [
+        (changed, StatusCode::OK),
+        (bad_key(), StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let (status, _) = call(app.clone(), toml_req(Method::PUT, "/api/v1/config", doc)).await;
+        assert_eq!(status, want);
+    }
+    let mut seen = Vec::new();
+    while let Ok(Some(Ok(frame))) =
+        tokio::time::timeout(Duration::from_millis(500), body.frame()).await
+    {
+        seen.extend_from_slice(&frame.into_data().unwrap_or_default());
+    }
+    let seen = String::from_utf8(seen).unwrap();
+    assert_eq!(seen.matches("event: apply\n").count(), 2, "{seen}");
+    assert_no_secret("the event stream", &seen);
 }
 
 #[tokio::test]
@@ -203,6 +266,11 @@ async fn get_edit_put_keeps_the_stored_secrets() {
         assert!(ini.contains(secret), "{secret} lost from the INI");
     }
     assert_ne!(ini, ini_before, "the callsign is in the INI too");
+    // The API key is for the hotspot itself: in no rendered file.
+    for file in std::fs::read_dir(&t.paths.rendered_dir).unwrap() {
+        let text = std::fs::read_to_string(file.unwrap().path()).unwrap_or_default();
+        assert!(!text.contains("fixture-bm-api-key"), "{text}");
+    }
 }
 
 #[tokio::test]
@@ -244,7 +312,8 @@ async fn a_placeholder_with_nothing_stored_is_refused_with_its_location() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["errors"][0]["path"], "dmr.networks[0].password");
+    assert_eq!(v["errors"][0]["path"], "dmr.networks[0].api_key");
+    assert_eq!(v["errors"][1]["path"], "dmr.networks[0].password");
     assert!(!fresh.paths.config.exists());
 
     // The preview locates it in the document.
@@ -255,6 +324,6 @@ async fn a_placeholder_with_nothing_stored_is_refused_with_its_location() {
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(v["errors"][0]["path"], "dmr.networks[0].password");
+    assert_eq!(v["errors"][0]["path"], "dmr.networks[0].api_key");
     assert!(v["errors"][0]["line"].is_number(), "{body}");
 }

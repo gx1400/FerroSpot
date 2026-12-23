@@ -133,8 +133,11 @@ function SignInToChange({ mode }: { mode: string }) {
 }
 
 /** Link control for `mode` (`ysf`, `dmr`). A viewer sees the link state, with
- * a sign-in line where the controls would be (#509, decision 98). */
-export default function LinkControl({ mode }: { mode: 'ysf' | 'dmr' }) {
+ * a sign-in line where the controls would be (#509, decision 98). `inTile`:
+ * under the Networks page's network row, whose pill already says what YSF
+ * is linked to, so the control doesn't say it again (#415, decision 103);
+ * the *Change reflector* sheet has no row and keeps the line. */
+export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'dmr'; inTile?: boolean }) {
   const signedIn = useSignedIn()
   const { provider, error } = useProvider(mode)
   if (!provider) {
@@ -148,7 +151,7 @@ export default function LinkControl({ mode }: { mode: 'ysf' | 'dmr' }) {
   }
   return (
     <div className="link-control" data-mode={mode} data-testid={`link-control-${mode}`}>
-      {mode === 'ysf' ? <YsfControl provider={provider} signedIn={signedIn} /> : <DmrControl provider={provider} signedIn={signedIn} />}
+      {mode === 'ysf' ? <YsfControl provider={provider} signedIn={signedIn} inTile={inTile} /> : <DmrControl provider={provider} signedIn={signedIn} />}
     </div>
   )
 }
@@ -178,7 +181,7 @@ function useReflectorList(signedIn: boolean): { list?: Reflectors; error?: strin
   return state
 }
 
-function YsfControl({ provider, signedIn }: { provider: Provider; signedIn: boolean }) {
+function YsfControl({ provider, signedIn, inTile }: { provider: Provider; signedIn: boolean; inTile: boolean }) {
   const feed = useFeedSlice(FEED).snapshot
   const action = useLinkAction('ysf', feed)
   const id = useId()
@@ -208,9 +211,11 @@ function YsfControl({ provider, signedIn }: { provider: Provider; signedIn: bool
 
   return (
     <>
-      <p className="link-now" data-testid="link-now-ysf">
-        {linked ? t('links.ysf.current', { reflector: linked }) : t('links.ysf.none')}
-      </p>
+      {!inTile && (
+        <p className="link-now" data-testid="link-now-ysf">
+          {linked ? t('links.ysf.current', { reflector: linked }) : t('links.ysf.none')}
+        </p>
+      )}
       {provider.how === 'unavailable' ? (
         <Unavailable provider={provider} />
       ) : !signedIn ? (

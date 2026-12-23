@@ -1155,6 +1155,13 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
         assert_eq!(r.body["login_required"], true, "{path}");
     }
+    // The body sets a BrandMeister API key (#508): like every setting, it
+    // changes only with a session (every account is an admin) and the CSRF
+    // token.
+    let body = format!(
+        "{EXAMPLE}\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n\
+         password = \"pw\"\napi_key = \"fixture-bm-api-key\"\n"
+    );
     let put = |csrf: Option<&str>, cookie: &str| {
         let mut b = Request::put("/api/v1/config")
             .header(header::CONTENT_TYPE, "application/toml")
@@ -1162,7 +1169,7 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
         if let Some(c) = csrf {
             b = b.header("x-csrf-token", c);
         }
-        b.body(Body::from(EXAMPLE)).unwrap()
+        b.body(Body::from(body.clone())).unwrap()
     };
     assert_eq!(
         send(&app, put(None, "fsp_session=0")).await.status,
@@ -1199,9 +1206,12 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
     assert!(r.body["error"].as_str().unwrap().contains("CSRF"));
     let r = send(&app, put(Some("0000"), &cookie)).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(!t.paths.config.exists());
     let r = send(&app, put(Some(&csrf), &cookie)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["applied"], true);
+    let stored = std::fs::read_to_string(&t.paths.config).unwrap();
+    assert!(stored.contains("fixture-bm-api-key"));
 }
 
 #[tokio::test]

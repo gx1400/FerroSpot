@@ -863,6 +863,14 @@ pub struct DmrNetwork {
     #[serde(default)]
     #[schemars(range(min = 1, max = 99))]
     pub essid: Option<u8>,
+    /// `BrandMeister` API key (a `SelfCare` v2 token), 1 to 2048 visible
+    /// ASCII characters; `BrandMeister` networks only. It reaches the whole
+    /// `SelfCare` account, so the hotspot sends it only to
+    /// `dmr.brandmeister_api` over HTTPS, and only for the calls this
+    /// device's login ID allows (decision 116). Never sent back or logged.
+    #[serde(default)]
+    #[schemars(extend("writeOnly" = true))]
+    pub api_key: Option<String>,
     /// Network options string (e.g. TGIF/BrandMeister static talkgroups), 1 to
     /// 291 bytes (`DMRGateway` sends it from a 300-byte buffer). The limit is
     /// in bytes, not characters: letters with accents and emoji take 2 to 4
@@ -950,6 +958,7 @@ impl std::fmt::Debug for DmrNetwork {
             .field("password", &self.password.as_ref().map(|_| "<redacted>"))
             .field("id", &self.id)
             .field("essid", &self.essid)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
             .field(
                 "options",
                 &self.options.as_deref().map(crate::options::mask),

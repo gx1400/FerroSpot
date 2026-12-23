@@ -5,12 +5,21 @@ import type { Snapshot } from '../feed.ts'
 import { list } from '../format.ts'
 import { t } from '../i18n/index.ts'
 import type { Provider } from '../links/api.ts'
-import { networkState } from '../status.ts'
+import { m17Target, networkState } from '../status.ts'
 import type { Tone } from '../status.ts'
 import { MODE_ORDER } from './tiles.ts'
 
 /** The snapshot fields the block reads (its own feed slice, #35). */
-export const NOW_LINKS_FIELDS = ['modes', 'station', 'dmr_networks', 'ysf_gateway', 'ysf_link', 'services'] as const
+export const NOW_LINKS_FIELDS = [
+  'modes',
+  'station',
+  'dmr_networks',
+  'ysf_gateway',
+  'ysf_link',
+  'm17_gateway',
+  'dstar_links',
+  'services',
+] as const
 export type NowLinksSnapshot = Pick<Snapshot, (typeof NOW_LINKS_FIELDS)[number]>
 
 /** What `/api/v1/links` has said: `checking` until it first answers,
@@ -30,7 +39,7 @@ export type LinkValue =
   | { kind: 'chip'; tone: Tone; text: string }
 
 export interface LinkRow {
-  /** `dmr-1`, `dmr-2`, `dmr-net-<name>`, `ysf`. */
+  /** `dmr-1`, `dmr-2`, `dmr-net-<name>`, `ysf`, `m17`, `dstar`. */
   id: string
   /** For the tag's hue. */
   mode: string
@@ -151,21 +160,71 @@ function ysfRow(s: NowLinksSnapshot): LinkRow {
   }
 }
 
+/** M17: the reflector and module from m17-gateway's latest report, worded
+ * as the YSF row is (`m17Target` is the one formatter, #562). */
+function m17Row(s: NowLinksSnapshot): LinkRow {
+  const base = { id: 'm17', mode: 'M17', label: 'M17', spoken: 'M17' }
+  const link = s.m17_gateway
+  if (!link) {
+    return s.services['m17-gateway'] ? { ...base, value: notLinked(), settled: '' } : { ...base, value: notReported() }
+  }
+  const target = m17Target(link)
+  const reflector = target ?? 'none'
+  switch (link.action) {
+    case 'linking':
+      return link.reason === 'established' && target
+        ? { ...base, value: { kind: 'target', target }, settled: target }
+        : { ...base, value: { kind: 'muted', text: t('dashboard.m17.linking', { reflector }) } }
+    case 'relinking':
+      return { ...base, value: { kind: 'chip', tone: 'warn', text: t('dashboard.m17.relinking', { reflector }) } }
+    case 'unlinked':
+      return { ...base, value: notLinked(), settled: '' }
+    case 'failed':
+      return { ...base, value: { kind: 'chip', tone: 'error', text: t('dashboard.now.linkFailed') }, settled: '' }
+    default:
+      return { ...base, value: notReported() }
+  }
+}
+
+/** D-Star: `DStarGateway`'s links, as its remote control lists them
+ * (decision 79). The list is absent while the gateway doesn't answer, which
+ * is not known; an empty list is not linked. Usually one link; every linked
+ * one shows (a reflector and a CCS link can stand together), and one still
+ * waiting for its reflector reads *Linking* only when none is linked. */
+function dstarRow(s: NowLinksSnapshot): LinkRow {
+  const base = { id: 'dstar', mode: 'D-Star', label: 'D-Star', spoken: 'D-Star' }
+  const links = s.dstar_links
+  if (!links) return { ...base, value: notReported() }
+  const linked = links.filter((l) => l.linked).map((l) => l.reflector)
+  const first = linked[0]
+  if (first !== undefined) return { ...base, value: { kind: 'target', target: linked.join(' · ') }, settled: first }
+  const asked = links[0]
+  if (asked) return { ...base, value: { kind: 'muted', text: t('dashboard.dstar.linking', { reflector: asked.reflector }) } }
+  return { ...base, value: notLinked(), settled: '' }
+}
+
 /** The block's rows in `MODE_ORDER`; empty when there's no block to draw:
  * no `modes` in the snapshot, or no enabled mode with a link target. */
 export function linkRows(s: NowLinksSnapshot | undefined, known: LinksKnown): LinkRow[] {
   const modes = s?.modes
   if (!s || !modes) return []
-  // The modes with a link target so far; part B adds D-Star and M17.
-  const byMode: Record<string, () => LinkRow[]> = { DMR: () => dmrRows(s, known), YSF: () => [ysfRow(s)] }
+  // The modes with a link target; P25, NXDN and POCSAG have none yet.
+  const byMode: Record<string, () => LinkRow[]> = {
+    'D-Star': () => [dstarRow(s)],
+    DMR: () => dmrRows(s, known),
+    YSF: () => [ysfRow(s)],
+    M17: () => [m17Row(s)],
+  }
   return MODE_ORDER.flatMap((m) => (modes[m]?.enabled && byMode[m] ? byMode[m]() : []))
 }
 
 /** About how many rows the block draws, from the config alone (it changes
  * rarely): what the phone's *Before that* gives up room for. */
 export function linkRowCount(s: Pick<Snapshot, 'modes' | 'station'> | undefined): number {
-  if (!s?.modes) return 0
-  return (s.modes.DMR?.enabled ? (s.station?.dmr?.slots.length ?? 2) : 0) + (s.modes.YSF?.enabled ? 1 : 0)
+  const modes = s?.modes
+  if (!modes) return 0
+  const one = (mode: string) => (modes[mode]?.enabled ? 1 : 0)
+  return (modes.DMR?.enabled ? (s.station?.dmr?.slots.length ?? 2) : 0) + one('YSF') + one('M17') + one('D-Star')
 }
 
 /** The phone's *Before that* rows: 5, one fewer per link row past the first

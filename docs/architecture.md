@@ -58,6 +58,7 @@ yet; see [requirements](requirements.md) for status and the
 | POST | `/api/v1/links/{mode}` | Link or unlink now: `{"action": "link"\|"unlink", "target", "slot", "confirm"}` → `202` with the commands `sent`; the result comes as the stream's `link` event. `409` with `"confirm_required": true` while a call is on air on the mode (send `"confirm": true` to go ahead). Signed in, with the CSRF token; see [Link control](#link-control) |
 | GET | `/api/v1/modem/ports` | The first-run setup's modem step (#127 part A, [modem probe](#hardware-interfaces), decision 93): `{"ports": [{"path", "kind": "uart"\|"usb", "alias_of"?, "configured", "in_use", "reason"?}]}`, the allowlisted character devices in `/dev`. `alias_of`: the device a symlink resolves to; `configured`: the rendered `[Modem] UARTPort`; `in_use`: the busy rule refuses it, and `reason` says why with the probe's refusal code (`in_use`, `assigned`, `modem_port_unknown` or `config_unreadable`). Opens nothing. `500` `failed` if listing fails (#517). Signed in. |
 | POST | `/api/v1/modem/probe` | `{"port": "/dev/ttyACM0"}`, a path the list gives. `200` with `{"port", "outcome", ...}`: `found` (`speed`, `protocol` 1 or 2, `description`), `unknown_protocol` (`speed`, `protocol`, `message`), `no_answer` (`tried`, `message`) or `unavailable` (`reason`: `permission`, `missing`, `not_serial`, `in_use` or `io`; `message`). Refusals `{"code", "error"}`: `400` `unknown_port` or `bad_request`; `409` `in_use` (MMDVM-Host may hold it), `assigned` (the config gives it to the screen or GPS), `modem_port_unknown` (MMDVM-Host may be up, but its rendered port can't be read: every port is refused, #516), `config_unreadable` (`ferrospot.toml` can't be read or isn't TOML: every port is refused) or `busy` (another probe or an apply holds the serial lock); `500` `failed` if the probe's task fails (#517: logged with the route, never answered as an outcome). Signed in, with the CSRF token. |
+| GET, PUT, DELETE | `/api/v1/setup/draft` | The first-run setup's progress (#127 part B, `setup_draft.rs`), so a reload or a restart keeps it: `{"version": 1, "step", "config"}`, where `step` is the step the user is on (1 to 32 of `a-z`, `0-9` and `-`) and `config` the settings so far as a JSON object, checked as JSON only (it may still have mistakes; the setup's last step validates before it applies). Every `writeOnly` setting except the placeholder is taken out before it is stored, so no password is ever kept in it (decision 96). `GET` answers `null` while there is none, or when the file is damaged. `PUT` (JSON, max 64 KiB, CSRF token) answers `204`; `422` with a reason for another `version`, an unknown field, a missing one or a bad `step`, and, naming its path (`config.dmr.networks: must be a list.`), for a shape the secrets can't be taken out of: `dmr`, `mqtt` or a `dmr.networks` entry that isn't an object, `dmr.networks` that isn't a list, or an `options` anywhere that isn't a string (`null` counts as not set); `413` too big, `400`/`415` not JSON. `DELETE` (CSRF token) answers `204`, also when there was none. Signed in only: never a viewer (`401`) |
 | GET | `/api/v1/config/schema` | JSON Schema of the config file |
 | GET | `/api/v1/config/band-plan` | The band plan the Radio page pairs frequencies from (#172, decision 80): `{"itu1": {"name": "ITU Region 1", "bands": [{"name": "2 m", "low_hz", "high_hz", "source", "segments": [{"tx_low_hz", "tx_high_hz", "offset_hz", "direction": "up"\|"down", "source"}], "default_offset": {"offset_hz", "direction": "up"\|"down"\|null, "source"} \| null}]}, "itu2": …, "itu3": …}`, from `ferrospot_config::band_plan::plan_json`. Signed in |
 | POST | `/api/v1/config/validate` | Validate a TOML document (`Content-Type: application/toml`, max 128 KiB) without applying it (200 with `warnings`, or 422 with `errors` and `more`, see below). Also checks the modes it turns on against the radio ([mode capabilities](#mode-capabilities); `?unknown_modes=allow` is the override for modes that can't be checked yet) |
@@ -108,8 +109,9 @@ row with a warn tone.
 | `restarts` | Services the apply would restart, in its order (broker first): those whose rendered file would change |
 | `busy` | Modes (`DMR`, `YSF`) with a call on air now, or one that ended within the hang time, that those restarts would interrupt (#179); `[]` when applying now cuts nobody off. A UI can then offer "apply now" or "apply when idle" |
 
-Secret settings (`writeOnly` in the JSON Schema: `mqtt.password` and
-`dmr.networks[].password`; never a setting for its name alone, decision 82)
+Secret settings (`writeOnly` in the JSON Schema: `mqtt.password`,
+`dmr.networks[].password` and `dmr.networks[].api_key`; never a setting for
+its name alone, decision 82)
 never carry a value: `secret` is `true` and `old` and `new` are `null`. In an
 `options` string (`dmr.networks[].options`, `ysf.options`) only the passphrase
 items are hidden, so the talkgroups stay readable: `TS1=1;PASS=abc;TS2=91` is
@@ -537,8 +539,8 @@ target picker.
 
 No API response carries a stored secret (decision 36, NFR-4).
 `GET /api/v1/config` parses the file, replaces the value of every setting the
-JSON Schema marks `writeOnly` (today `dmr.networks[].password` and
-`mqtt.password`) with `"********"` and every passphrase item of an `options`
+JSON Schema marks `writeOnly` (today `dmr.networks[].password`,
+`dmr.networks[].api_key` and `mqtt.password`) with `"********"` and every passphrase item of an `options`
 string with `[hidden]`, and writes the settings out again. The secret
 settings are read from the schema's `writeOnly` markers
 (`ferrospot_config::secrets`), not from a list or a name, and a test fails if
@@ -1048,7 +1050,7 @@ event carry it.
 
 | Path | Contents |
 |---|---|
-| `/config` | `ferrospot.toml` (source of truth) |
+| `/config` | `ferrospot.toml` (source of truth), and while the first-run setup is under way its progress, `setup-draft.json` (#127, `setup_draft.rs`: mode 0600, written atomically like the config, no secrets (decision 96), removed when the setup applies or is started again) |
 | `/run/ferrospot` | In memory (a tmpfs on `/run` or `/run/ferrospot` if mounted, otherwise `/dev/shm`): rendered INI files and `mqtt-mode` (`rendered/`) and the broker's runtime files with password hashes (`mosquitto/`). Rebuilt on every start |
 | `/data` | The radio's id (`radio-id`, `FSP_RADIO_ID_FILE`, #181: see [Radio id](#radio-id)), dashboard layouts (`layouts/`, `FSP_LAYOUTS_DIR`, #296: `users/<user name in lower case>.json` per account and `default.json`, mode 0600, written atomically; no secrets, read on each request and never cached), the broker's internal password (`secrets/`), host files (`hostfiles/`: the bundled reflector snapshot, and the DMR ID database `dmrids.idx`, `dmrids.json` and MMDVM-Host's `DMRIds.dat`, about 21 MB, rewritten once a day when RadioID's file changed). Logs go to the container's stdout; last-heard is kept in memory only |
 | `/backup` | Backup exports *(planned)* |

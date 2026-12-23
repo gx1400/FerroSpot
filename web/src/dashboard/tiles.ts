@@ -119,7 +119,9 @@ export function ysfRowStatus(
       ? { tone: 'pending', text: 'Idle', detail: 'Not linked to a reflector' }
       : { tone: 'pending', text: 'No report', detail: 'YSFGateway has not reported yet' }
   }
-  const protocol = link.protocol ? link.protocol.toUpperCase() : undefined
+  // *Over FCS*, never *YSF … Over YSF* (#415): only a protocol that isn't
+  // the mode's own name is worth saying.
+  const protocol = link.protocol && link.protocol.toUpperCase() !== 'YSF' ? link.protocol.toUpperCase() : undefined
   switch (link.action) {
     case 'linking':
       return link.reason === 'established'

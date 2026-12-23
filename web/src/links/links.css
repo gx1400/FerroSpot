@@ -130,6 +130,14 @@
   margin: 0;
 }
 
+/* The row's pill is the only place a tile names its reflector (#415, UI
+ * criteria 20), so on a phone it wraps instead of cutting the name off. */
+.networks-mode .status-row .badge,
+.networks-mode .status-row .badge-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* A slot changed from the radio, and a slot's statics: one line (#413). */
 .link-slot-line {
   margin: 0;
