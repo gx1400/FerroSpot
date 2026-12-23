@@ -1,4 +1,4 @@
-// `/simple` (#36): the hero's states, Recent, and the kiosk
+// `/simple` (#36): the hero's states, Recent, the top strip, and the kiosk
 // rules: nothing focusable, and call announcements only from the app's
 // CallAnnouncer.
 import { act, render, screen, within } from '@testing-library/react'
