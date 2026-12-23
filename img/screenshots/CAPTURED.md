@@ -9,7 +9,8 @@ N0CALL on RF), `simple-active-mobile-light` (390×844, the same call),
 `simple-network-1920x1080-dark` (12:03:24Z, K0DEMO from the network) and
 `simple-idle-800x480-light` (12:02:45Z, nobody on air). axe (WCAG 2.x A/AA
 plus best practice) found nothing on any of them, nor at 480×800, 320×740,
-1024×600 and 2560×1080.
+1024×600 and 2560×1080. Retaken the same way once the top strip (station,
+clock, connection pill) was added.
 
 Added for #343 (the Now card lists only what was measured) on 2026-12-23 from
 `vite build --mode demo` of the branch on `main` @ `9206f438`, Playwright 1.66

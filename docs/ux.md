@@ -1093,12 +1093,16 @@ card. Ideas from Cygnet's m17-web dashboard, rebuilt here (#178):
 
 `/simple` (#36) is the kiosk page: the caller, big, for a 7" 800 × 480 panel
 read from 1–2 m, and for any other screen left on all day (a FerroScreen
-kiosk on HDMI, a spare tablet). It has the hero and Recent and nothing else:
-no navigation, status bar, cards, setup card or restart notice.
+kiosk on HDMI, a spare tablet). It has three parts and nothing else: no
+navigation, status bar, cards, setup card or restart notice.
 
 ![Simple view with a call on air, 800 × 480, dark](../img/screenshots/simple-active-800x480-dark.png)
 ![Simple view while idle, 800 × 480, light](../img/screenshots/simple-idle-800x480-light.png)
 
+- **Top strip**, one line: the hotspot's name on the left (the station
+  callsign once the feed carries it, #684), the clock in the
+  [display settings](#display-settings)' style, and the connection pill in
+  the [status bar](#status-bar)'s words (*Live*, *Stale*, *Offline*).
 - **Hero** (`SimpleNow`), plain content on the page surface:
   - *On air:* the **RX** or **TX** tag with its dot and the mode tag; the
     callsign, the biggest thing on the screen (72 px or more at 800 × 480,
@@ -1130,8 +1134,7 @@ no buttons, no call sheet (it would hide the live caller on a screen nobody
 is at), no lookup link, no hover-only content. A tap or a swipe does
 nothing, and a long press selects no text. To leave, change the address.
 
-**Screen readers.** A hidden `h1` led by the hotspot's name (*ferro-pi5:
-simple view*; the station callsign once the feed carries it, #684); the hero is a
+**Screen readers.** A hidden `h1` (*ferro-pi5: simple view*); the hero is a
 region named *On air* or *Last heard*; Recent is a region holding a list,
 each row read as one phrase (*N0CALL, DMR slot 2, TG 312752, 46 seconds
 ago*). New calls are announced only by the app's
@@ -1142,10 +1145,9 @@ timer is in none.
 anonymous view on, or a signed-in browser. The demo serves the page with
 its simulated calls.
 
-Not built yet (#36): the top strip (station, clock and the connection
-pill), the lost-contact state beyond the line above, the burn-in shift, and
-a demo switch for the idle and empty states. Not tried on a real panel yet
-(NFR-10).
+Not built yet (#36 part B): the frozen look of a call when contact is
+lost beyond the line above, the burn-in shift, a demo switch for the idle
+and empty states. Not tried on a real panel yet (NFR-10).
 
 ## Program your radio
 
