@@ -97,6 +97,67 @@ fn feed_changes_become_typed_events() {
     assert_eq!(drain(&mut rx).len(), 0);
 }
 
+/// #245: the names ride on the `call` and `link` events, and are left out
+/// where nothing is known.
+#[test]
+fn call_and_link_events_carry_the_names() {
+    use crate::feed::names::tests::{Fake, station};
+    const NAMED: &[u8] = br#"{"DMR":{"timestamp":"2026-12-19T10:00:00.000Z","source":"network","action":"start","slot":2,"src_id":1234567,"dst_id":3100,"group":"yes","src_info":"N0CALL"}}"#;
+    let feed = Feed::default();
+    feed.set_names(Some(Arc::new(Fake::new())));
+    feed.set_config(Some(&station(&[(
+        "3104.master.brandmeister.network",
+        true,
+    )])));
+    let mut rx = feed.hub().subscribe();
+    feed.apply("mmdvm-host", NAMED, "now");
+    feed.set_dmr_selected(2, Some(3100));
+    feed.set_dmr_selected(2, Some(3100));
+    feed.set_dmr_selected(1, Some(4321));
+    feed.set_dmr_selected(2, None);
+    let events = drain(&mut rx);
+    let kinds: Vec<_> = events.iter().map(|(k, _)| *k).collect();
+    assert_eq!(
+        kinds,
+        [Kind::Call, Kind::Link, Kind::Link, Kind::Link],
+        "{events:?}"
+    );
+    assert_eq!(events[0].1["call"]["to"], "TG 3100");
+    assert_eq!(events[0].1["call"]["to_name"], "USA Nationwide");
+    assert_eq!(events[1].1["dmr_selected_tg"], json!({"2": 3100}));
+    assert_eq!(
+        events[1].1["dmr_selected_tg_names"],
+        json!({"2": "USA Nationwide"})
+    );
+    // A talkgroup without a name is selected all the same.
+    assert_eq!(
+        events[2].1["dmr_selected_tg"],
+        json!({"1": 4321, "2": 3100})
+    );
+    assert_eq!(
+        events[2].1["dmr_selected_tg_names"],
+        json!({"2": "USA Nationwide"})
+    );
+    assert_eq!(events[3].1["dmr_selected_tg"], json!({"1": 4321}));
+    assert_eq!(events[3].1["dmr_selected_tg_names"], json!({}));
+    // The status and the history carry them too.
+    let status = serde_json::to_value(feed.snapshot()).unwrap();
+    assert_eq!(status["last_heard"][0]["to_name"], "USA Nationwide");
+    assert!(status.get("dmr_selected_tg_names").is_none(), "{status}");
+    let (_, snapshot) = feed.snapshot_event(Topics::parse(Some("calls,history")).unwrap());
+    let snapshot: Value = serde_json::from_str(&snapshot).unwrap();
+    assert_eq!(snapshot["history"]["calls"][0]["to_name"], "USA Nationwide");
+
+    // Without names nothing is added to a call.
+    let plain = Feed::default();
+    let mut rx = plain.hub().subscribe();
+    plain.apply("mmdvm-host", NAMED, "now");
+    plain.set_dmr_selected(2, Some(3100));
+    let events = drain(&mut rx);
+    assert!(events[0].1["call"].get("to_name").is_none(), "{events:?}");
+    assert_eq!(events[1].1["dmr_selected_tg_names"], json!({}));
+}
+
 /// m17-gateway's messages (#275), as v0.11.7 publishes them
 /// (<https://github.com/jancona/m17/blob/v0.11.7/mqttstatus/messages.go>).
 const M17_MODEM: &[u8] = br#"{"Modem":{"timestamp":"2026-12-19T10:00:00.000Z","open":true,"description":"SX1255","modes":["M17"],"connection":"spi"}}"#;
@@ -184,6 +245,7 @@ fn calls_that_appear_ended_or_change_later_are_sent_too() {
         state: "end".into(),
         late_entry: false,
         position: None,
+        to_name: None,
     };
     after.last_heard.push_front(call.clone());
     hub.changed(&before, &after);
@@ -426,6 +488,7 @@ fn long_call(i: usize) -> crate::feed::Call {
         state: "end".into(),
         late_entry: false,
         position: None,
+        to_name: None,
     }
 }
 

@@ -257,6 +257,7 @@ mod tests {
             state: "start".into(),
             late_entry: false,
             position: None,
+            to_name: None,
         }
     }
 

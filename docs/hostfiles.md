@@ -143,7 +143,11 @@ number on the DMR page, read by MMDVM-Display from `groups.txt` (decision 43,
 docs/nextion.md). The web shows the same names in the DMR link control
 (`GET /api/v1/links`, decision 85) and its talkgroup picker
 (`GET /api/v1/hostfiles/dmr-talkgroups`, #603), read from the same file on
-the hotspot: the browser never calls `BrandMeister`. So it is fetched while
+the hotspot: the browser never calls `BrandMeister`. The live stream names a
+group call's talkgroup from it too (`to_name`, #245,
+[architecture](architecture.md#names-on-the-stream)), but only while every
+enabled DMR network is `BrandMeister`, or the download is off and the file is
+your own. So it is fetched while
 DMR is on and either `[display]` is a Nextion with `screen_layout = 3` or a
 `[[dmr.networks]]` entry is an enabled `BrandMeister` network (decision 109),
 and only with `[hostfiles.talkgroups] enabled` (the default). Turned off, a

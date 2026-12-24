@@ -43,6 +43,14 @@ impl Fake {
     }
 }
 
+/// Callers from `ids`, no talkgroup or reflector names.
+fn by(ids: &Fake) -> Sources<'_> {
+    Sources {
+        ids: Some(ids),
+        names: None,
+    }
+}
+
 impl Lookup for Fake {
     fn by_id(&self, id: u32) -> std::io::Result<Option<Caller>> {
         if self.broken {
@@ -92,7 +100,7 @@ fn a_dmr_call_gets_callsign_name_and_location() {
         "mmdvm-host",
         dmr_start(3_212_661, "3212661").as_bytes(),
         "t",
-        Some(&ids)
+        by(&ids)
     ));
     let c = &s.last_heard[0];
     assert_eq!(c.from, "W6IDK");
@@ -111,7 +119,7 @@ fn a_dmr_call_gets_callsign_name_and_location() {
         "mmdvm-host",
         dmr_start(3_027_335, "").as_bytes(),
         "t",
-        Some(&ids),
+        by(&ids),
     );
     let c = &s.last_heard[0];
     assert_eq!(
@@ -128,7 +136,7 @@ fn unknown_ids_stay_numeric_and_say_so() {
         "mmdvm-host",
         dmr_start(1_234_567, "1234567").as_bytes(),
         "t",
-        Some(&ids),
+        by(&ids),
     );
     let c = &s.last_heard[0];
     assert_eq!(
@@ -141,7 +149,7 @@ fn unknown_ids_stay_numeric_and_say_so() {
         "mmdvm-host",
         dmr_start(1 << 40, "").as_bytes(),
         "t",
-        Some(&ids),
+        by(&ids),
     );
     assert_eq!(s.last_heard[0].lookup, Some(CallerLookup::NotFound));
     // Without a database nothing is claimed.
@@ -149,7 +157,7 @@ fn unknown_ids_stay_numeric_and_say_so() {
         "mmdvm-host",
         dmr_start(3_212_661, "3212661").as_bytes(),
         "t",
-        None,
+        Sources::default(),
     );
     let c = &s.last_heard[0];
     assert_eq!((c.from.as_str(), c.lookup), ("3212661", None));
@@ -167,7 +175,7 @@ fn a_failing_database_leaves_the_call_alone() {
         "mmdvm-host",
         dmr_start(3_212_661, "3212661").as_bytes(),
         "t",
-        Some(&ids),
+        by(&ids),
     );
     assert_eq!(
         (s.last_heard[0].from.as_str(), s.last_heard[0].lookup),
@@ -179,25 +187,15 @@ fn a_failing_database_leaves_the_call_alone() {
 fn ysf_callers_get_name_and_location_by_callsign() {
     let ids = fake();
     let mut s = Snapshot::default();
-    s.apply_with(
-        "mmdvm-host",
-        ysf_start("nz0p/m").as_bytes(),
-        "t",
-        Some(&ids),
-    );
+    s.apply_with("mmdvm-host", ysf_start("nz0p/m").as_bytes(), "t", by(&ids));
     let c = &s.last_heard[0];
     assert_eq!(c.from, "nz0p/m", "the callsign as sent");
     assert_eq!(c.name.as_deref(), Some("Derek"));
     assert_eq!(c.lookup, Some(CallerLookup::Found));
-    s.apply_with(
-        "mmdvm-host",
-        ysf_start("KD0SIM").as_bytes(),
-        "t",
-        Some(&ids),
-    );
+    s.apply_with("mmdvm-host", ysf_start("KD0SIM").as_bytes(), "t", by(&ids));
     assert_eq!(s.last_heard[0].lookup, Some(CallerLookup::NotFound));
     // A call without a callsign isn't looked up.
-    s.apply_with("mmdvm-host", ysf_start("").as_bytes(), "t", Some(&ids));
+    s.apply_with("mmdvm-host", ysf_start("").as_bytes(), "t", by(&ids));
     assert_eq!(s.last_heard[0].lookup, None);
 }
 
