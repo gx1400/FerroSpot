@@ -95,7 +95,8 @@ pub struct Call {
     /// Talkgroup (`TG 91`), private call target, or for YSF the linked
     /// reflector (network calls) or the DG-ID (`DG-ID 0`).
     pub to: String,
-    /// The talkgroup's name (#245, `feed/names.rs`); absent when unknown.
+    /// The talkgroup's name, or the linked YSF reflector or FCS room as
+    /// the host files list it (#245, `feed/names.rs`); absent when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to_name: Option<String>,
     pub started: String,
@@ -316,7 +317,7 @@ fn f64_of(v: &Value, key: &str) -> Option<f64> {
 }
 
 /// What names the IDs in a message: the DMR ID database for callers, the
-/// host files for talkgroups (`feed/names.rs`).
+/// host files for talkgroups and reflectors (`feed/names.rs`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Sources<'a> {
     pub ids: Option<&'a dyn Lookup>,
@@ -341,7 +342,7 @@ impl Snapshot {
         names?.talkgroup(u32::try_from(tg).ok()?)
     }
 
-    /// [`Snapshot::apply`], naming callers and talkgroups from
+    /// [`Snapshot::apply`], naming callers, talkgroups and reflectors from
     /// `src`.
     pub fn apply_with(
         &mut self,
@@ -420,7 +421,7 @@ impl Snapshot {
                 // YSFGateway's link actions (schema.json): linking, relinking,
                 // unlinked, failed. There is no separate "linked" event.
                 "link" if service == "ysf-gateway" => {
-                    if self.ysf_gateway_link(body, &ts) {
+                    if self.ysf_gateway_link(body, &ts, src.names) {
                         changed = true;
                     }
                     match raw_str_of(body, "action") {
@@ -571,6 +572,13 @@ impl Snapshot {
                 // YSFGateway reports as linked; without one, the DG-ID.
                 let source = str_of(body, "source").unwrap_or_default();
                 let reflector = self.ysf_link.clone().filter(|_| source == "network");
+                // Named when YSFGateway reported the link (`ysf_gateway_link`).
+                let to_name = reflector.as_ref().and_then(|r| {
+                    self.ysf_gateway
+                        .as_ref()
+                        .filter(|g| g.reflector.as_ref() == Some(r))
+                        .and_then(|g| g.reflector_name.clone())
+                });
                 self.start(
                     Call {
                         mode: "YSF".into(),
@@ -582,7 +590,7 @@ impl Snapshot {
                         location: None,
                         lookup: None,
                         to: reflector.unwrap_or_else(|| format!("DG-ID {dgid}")),
-                        to_name: None,
+                        to_name,
                         started: ts.to_owned(),
                         duration_s: None,
                         ber_pct: None,
@@ -666,7 +674,7 @@ pub struct Feed {
     changes: broadcast::Sender<()>,
     /// The DMR ID database, once one is loaded (`dmrid.rs`).
     callers: RwLock<Option<Arc<dyn Lookup>>>,
-    /// Talkgroup names from the host files (`feed/names.rs`).
+    /// Talkgroup and reflector names from the host files (`feed/names.rs`).
     names: RwLock<Option<Arc<dyn TargetNames>>>,
     hub: crate::stream::Hub,
     /// When each mode last had a call on air (#179).
@@ -810,7 +818,7 @@ impl Feed {
         self.callers.read().ok().and_then(|ids| ids.clone())
     }
 
-    /// Name talkgroups from `names` from now on (#245):
+    /// Name talkgroups and reflectors from `names` from now on (#245):
     /// calls that start and links that change after this.
     pub fn set_names(&self, names: Option<Arc<dyn TargetNames>>) {
         if let Ok(mut slot) = self.names.write() {

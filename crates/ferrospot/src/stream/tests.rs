@@ -103,6 +103,7 @@ fn feed_changes_become_typed_events() {
 fn call_and_link_events_carry_the_names() {
     use crate::feed::names::tests::{Fake, station};
     const NAMED: &[u8] = br#"{"DMR":{"timestamp":"2026-12-19T10:00:00.000Z","source":"network","action":"start","slot":2,"src_id":1234567,"dst_id":3100,"group":"yes","src_info":"N0CALL"}}"#;
+    const KCWIDE: &[u8] = br#"{"link":{"action":"linking","protocol":"ysf","reflector":"US-KCWIDE       ","timestamp":"t3"}}"#;
     let feed = Feed::default();
     feed.set_names(Some(Arc::new(Fake::new())));
     feed.set_config(Some(&station(&[(
@@ -111,6 +112,7 @@ fn call_and_link_events_carry_the_names() {
     )])));
     let mut rx = feed.hub().subscribe();
     feed.apply("mmdvm-host", NAMED, "now");
+    feed.apply("ysf-gateway", KCWIDE, "now");
     feed.set_dmr_selected(2, Some(3100));
     feed.set_dmr_selected(2, Some(3100));
     feed.set_dmr_selected(1, Some(4321));
@@ -119,27 +121,30 @@ fn call_and_link_events_carry_the_names() {
     let kinds: Vec<_> = events.iter().map(|(k, _)| *k).collect();
     assert_eq!(
         kinds,
-        [Kind::Call, Kind::Link, Kind::Link, Kind::Link],
+        [Kind::Call, Kind::Link, Kind::Link, Kind::Link, Kind::Link],
         "{events:?}"
     );
     assert_eq!(events[0].1["call"]["to"], "TG 3100");
     assert_eq!(events[0].1["call"]["to_name"], "USA Nationwide");
-    assert_eq!(events[1].1["dmr_selected_tg"], json!({"2": 3100}));
-    assert_eq!(
-        events[1].1["dmr_selected_tg_names"],
-        json!({"2": "USA Nationwide"})
-    );
-    // A talkgroup without a name is selected all the same.
-    assert_eq!(
-        events[2].1["dmr_selected_tg"],
-        json!({"1": 4321, "2": 3100})
-    );
+    assert_eq!(events[1].1["ysf_gateway"]["reflector_name"], "US-KCWide");
+    assert_eq!(events[1].1["ysf_gateway"]["reflector_id"], "32453");
+    assert_eq!(events[1].1["dmr_selected_tg_names"], json!({}));
+    assert_eq!(events[2].1["dmr_selected_tg"], json!({"2": 3100}));
     assert_eq!(
         events[2].1["dmr_selected_tg_names"],
         json!({"2": "USA Nationwide"})
     );
-    assert_eq!(events[3].1["dmr_selected_tg"], json!({"1": 4321}));
-    assert_eq!(events[3].1["dmr_selected_tg_names"], json!({}));
+    // A talkgroup without a name is selected all the same.
+    assert_eq!(
+        events[3].1["dmr_selected_tg"],
+        json!({"1": 4321, "2": 3100})
+    );
+    assert_eq!(
+        events[3].1["dmr_selected_tg_names"],
+        json!({"2": "USA Nationwide"})
+    );
+    assert_eq!(events[4].1["dmr_selected_tg"], json!({"1": 4321}));
+    assert_eq!(events[4].1["dmr_selected_tg_names"], json!({}));
     // The status and the history carry them too.
     let status = serde_json::to_value(feed.snapshot()).unwrap();
     assert_eq!(status["last_heard"][0]["to_name"], "USA Nationwide");
@@ -148,14 +153,20 @@ fn call_and_link_events_carry_the_names() {
     let snapshot: Value = serde_json::from_str(&snapshot).unwrap();
     assert_eq!(snapshot["history"]["calls"][0]["to_name"], "USA Nationwide");
 
-    // Without names nothing is added to a call.
+    // Without names nothing is added to a call or a link.
     let plain = Feed::default();
     let mut rx = plain.hub().subscribe();
     plain.apply("mmdvm-host", NAMED, "now");
-    plain.set_dmr_selected(2, Some(3100));
+    plain.apply("ysf-gateway", KCWIDE, "now");
     let events = drain(&mut rx);
     assert!(events[0].1["call"].get("to_name").is_none(), "{events:?}");
-    assert_eq!(events[1].1["dmr_selected_tg_names"], json!({}));
+    assert!(
+        events[1].1["ysf_gateway"].get("reflector_name").is_none(),
+        "{events:?}"
+    );
+    plain.set_dmr_selected(2, Some(3100));
+    let events = drain(&mut rx);
+    assert_eq!(events[0].1["dmr_selected_tg_names"], json!({}));
 }
 
 /// m17-gateway's messages (#275), as v0.11.7 publishes them

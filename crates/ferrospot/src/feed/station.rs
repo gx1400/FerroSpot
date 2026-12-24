@@ -128,6 +128,17 @@ pub struct YsfGatewayLink {
     /// `fcs` or `ysf`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
+    /// The reflector's 5-digit YSF ID, from `YSFHosts.json` (#245,
+    /// `feed/names.rs`); an FCS room has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflector_id: Option<String>,
+    /// The reflector as `YSFHosts.json` spells it (`US-KCWide`), or the
+    /// FCS room's name from `FCSRooms.txt`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflector_name: Option<String>,
+    /// The host file's description of a YSF reflector (often the place).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflector_description: Option<String>,
     /// Timestamp of the message.
     pub since: String,
 }
@@ -564,16 +575,30 @@ impl Snapshot {
     }
 
     /// Fold a `YSFGateway` `link` message.
-    pub(super) fn ysf_gateway_link(&mut self, body: &Value, ts: &str) -> bool {
+    pub(super) fn ysf_gateway_link(
+        &mut self,
+        body: &Value,
+        ts: &str,
+        names: Option<&dyn super::TargetNames>,
+    ) -> bool {
         let Some(action) = str_of(body, "action") else {
             return false;
         };
+        // YSFGateway pads YSF reflector names to 16 characters (#192).
+        let reflector = trimmed_str_of(body, "reflector");
+        let found = reflector
+            .as_deref()
+            .zip(names)
+            .and_then(|(r, names)| names.reflector(r))
+            .unwrap_or_default();
         let next = Some(YsfGatewayLink {
             action,
             reason: str_of(body, "reason"),
-            // YSFGateway pads YSF reflector names to 16 characters (#192).
-            reflector: trimmed_str_of(body, "reflector"),
+            reflector,
             protocol: str_of(body, "protocol"),
+            reflector_id: found.id,
+            reflector_name: Some(found.name).filter(|n| !n.is_empty()),
+            reflector_description: found.description,
             since: ts.to_owned(),
         });
         if self.ysf_gateway == next {

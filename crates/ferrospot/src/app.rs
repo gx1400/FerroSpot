@@ -157,6 +157,7 @@ impl State {
         let gps = Arc::new(crate::gps::Tracker::new(Arc::clone(&feed)));
         feed.set_names(Some(Arc::new(crate::feed::HostNames::new(
             &paths.hostfiles_dir,
+            &paths.fcs_rooms,
         ))));
         feed.set_config(apply::station_config(&paths).as_ref());
         feed.set_host(crate::feed::host_name());
