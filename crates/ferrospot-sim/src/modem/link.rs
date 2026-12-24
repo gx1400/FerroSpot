@@ -16,8 +16,36 @@ use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
 
 use super::device::Device;
 use super::frame::{Decoder, Frame};
-use super::recording::Recorder;
+use super::recording::{Recorder, Replay};
 use crate::capture::Direction;
+
+/// What answers the host: the simulated modem, or a recording.
+#[derive(Debug)]
+pub enum Responder {
+    Device(Box<Device>),
+    Replay(Replay),
+}
+
+impl Responder {
+    fn handle(&mut self, frame: &Frame, now: Duration) -> Vec<Frame> {
+        match self {
+            Self::Device(device) => device.handle(frame, now).into_iter().collect(),
+            Self::Replay(replay) => replay.handle(frame),
+        }
+    }
+}
+
+impl From<Device> for Responder {
+    fn from(device: Device) -> Self {
+        Self::Device(Box::new(device))
+    }
+}
+
+impl From<Replay> for Responder {
+    fn from(replay: Replay) -> Self {
+        Self::Replay(replay)
+    }
+}
 
 /// The host writes whole frames, so a frame still incomplete after this long
 /// will never be finished (the host was restarted halfway).
@@ -68,8 +96,12 @@ impl Pty {
     }
 
     /// Answer the host until reading (or recording) fails.
-    pub fn serve(mut self, device: Device, recorder: Option<Recorder>) -> io::Result<()> {
-        let mut session = Session::new(device, recorder);
+    pub fn serve(
+        mut self,
+        responder: impl Into<Responder>,
+        recorder: Option<Recorder>,
+    ) -> io::Result<()> {
+        let mut session = Session::new(responder.into(), recorder);
         let mut buf = [0; 1024];
         loop {
             let n = match self.controller.read(&mut buf) {
@@ -132,11 +164,11 @@ impl std::fmt::Display for Peer {
 /// `only`, datagrams from any other sender are dropped without an answer.
 pub fn serve_udp(
     socket: &UdpSocket,
-    device: Device,
+    responder: impl Into<Responder>,
     only: Option<Peer>,
     recorder: Option<Recorder>,
 ) -> io::Result<()> {
-    let mut session = Session::new(device, recorder);
+    let mut session = Session::new(responder.into(), recorder);
     let mut buf = [0; 2048];
     let mut warned = false;
     loop {
@@ -176,7 +208,7 @@ pub fn serve_udp(
 /// Bytes in, bytes out: the decoder, the modem, the clock and the recorder.
 #[derive(Debug)]
 struct Session {
-    device: Device,
+    responder: Responder,
     decoder: Decoder,
     started: Instant,
     last_read: Instant,
@@ -184,10 +216,10 @@ struct Session {
 }
 
 impl Session {
-    fn new(device: Device, recorder: Option<Recorder>) -> Self {
+    fn new(responder: Responder, recorder: Option<Recorder>) -> Self {
         let now = Instant::now();
         Self {
-            device,
+            responder,
             decoder: Decoder::default(),
             started: now,
             last_read: now,
@@ -210,9 +242,8 @@ impl Session {
         while let Some(frame) = self.decoder.next_frame() {
             tracing::debug!(?frame, "from host");
             self.record(t, Direction::ToModem, &frame)?;
-            if let Some(reply) = self.device.handle(&frame, t)
-                && let Some(wire) = encode(&reply)
-            {
+            for reply in self.responder.handle(&frame, t) {
+                let Some(wire) = encode(&reply) else { continue };
                 self.record(t, Direction::FromModem, &reply)?;
                 replies.push(wire);
             }
@@ -360,7 +391,7 @@ mod tests {
 
     #[test]
     fn a_stale_partial_frame_does_not_swallow_the_next_one() {
-        let mut s = Session::new(device(), None);
+        let mut s = Session::new(device().into(), None);
         let t = s.started;
         assert_eq!(s.receive_at(&[0xE0, 200, 0x18], t).unwrap().len(), 0);
         // Still within the timeout: taken as part of that frame.
@@ -378,7 +409,7 @@ mod tests {
         const SET_MODE_DMR: [u8; 4] = [0xE0, 4, 0x03, 2];
         const DMR_START: [u8; 4] = [0xE0, 4, 0x1D, 1];
         let out = Shared::default();
-        let mut s = Session::new(device(), Some(Recorder::new(out.clone())));
+        let mut s = Session::new(device().into(), Some(Recorder::new(out.clone())));
         let mut sent = Vec::new();
         // Two frames in one read; DMR_START gets no answer.
         let both = [&GET_VERSION[..], &DMR_START].concat();
@@ -404,6 +435,24 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_recorded_session_replays_byte_for_byte() {
+        use super::super::recording::tests::Shared;
+        const GET_STATUS: [u8; 3] = [0xE0, 3, 0x01];
+        const SET_MODE_DMR: [u8; 4] = [0xE0, 4, 0x03, 2];
+        let requests = [&GET_VERSION[..], &SET_MODE_DMR, &GET_STATUS];
+        let out = Shared::default();
+        let mut live = Session::new(device().into(), Some(Recorder::new(out.clone())));
+        let answers: Vec<_> = requests.map(|r| live.receive(r).unwrap()).into();
+        let text = out.0.lock().unwrap().clone();
+        let records = crate::capture::read(text.as_slice()).unwrap();
+
+        let mut replayed = Session::new(Replay::new(&records).unwrap().into(), None);
+        for (request, answer) in requests.into_iter().zip(&answers) {
+            assert_eq!(&replayed.receive(request).unwrap(), answer);
+        }
+    }
+
     struct Broken;
 
     impl io::Write for Broken {
@@ -417,7 +466,7 @@ mod tests {
 
     #[test]
     fn a_failing_recorder_stops_the_link() {
-        let mut s = Session::new(device(), Some(Recorder::new(Broken)));
+        let mut s = Session::new(device().into(), Some(Recorder::new(Broken)));
         assert!(s.receive(&GET_VERSION).is_err());
         // Nothing decoded: only the flush fails.
         assert!(s.receive(&[0x55]).is_err());
