@@ -342,6 +342,13 @@ fn start_followers(state: &app::State) {
     // Talkgroup names for a layout-3 Nextion (#219).
     let talkgroups = talkgroups::Updater::new(state.paths.hostfiles_dir.clone());
     tokio::spawn(talkgroups.run(state.talkgroups.subscribe()));
+    // Their names on DMR group calls (#425).
+    tokio::spawn(talkgroups::names::follow(
+        Arc::clone(&state.feed),
+        state.paths.hostfiles_dir.clone(),
+        state.talkgroups.subscribe(),
+        talkgroups::names::POLL,
+    ));
     // The gpsd client (#284): idle unless `[gps] enabled`.
     gps::start(state);
     // The CW ID timer (decision 92): idle unless `[station.cw_id] enabled`.

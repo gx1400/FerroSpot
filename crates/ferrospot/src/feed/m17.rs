@@ -101,6 +101,7 @@ impl Snapshot {
                         state: "start".into(),
                         late_entry: action == "late_entry",
                         // m17-gateway's GNSS packets aren't read as positions yet (#176).
+                        to_name: None,
                         position: None,
                     },
                     ids,
