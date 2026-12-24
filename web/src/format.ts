@@ -48,6 +48,19 @@ function clockFormat(hour12: boolean, utc: boolean, ms: boolean): Intl.DateTimeF
   return cached(`clock${hour12}${utc}${ms}`, (l) => new Intl.DateTimeFormat(l, options))
 }
 
+/** When something started, to the minute (#100): `14:02` today, else with
+ * the day, `21 Dec, 14:02` (in the locale's order). `ms` and `now` are
+ * milliseconds since the epoch; `hour12` and `utc` as in `clock()`. */
+export function sinceWhen(ms: number, now: number, hour12 = false, utc = false): string {
+  if (!Number.isFinite(ms)) return '—'
+  const zone = utc ? { timeZone: 'UTC' } : {}
+  const time: Intl.DateTimeFormatOptions = { hour: hour12 ? 'numeric' : '2-digit', minute: '2-digit', hour12, ...zone }
+  const day = cached(`day${utc}`, (l) => new Intl.DateTimeFormat(l, { year: 'numeric', month: 'numeric', day: 'numeric', ...zone }))
+  const today = day.format(ms) === day.format(now)
+  const options = today ? time : { ...time, day: 'numeric' as const, month: 'short' as const }
+  return cached(`since${today}${hour12}${utc}`, (l) => new Intl.DateTimeFormat(l, options)).format(ms)
+}
+
 /** A log line's time (#28): `16:40:00.123`, as `clock()` with milliseconds;
  * `t` is milliseconds since the epoch. */
 export function logClock(t: number, hour12 = false, utc = false): string {

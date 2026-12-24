@@ -605,6 +605,7 @@ export interface Messages {
   'settings.hostfiles.talkgroupsTip': Record<never, never>
   'settings.hostfiles.talkgroupsTitle': Record<never, never>
   'settings.hostfiles.talkgroupsUrl': Record<never, never>
+  'settings.https.open': Record<never, never>
   'settings.https.problem.certExpired': Record<never, never>
   'settings.https.problem.certExpiredNext': Record<never, never>
   'settings.https.problem.certFileUnusable': Record<never, never>
@@ -641,6 +642,17 @@ export interface Messages {
   'settings.https.problem.settingsInvalidNext': Record<never, never>
   'settings.https.problem.tlsConfig': Record<never, never>
   'settings.https.problem.tlsConfigNext': Record<never, never>
+  'settings.https.since': { when: string | number }
+  'settings.https.sourceFiles': Record<never, never>
+  'settings.https.sourceSelfSigned': Record<never, never>
+  'settings.https.stateDegraded': Record<never, never>
+  'settings.https.stateDegradedDetail': Record<never, never>
+  'settings.https.stateError': Record<never, never>
+  'settings.https.stateOff': Record<never, never>
+  'settings.https.stateOffDetail': Record<never, never>
+  'settings.https.stateOn': { port: string | number }
+  'settings.https.stateOnNoPort': Record<never, never>
+  'settings.https.stateStarting': Record<never, never>
   'settings.list.empty': Record<never, never>
   'settings.list.remove': { name: string | number }
   'settings.list.unnamed': { n: string | number }
@@ -859,6 +871,9 @@ export interface Messages {
   'settings.secret.replacing': Record<never, never>
   'settings.secret.saved': Record<never, never>
   'settings.secret.show': Record<never, never>
+  'settings.security.httpsTitle': Record<never, never>
+  'settings.security.loading': Record<never, never>
+  'settings.security.signInTitle': Record<never, never>
   'settings.service.broker': Record<never, never>
   'settings.station.callsign': Record<never, never>
   'settings.station.description': Record<never, never>

@@ -22,8 +22,10 @@ import {
   resetDemoSetupDraft,
   setDemoAuth,
   setDemoFresh,
+  setDemoHttps,
   setDemoStall,
 } from './install.ts'
+import { demoHttpsState } from './https.ts'
 import { decodeServiceRuns, decodeServices } from '../decode.ts'
 import { serviceRuns, streamRuns } from '../services.ts'
 import { DEMO_RADIO_ID, DMR_IDS_WAIT, hourAt, PERIOD_S } from './scenario.ts'
@@ -36,6 +38,23 @@ describe('demo reflector list (#353)', () => {
     expect(r.ysf.generated_at).toBe('2026-12-18T12:00:00Z')
     expect(r.ysf.entries).toContainEqual(['12345', 'DEMO-REFLECTOR', 'FerroSpot demo (made up)'])
     expect(r.fcs.entries).toContainEqual(['FCS00290', 'Room 90'])
+  })
+})
+
+describe('demo HTTPS status (#100)', () => {
+  afterEach(() => {
+    setDemoAuth('signed-in')
+    setDemoHttps('on')
+  })
+
+  it('serves on with own files, the state ?demo-https= picks, and nothing signed out', async () => {
+    expect(await demoResponse('GET', '/api/v1/https').json()).toMatchObject({ state: 'serving', source: 'files' })
+    setDemoHttps(demoHttpsState('degraded'))
+    expect(await demoResponse('GET', '/api/v1/https').json()).toMatchObject({ last_error: { code: 'keyMismatch' } })
+    setDemoHttps(demoHttpsState('nonsense'))
+    expect(await demoResponse('GET', '/api/v1/https').json()).toMatchObject({ state: 'serving' })
+    setDemoAuth('signed-out')
+    expect(demoResponse('GET', '/api/v1/https').status).toBe(401)
   })
 })
 
