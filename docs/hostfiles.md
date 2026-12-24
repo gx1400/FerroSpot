@@ -150,6 +150,28 @@ and only with `[hostfiles.talkgroups] enabled` (the default). Turned off, a
 copy already there is still used, as is a file of your own (JSON, or one
 `91 Worldwide` line each).
 
+**Names on calls (#425).** A DMR group call in the status, the stream and
+the history carries the talkgroup's name as `to_name`, so every viewer's
+Activity can show it without asking for the list. The hotspot reads
+`groups.txt` when it starts, when the config is applied and when the file's
+time stamp changes (looked at once a minute), and names a call when it
+starts. The list is `BrandMeister`'s, so only a slot whose talkgroups reach
+`BrandMeister` under their own number is named:
+
+- DMR is on, and at least one enabled network carries the slot's talkgroups
+  (`pass_all_tg`, or a `tg_dyn_rewrite` rule on it);
+- every network that does is `BrandMeister`;
+- no enabled network renumbers the slot's group calls (`tg_rewrite` or
+  `type_rewrite` from the slot, `src_rewrite` to it);
+- the radio-side talkgroup of a dynamic rule (TG 9 in *Radio and web*) is
+  never named: it carries whichever talkgroup was selected last.
+
+Anything else keeps its number alone (a talkgroup on TGIF or DMR+, a slot
+two networks share, a talkgroup the list doesn't have, such as TG 313136).
+Calls already listed are not renamed when the list or the config changes.
+The names are held in memory only while a slot qualifies: 24 bytes plus
+the name per talkgroup, under 100 KB for the 1,852 names of 2026.
+
 **Fetch.** `GET https://api.brandmeister.network/v2/talkgroup` (the `url`
 setting) with the same `User-Agent` as the DMR ID download, `Accept:
 application/json`, and `If-None-Match`/`If-Modified-Since` if the server

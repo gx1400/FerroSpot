@@ -18,6 +18,7 @@ use tokio::sync::{broadcast, watch};
 
 use self::tls::Tunnel;
 use crate::dmrid::{Caller, Lookup};
+use crate::talkgroups::names::Naming;
 
 #[cfg(test)]
 mod caller_tests;
@@ -93,6 +94,11 @@ pub struct Call {
     /// Talkgroup (`TG 91`), private call target, or for YSF the linked
     /// reflector (network calls) or the DG-ID (`DG-ID 0`).
     pub to: String,
+    /// The talkgroup's name from the hotspot's talkgroup list (#425): DMR
+    /// group calls on a slot whose talkgroups are `BrandMeister`'s own
+    /// (`talkgroups/names.rs`), when the list has the number.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_name: Option<String>,
     pub started: String,
     /// `None` while the call is active.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -436,6 +442,19 @@ impl Snapshot {
         changed
     }
 
+    /// Name the talkgroup of the DMR call that just started, if `naming`
+    /// has it (#425). Only the newest call: the ones behind it were heard
+    /// under the config and the list of their time.
+    fn name_talkgroup(&mut self, naming: &Naming) {
+        if let Some(call) = self
+            .last_heard
+            .front_mut()
+            .filter(|c| c.mode == "DMR" && c.state == "start" && c.to_name.is_none())
+        {
+            call.to_name = naming.name(call.slot, &call.to).map(sanitize_str);
+        }
+    }
+
     fn start(&mut self, mut call: Call, ids: Option<&dyn Lookup>) {
         if let Some(ids) = ids {
             call.resolve(ids);
@@ -511,6 +530,7 @@ impl Snapshot {
                         rssi_dbm: None,
                         state: "start".into(),
                         late_entry: action == "late_entry",
+                        to_name: None,
                         position: None,
                     },
                     ids,
@@ -556,6 +576,7 @@ impl Snapshot {
                         rssi_dbm: None,
                         state: "start".into(),
                         late_entry: action == "late_entry",
+                        to_name: None,
                         position: None,
                     },
                     ids,
@@ -611,6 +632,7 @@ impl Snapshot {
                         rssi_dbm: None,
                         state: "start".into(),
                         late_entry: action == "late_entry",
+                        to_name: None,
                         position: None,
                     },
                     ids,
@@ -631,6 +653,9 @@ pub struct Feed {
     changes: broadcast::Sender<()>,
     /// The DMR ID database, once one is loaded (`dmrid.rs`).
     callers: RwLock<Option<Arc<dyn Lookup>>>,
+    /// The talkgroup names for DMR group calls, while a slot is named and
+    /// the hotspot has the list (#425, `talkgroups/names.rs`).
+    talkgroups: RwLock<Option<Arc<Naming>>>,
     hub: crate::stream::Hub,
     /// When each mode last had a call on air (#179).
     activity: Mutex<crate::apply::idle::Activity>,
@@ -666,6 +691,7 @@ impl Default for Feed {
             snapshot: Mutex::new(Snapshot::default()),
             changes: broadcast::channel(64).0,
             callers: RwLock::new(None),
+            talkgroups: RwLock::new(None),
             hub: crate::stream::Hub::default(),
             activity: Mutex::default(),
             waits: crate::apply::idle::Waits::default(),
@@ -742,6 +768,18 @@ impl Feed {
                 named | checked
             });
         }
+    }
+
+    /// Name the talkgroups of the DMR group calls that start from now on
+    /// with `naming`; `None` leaves them their number alone (#425).
+    pub fn set_talkgroups(&self, naming: Option<Arc<Naming>>) {
+        if let Ok(mut slot) = self.talkgroups.write() {
+            *slot = naming;
+        } // coverage: ignore the else side needs a poisoned lock, and nothing panics while holding it
+    }
+
+    fn talkgroups(&self) -> Option<Arc<Naming>> {
+        self.talkgroups.read().ok().and_then(|n| n.clone())
     }
 
     /// The modes with a call on air or one that ended less than `hang` ago
@@ -892,7 +930,14 @@ impl Feed {
     pub(crate) fn apply(&self, service: &str, payload: &[u8], now: &str) {
         crate::metrics::global().feed_message(service);
         let ids = self.callers();
-        self.update(|s| s.apply_with(service, payload, now, ids.as_deref()));
+        let naming = self.talkgroups();
+        self.update(|s| {
+            let changed = s.apply_with(service, payload, now, ids.as_deref());
+            if changed && let Some(naming) = naming.as_deref() {
+                s.name_talkgroup(naming);
+            }
+            changed
+        });
         if service != "mmdvm-host" {
             return;
         }

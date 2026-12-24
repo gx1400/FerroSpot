@@ -2,7 +2,8 @@
 //! shows a talkgroup's name next to its number on Nextion layout 3's DMR
 //! page, from `[Nextion] GroupsFile` (`/data/hostfiles/groups.txt`), and the
 //! web shows them in the DMR link control (`GET /api/v1/links`, and
-//! `GET /api/v1/hostfiles/dmr-talkgroups` for the picker, #603). This keeps
+//! `GET /api/v1/hostfiles/dmr-talkgroups` for the picker, #603) and on DMR
+//! group calls (`to_name`, #425, `names.rs`). This keeps
 //! that file current from `BrandMeister`'s public list of registered
 //! talkgroups, fetched directly by the hotspot (NFR-3, docs/hostfiles.md).
 //!
@@ -37,6 +38,7 @@ use crate::dmrid::fetch::{self, Consumer, FetchError, Outcome, Timeouts};
 use crate::dmrid::index::TempFile;
 use crate::metrics::{CopyInUse, Fetch, HostFile};
 
+pub mod names;
 #[cfg(test)]
 mod tests;
 
@@ -66,6 +68,9 @@ pub struct Source {
     /// file) or a network is `BrandMeister` (the web's talkgroup picker
     /// shows the names, decision 109).
     pub needed: bool,
+    /// The slots whose group calls the feed names from the file (#425,
+    /// `names.rs`), whether or not this hotspot downloads it.
+    pub named: Vec<names::Slot>,
 }
 
 impl Source {
@@ -87,6 +92,7 @@ impl Source {
             url: config.hostfiles.talkgroups.url.clone(),
             callsign: config.station.callsign.clone(),
             needed: config.dmr.enabled && (nextion3 || brandmeister),
+            named: names::named_slots(config),
         }
     }
 

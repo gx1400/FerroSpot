@@ -327,6 +327,7 @@ fn source(url: &str) -> Source {
         url: url.into(),
         callsign: "N0CALL".into(),
         needed: true,
+        named: Vec::new(),
     }
 }
 

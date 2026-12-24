@@ -206,6 +206,7 @@ impl History {
                 + c.location.as_ref().map_or(0, String::capacity)
                 + c.from.capacity()
                 + c.to.capacity()
+                + c.to_name.as_ref().map_or(0, String::capacity)
                 + c.started.capacity()
                 + c.state.capacity()
         };
@@ -256,6 +257,7 @@ mod tests {
             rssi_dbm: None,
             state: "start".into(),
             late_entry: false,
+            to_name: None,
             position: None,
         }
     }

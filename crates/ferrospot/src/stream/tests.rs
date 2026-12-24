@@ -183,6 +183,7 @@ fn calls_that_appear_ended_or_change_later_are_sent_too() {
         rssi_dbm: None,
         state: "end".into(),
         late_entry: false,
+        to_name: None,
         position: None,
     };
     after.last_heard.push_front(call.clone());
@@ -425,6 +426,7 @@ fn long_call(i: usize) -> crate::feed::Call {
         rssi_dbm: Some(-50),
         state: "end".into(),
         late_entry: false,
+        to_name: None,
         position: None,
     }
 }
