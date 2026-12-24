@@ -277,4 +277,18 @@ pub(super) mod tests {
         assert_eq!(replay.answers.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    #[test]
+    fn load_names_the_file_and_line_of_a_truncated_record() {
+        let dir = std::env::temp_dir().join(format!("ferrospot-sim-load-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cut.jsonl");
+        // A whole record, then one cut off mid-line.
+        let good = "{\"t\":0,\"kind\":\"serial\",\"dir\":\"to_modem\",\"frame\":\"e00300\"}\n";
+        std::fs::write(&path, format!("{good}{}", &good[..30])).unwrap();
+        let err = format!("{:#}", Replay::load(&path).unwrap_err());
+        assert!(err.starts_with("reading "), "{err}");
+        assert!(err.contains("cut.jsonl: line 2: "), "{err}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
