@@ -336,14 +336,17 @@ would have let them merge (#211 merged that way with a real regression).
   failure, a cancelled job or a missing output fails. A shell test checks
   that every job in the workflow's `needs` list is handed over.
 - **No setting changes.** The ruleset already requires `CI OK`.
-- **Two shards.** The suite runs as two jobs, `UX suite 1/2` and `2/2`
+- **Three shards.** The suite runs as three jobs, `UX suite 1/3` to `3/3`
   (`--shard`), each on its own runner with its own instances, so the timing
-  tests still run one at a time. Playwright splits by test file, in order.
-  Reason: the suite's median was 17.4 minutes in those 150 runs, and
-  everything else `CI OK` waits for is done in about 8.5 (image build 3.2,
-  then the smoke test 4.8), so requiring it unsplit would have more than
-  doubled the time to green. Reports are the artifacts `playwright-report-1`
-  and `playwright-report-2`.
+  tests still run one at a time. Reason: the suite's median was 17.4 minutes
+  in those 150 runs, and everything else `CI OK` waits for is done in about
+  8.5 (image build 3.2, then the smoke test 4.8), so requiring it unsplit
+  would have more than doubled the time to green. Playwright splits by test
+  file, in order, to even test counts, not even times: `perf.e2e.ts` alone
+  is 6.7 of the suite's 16 minutes of test time, so its shard is the slow
+  one (about 9.4 minutes of tests with three shards, 11.7 with two, 7.8 with
+  four). The matrix list in `ci.yml` is the only place the number is set.
+  Reports are the artifacts `playwright-report-1` to `-3`.
 - **No retries, no changed budgets.** A failure from runner noise (#671: the
   first-load budget on a slow runner, about 1 run in 20 in that sample) is
   handled by re-running the failed shard, and fixed in the page, not in the
@@ -516,10 +519,10 @@ the run as the `rust-lcov` and `web-lcov` artifacts (14 days).
 The end-to-end UX suite (#95; NFR-1, NFR-11) runs the real image with the
 simulator and drives it with headless Chromium (Playwright). CI runs it on
 every PR that touches `web/`, `crates/`, `rootfs/` or the `Dockerfile`
-(`ci.yml`, job `ux`, in two shards on the image that workflow builds once;
+(`ci.yml`, job `ux`, in three shards on the image that workflow builds once;
 [required](#the-ux-suite-is-required) through `CI OK`), and a 10-minute
 memory run weekly (`.github/workflows/ux.yml`); the Playwright reports are
-uploaded as the artifacts `playwright-report-1` and `playwright-report-2`
+uploaded as the artifacts `playwright-report-1` to `-3`
 (`playwright-report` for the weekly run).
 
 Run it locally (Docker or Podman; Node only for `npm ci`):

@@ -330,21 +330,22 @@ jobs:
   # use the image above: performance budgets, smooth updates, page memory,
   # accessibility, keyboard use, key flows and the headless operator journey
   # (scripts/ux-test.sh, budgets in web/e2e/budgets.ts). Pull requests only,
-  # when its inputs change, and then CI OK needs it (#256). Two shards, each
-  # with its own instances on its own runner, so the timing tests still run
-  # one at a time; Playwright splits by file, in order. ux.yml keeps the
-  # weekly soak.
+  # when its inputs change, and then CI OK needs it (#256). Three shards,
+  # each with its own instances on its own runner, so the timing tests still
+  # run one at a time; Playwright splits by file, in order, to even test
+  # counts. The matrix list is the only place the number of shards is set.
+  # ux.yml keeps the weekly soak.
   ux:
-    name: UX suite ${{ matrix.shard }}/2 (Playwright, simulator)
+    name: UX suite ${{ matrix.shard }}/${{ strategy.job-total }} (Playwright, simulator)
     needs: [changes, image]
     if: github.event_name == 'pull_request' && needs.changes.outputs.ux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
-      # Both halves finish, so one push shows every failure.
+      # Every shard finishes, so one push shows every failure.
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -373,8 +374,8 @@ jobs:
       - name: Run the UX suite
         env:
           ENGINE: docker
-          SHARD: ${{ matrix.shard }}
-        run: scripts/ux-test.sh ferrospot:ci --shard "$SHARD/2"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: scripts/ux-test.sh ferrospot:ci --shard "$SHARD"
       - name: Upload the Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
