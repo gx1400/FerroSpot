@@ -318,6 +318,13 @@ impl Provider for Dmr {
     }
 
     fn plan(&self, ctx: &Context<'_>, request: &LinkRequest) -> Result<Plan, Refusal> {
+        // `TGDynRewrite` has no startup talkgroup: nothing to keep (#610).
+        // Said before the slot is looked at.
+        let linking = match request.action {
+            Action::Keep => return Err(Refusal::no_keep(self.call_mode())),
+            Action::Link => true,
+            Action::Unlink => false,
+        };
         let rules = rules(ctx.config);
         let carried = slots(ctx.config);
         let live: BTreeSet<u8> = rules
@@ -337,26 +344,23 @@ impl Provider for Dmr {
             None => return Err(Refusal::target("Choose slot 1 or slot 2.")),
         };
         let on: Vec<&Rule> = rules.iter().filter(|r| r.slot == slot).collect();
-        let (payloads, selected) = match request.action {
-            Action::Link => {
-                let tg = request
-                    .target
-                    .as_deref()
-                    .map(str::trim)
-                    .and_then(|t| t.parse::<u32>().ok())
-                    .ok_or_else(|| Refusal::target("Enter the talkgroup number, like 91."))?;
-                if !on.iter().any(|r| r.holds(tg)) {
-                    return Err(Refusal::target(format!(
-                        "Talkgroup {tg} isn't one this slot can switch to. Choose a talkgroup in its range."
-                    )));
-                }
-                (vec![format!("DynTG {slot} {tg}")], Some(tg))
+        let (payloads, selected) = if linking {
+            let tg = request
+                .target
+                .as_deref()
+                .map(str::trim)
+                .and_then(|t| t.parse::<u32>().ok())
+                .ok_or_else(|| Refusal::target("Enter the talkgroup number, like 91."))?;
+            if !on.iter().any(|r| r.holds(tg)) {
+                return Err(Refusal::target(format!(
+                    "Talkgroup {tg} isn't one this slot can switch to. Choose a talkgroup in its range."
+                )));
             }
-            Action::Unlink => {
-                let discs: BTreeSet<u32> = on.iter().map(|r| r.disc).collect();
-                let payloads = discs.iter().map(|d| format!("DynTG {slot} {d}")).collect();
-                (payloads, None)
-            }
+            (vec![format!("DynTG {slot} {tg}")], Some(tg))
+        } else {
+            let discs: BTreeSet<u32> = on.iter().map(|r| r.disc).collect();
+            let payloads = discs.iter().map(|d| format!("DynTG {slot} {d}")).collect();
+            (payloads, None)
         };
         Ok(Plan::Command {
             topic: TOPIC,

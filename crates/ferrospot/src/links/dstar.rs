@@ -8,6 +8,8 @@
 //!   name says. A reflector its host files don't list only logs a warning, so
 //!   the state afterwards shows whether it took.
 //! - `unlink`: `UNL` for each link the gateway reports.
+//! - `keep` (#610) sends nothing: it sets `dstar.startup` to the target and
+//!   the config is applied once no call is on air ([`Plan::Config`]).
 //!
 //! After either, the provider reads the links again and puts them in the
 //! snapshot, so the stream's `link` event (`dstar_links`) follows at once.
@@ -15,11 +17,13 @@
 //! transmitted.
 
 use axum::http::StatusCode;
-use ferrospot_config::model::Config;
+use ferrospot_config::model::{Config, DstarReconnect};
 use ferrospot_config::validate::is_dstar_reflector;
 use serde_json::{Value, json};
 
-use super::{Action, Capabilities, Context, How, LinkRequest, Plan, Provider, Refusal, Then};
+use super::{
+    Action, Capabilities, Context, How, LinkRequest, Plan, Provider, Refusal, Then, quiet,
+};
 use crate::dstar::remote::{Remote, protocol_number};
 use crate::feed::Snapshot;
 
@@ -73,7 +77,7 @@ impl Provider for Dstar {
         Capabilities {
             how: How::Live,
             reason: None,
-            actions: vec![Action::Link, Action::Unlink],
+            actions: vec![Action::Link, Action::Unlink, Action::Keep],
             targets: json!({
                 "kind": "dstar-reflectors",
                 "format": "three letters, three letters or digits, a space and the module: XRF757 C",
@@ -89,10 +93,33 @@ impl Provider for Dstar {
         json!({ "links": snapshot.dstar_links })
     }
 
+    /// The gateway links `reflector` at start (`reflectorAtStartup`), and its
+    /// reconnect timer (`reflectorReconnect`, `CRepeaterHandler::clockInt`,
+    /// upstream/DStarGateway/Common/RepeaterHandler.cpp line 1384) relinks it
+    /// after that many minutes, or unlinks when there is none; `fixed` keeps
+    /// it linked whatever is asked.
+    fn returns(&self, ctx: &Context<'_>) -> Option<Value> {
+        let dstar = &ctx.config.dstar;
+        let minutes = dstar.reconnect.as_str().parse().unwrap_or(0);
+        Some(json!({
+            "startup": dstar.startup,
+            // No D-Star host file is checked for the startup reflector.
+            "found": null,
+            "quiet": quiet(minutes, dstar.startup.is_some()),
+            "fixed": dstar.reconnect == DstarReconnect::Fixed,
+        }))
+    }
+
     fn plan(&self, ctx: &Context<'_>, request: &LinkRequest) -> Result<Plan, Refusal> {
         let target = match request.action {
             Action::Link => Some(target(ctx, request.target.as_deref().unwrap_or(""))?),
             Action::Unlink => None,
+            Action::Keep => {
+                let startup = target(ctx, request.target.as_deref().unwrap_or(""))?;
+                let toml = ferrospot_config::with_startup(ctx.config_text, "dstar", &startup)
+                    .ok_or_else(Refusal::settings_file)?;
+                return Ok(Plan::Config { toml });
+            }
         };
         let password = std::fs::read_to_string(ctx.paths.dstar_remote_pass())
             .map(|p| p.trim().to_owned())

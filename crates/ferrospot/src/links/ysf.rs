@@ -10,6 +10,9 @@
 //!   links the FCS room.
 //! - `UnLink` drops the link.
 //!
+//! `keep` (#610) sends nothing: it sets `ysf.startup` to the target and the
+//! config is applied once no call is on air, so a restart comes back to it.
+//!
 //! Each sends `Link` messages on `ysf-gateway/json` (`linking`, `unlinked`,
 //! `linked`), which the feed folds into `ysf_link` and the stream's `link`
 //! event. Nothing transmits on RF: the gateway changes which reflector its
@@ -22,6 +25,7 @@ use serde_json::{Value, json};
 
 use super::{
     Action, Capabilities, Context, EXTERNAL_BROKER, How, LinkRequest, Plan, Provider, Refusal,
+    quiet,
 };
 use crate::feed::Snapshot;
 
@@ -52,7 +56,7 @@ impl Provider for Ysf {
         Capabilities {
             how: How::Live,
             reason: None,
-            actions: vec![Action::Link, Action::Unlink],
+            actions: vec![Action::Link, Action::Unlink, Action::Keep],
             // The same list as the startup picker (#353).
             targets: json!({
                 "kind": "ysf-reflectors",
@@ -71,10 +75,39 @@ impl Provider for Ysf {
         })
     }
 
+    /// `YSFGateway` links `Startup` when it starts, and its inactivity timer
+    /// (`InactivityTimeout`, upstream/YSFClients/YSFGateway/YSFGateway.cpp
+    /// line 411) relinks it with `Revert=1`, else unlinks.
+    fn returns(&self, ctx: &Context<'_>) -> Option<Value> {
+        let ysf = &ctx.config.ysf;
+        let startup = ysf.startup.as_deref().filter(|s| !s.is_empty());
+        // The check Settings and the apply make: a reflector's name against
+        // the host file; an FCS room isn't looked up.
+        let found = startup
+            .filter(|s| !s.to_ascii_uppercase().starts_with("FCS"))
+            .and_then(|_| {
+                let check = crate::apply::check_ysf_startup(ctx.config, ctx.paths);
+                check.warning.is_none().then_some(check.error.is_none())
+            });
+        Some(json!({
+            "startup": startup,
+            "found": found,
+            "quiet": quiet(ysf.inactivity_timeout_min, ysf.revert && startup.is_some()),
+            "fixed": false,
+        }))
+    }
+
     fn plan(&self, ctx: &Context<'_>, request: &LinkRequest) -> Result<Plan, Refusal> {
+        let target = request.target.as_deref().unwrap_or("").trim();
         let payload = match request.action {
             Action::Unlink => "UnLink".to_owned(),
-            Action::Link => link(ctx, request.target.as_deref().unwrap_or("").trim())?,
+            Action::Link => resolve(ctx, target)?.0,
+            Action::Keep => {
+                let startup = resolve(ctx, target)?.1;
+                let toml = ferrospot_config::with_startup(ctx.config_text, "ysf", &startup)
+                    .ok_or_else(Refusal::settings_file)?;
+                return Ok(Plan::Config { toml });
+            }
         };
         Ok(Plan::Command {
             topic: TOPIC,
@@ -84,9 +117,11 @@ impl Provider for Ysf {
     }
 }
 
-/// The command that links to `target`: an FCS room (`FCS00290`), a
-/// reflector's 5-digit ID or its `<country>-<name>`.
-fn link(ctx: &Context<'_>, target: &str) -> Result<String, Refusal> {
+/// `target` (an FCS room such as `FCS00290`, a reflector's 5-digit ID or its
+/// `<country>-<name>`) as the command that links to it and as `ysf.startup`
+/// writes it: the room, or the reflector's name from the host file (the
+/// gateway links at start only by name).
+fn resolve(ctx: &Context<'_>, target: &str) -> Result<(String, String), Refusal> {
     if target.is_empty() {
         return Err(Refusal::target("Choose a reflector or room to link to."));
     }
@@ -103,7 +138,7 @@ fn link(ctx: &Context<'_>, target: &str) -> Result<String, Refusal> {
                 "{upper} isn't in the hotspot's list of FCS rooms. Choose a room from the list."
             )));
         }
-        return Ok(format!("LinkFCS {room}"));
+        return Ok((format!("LinkFCS {room}"), upper));
     }
     let hosts = std::fs::read_to_string(ctx.paths.hostfiles_dir.join(HOSTS_FILE))
         .ok()
@@ -124,5 +159,5 @@ fn link(ctx: &Context<'_>, target: &str) -> Result<String, Refusal> {
                 "{target} isn't in the YSF reflector list. Choose a reflector from the list."
             ))
         })?;
-    Ok(format!("LinkYSF {}", found.id))
+    Ok((format!("LinkYSF {}", found.id), found.name.clone()))
 }
