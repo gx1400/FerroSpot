@@ -14,7 +14,6 @@ export type ZonePref = 'local' | 'utc'
 export type UnitsPref = 'metric' | 'us' | 'both'
 export type WindowPref = '1h' | '24h' | '7d' | 'all'
 export type RowsPref = 'auto' | 5 | 8 | 12 | 20
-export type SatellitesPref = 'shown' | 'folded' | 'hidden'
 /** Help text: `detailed` opens each *How this works* disclosure, `brief`
  * keeps them closed. Generic; only link control reads it so far
  * (docs/ux.md → Display settings). */
@@ -42,10 +41,6 @@ export interface DisplayPrefs {
   /** Where callsign lookup links go, or off (#297); `station` follows the
    * station default (#304). */
   lookup: LookupPref
-  /** The optional Satellites card (#284), while the hotspot offers it: open,
-   * folded to its pill, or not shown. Until the card catalogue (#296) this
-   * is how a browser opts out of it. */
-  satellites: SatellitesPref
   /** Help text: disclosures closed (`brief`, the default since #509) or
    * open (`detailed`). */
   help: HelpPref
@@ -64,7 +59,6 @@ export const DISPLAY_DEFAULTS: DisplayPrefs = {
   rows: 'auto',
   kerchunkS: KERCHUNK_DEFAULT_S,
   lookup: 'station',
-  satellites: 'shown',
   help: 'brief',
 }
 
@@ -95,7 +89,6 @@ export const LOOKUPS: readonly [LookupSite, string][] = [
 export const lookupSite = (pref: LookupPref, station: LookupSite | undefined): LookupSite =>
   pref === 'station' ? (station ?? STATION_LOOKUP_FALLBACK) : pref
 
-export const SATELLITES: readonly SatellitesPref[] = ['shown', 'folded', 'hidden']
 export const HELPS: readonly HelpPref[] = ['detailed', 'brief']
 
 const first = <V>(list: readonly (readonly [V, ...unknown[]])[]) => list.map(([v]) => v)
@@ -108,7 +101,6 @@ const FIELDS = {
   rows: oneOf(ROWS),
   kerchunkS: oneOf(KERCHUNKS),
   lookup: oneOf(first(LOOKUPS)),
-  satellites: oneOf(SATELLITES),
   help: oneOf(HELPS),
 }
 

@@ -13,6 +13,13 @@ fn preset(id: &str) -> Preset {
     bundled().into_iter().find(|p| p.id == id).unwrap()
 }
 
+fn net(name: &str) -> DmrNetwork {
+    toml::from_str(&format!(
+        "name = \"{name}\"\naddress = \"{name}.example.net\""
+    ))
+    .unwrap()
+}
+
 /// A one-preset file; `extra` lines go into the `[[network]]` table.
 fn file(extra: &str) -> String {
     format!(
@@ -305,4 +312,101 @@ fn the_recommended_server_follows_the_teams_rule() {
     }
     // A single-server network: that server, ID or not.
     assert_eq!(pick("tgif", 0).as_deref(), Some("tgif.network"));
+}
+
+#[test]
+fn a_prefix_rule_marks_a_prefixed_network() {
+    let mut n = net("TGIF");
+    assert!(!is_prefixed(&n));
+    n.tg_rewrite = vec![[2, 5_000_001, 2, 1, 999_999]];
+    assert!(is_prefixed(&n));
+    n.pass_all_pc = vec![2];
+    assert!(!is_prefixed(&n), "a pass-all keeps its place");
+    n.pass_all_pc = vec![];
+    for other in [
+        [2, 5_000_001, 1, 1, 999_999],
+        [2, 5_000_002, 2, 1, 999_999],
+        [2, 9, 2, 9, 1],
+    ] {
+        n.tg_rewrite = vec![other];
+        assert!(!is_prefixed(&n), "{other:?}");
+    }
+}
+
+#[test]
+fn a_prefix_that_meets_an_existing_rule_is_refused_with_the_rule() {
+    let mut bm = net("BM");
+    bm.pass_all_tg = vec![2];
+    bm.tg_dyn_rewrite = vec![crate::model::web_switch_rule(2)];
+    bm.type_rewrite = vec![[2, 9990, 2, 9990, 1]];
+    let mut tgif = net("TGIF");
+    tgif.tg_rewrite = vec![[2, 5_000_001, 2, 1, 999_999]];
+    let mut dyn_rule = net("Mine");
+    dyn_rule.tg_dyn_rewrite = vec![vec![1, 4_500_000, 4000, 5000, 9, 600_000], vec![2]];
+    dyn_rule.pc_rewrite = vec![[2, 8_000_001, 2, 1, 999_999]];
+    let nets = [bm, tgif, dyn_rule];
+    assert_eq!(
+        prefix_conflict(&nets, &[2], 8),
+        None,
+        "PCRewrite and the web rule don't count"
+    );
+    assert_eq!(
+        prefix_conflict(&nets, &[2], 5).as_deref(),
+        Some(
+            "TGIF's rule TGRewrite=2,5000001,2,1,999999 already takes talkgroups 5000001–5999999 on slot 2."
+        )
+    );
+    assert_eq!(
+        prefix_conflict(&nets, &[2], 4),
+        None,
+        "slot 1's rule is on another slot"
+    );
+    assert_eq!(
+        prefix_conflict(&nets, &[1, 2], 4).as_deref(),
+        Some(
+            "Mine's rule TGDynRewrite=1,4500000,4000,5000,9,600000 already takes talkgroups 4500000–5099999 on slot 1."
+        )
+    );
+    assert_eq!(allocate_prefix(&nets, &[1, 2], 5), Ok(6));
+    assert_eq!(allocate_prefix(&nets, &[2], 8), Ok(8));
+    let mut full = net("Full");
+    full.tg_rewrite = vec![[2, 1, 2, 1, 16_777_215]];
+    assert_eq!(
+        allocate_prefix(&[full], &[2], 5).unwrap_err(),
+        "Full's rule TGRewrite=2,1,2,1,16777215 already takes talkgroups 1–16777215 on slot 2."
+    );
+}
+
+#[test]
+fn a_pick_becomes_a_network() {
+    let bm = preset("brandmeister");
+    let first = preset_network(&bm, &bm.server[28], &[], &[1, 2]).unwrap();
+    assert_eq!(
+        (first.name.as_str(), first.address.as_str()),
+        ("BM", "3103.master.brandmeister.network")
+    );
+    assert_eq!(
+        (first.pass_all_tg.clone(), first.pass_all_pc.clone()),
+        (vec![1, 2], vec![1, 2])
+    );
+    assert_eq!(
+        (first.password.clone(), first.id, first.port),
+        (None, None, 62031)
+    );
+    let fdmr = preset("freedmr");
+    let italy = fdmr.server.iter().find(|s| s.number == Some(2221)).unwrap();
+    let later = preset_network(&fdmr, italy, &[first], &[1, 2]).unwrap();
+    assert_eq!(
+        later.password.as_deref(),
+        Some("PASSWORD"),
+        "the server's own shared value"
+    );
+    assert_eq!(
+        later.tg_rewrite,
+        [[1, 8_000_001, 1, 1, 999_999], [2, 8_000_001, 2, 1, 999_999]]
+    );
+    assert!(later.pass_all_tg.is_empty() && is_prefixed(&later));
+    let mut full = net("Full");
+    full.tg_rewrite = vec![[2, 1, 2, 1, 16_777_215]];
+    assert!(preset_network(&fdmr, italy, &[full], &[2]).is_err());
 }

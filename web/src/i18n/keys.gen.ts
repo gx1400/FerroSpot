@@ -53,12 +53,19 @@ export interface Messages {
   'crash.retry': Record<never, never>
   'crash.title': Record<never, never>
   'crash.unaffected': Record<never, never>
+  'dashboard.addCard.group': Record<never, never>
+  'dashboard.addCard.needsSkyCard': Record<never, never>
+  'dashboard.addCard.show': { card: string | number }
+  'dashboard.addCard.shown': { card: string | number }
+  'dashboard.addCard.unavailable': { cards: string | number }
+  'dashboard.addCard.unavailableCard': { card: string | number; needs: string | number }
   'dashboard.card.activity': Record<never, never>
   'dashboard.card.health': Record<never, never>
   'dashboard.card.modes': Record<never, never>
   'dashboard.card.networks': Record<never, never>
   'dashboard.card.now': Record<never, never>
   'dashboard.card.radio': Record<never, never>
+  'dashboard.card.satellites': Record<never, never>
   'dashboard.card.services': Record<never, never>
   'dashboard.dmr.bmApproval': Record<never, never>
   'dashboard.dmr.checkLogin': { network: string | number }
@@ -261,11 +268,6 @@ export interface Messages {
   'gps.conn.release': { release: string | number }
   'gps.conn.silent': Record<never, never>
   'gps.conn.silentDetail': Record<never, never>
-  'gps.display.folded': Record<never, never>
-  'gps.display.hidden': Record<never, never>
-  'gps.display.hint': Record<never, never>
-  'gps.display.legend': Record<never, never>
-  'gps.display.shown': Record<never, never>
   'gps.error.closed': Record<never, never>
   'gps.error.closed.detail': Record<never, never>
   'gps.error.not_gpsd': Record<never, never>
@@ -600,6 +602,7 @@ export interface Messages {
   'settings.hostfiles.sourceTitle': Record<never, never>
   'settings.hostfiles.talkgroups': Record<never, never>
   'settings.hostfiles.talkgroupsHelp': Record<never, never>
+  'settings.hostfiles.talkgroupsTip': Record<never, never>
   'settings.hostfiles.talkgroupsTitle': Record<never, never>
   'settings.hostfiles.talkgroupsUrl': Record<never, never>
   'settings.https.problem.certExpired': Record<never, never>

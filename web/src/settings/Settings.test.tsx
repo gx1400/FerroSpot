@@ -7,6 +7,7 @@ import { resetAuth } from '../auth/session.ts'
 import { demoConfigResponse, resetDemoConfig } from '../demo/config.ts'
 import { PERIOD_S, snapshotAt } from '../demo/scenario.ts'
 import { filterItems, STATIC_ITEMS } from '../palette.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import Settings from './Settings.tsx'
 import { CHECK_DELAY_MS, editor, forgetDiscarded, resetEditor } from './store.ts'
 
@@ -685,6 +686,72 @@ describe('every settings page in the shell (#429)', () => {
       expect(a.getAttribute('aria-label')).toBeNull()
     }
     expect(credit).toHaveTextContent('To run your own host-file source, self-host it with that generator.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  const HELP = 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.'
+  const TIP =
+    "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+    'other networks keep the number alone. When off, the file already on the hotspot is still used.'
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  async function hostfiles() {
+    render(<Settings page="hostfiles" />)
+    const section = await screen.findByRole('region', { name: 'Talkgroup names' })
+    return { section, toggle: within(section).getByRole('switch', { name: 'Download talkgroup names' }) }
+  }
+
+  it('says the help line and puts the tip behind an (i) on the switch label, before the switch and URL', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).getByText(HELP)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('Nextion screen on layout 3')
+    const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+    // A native button: Enter and Space activate it as a click (e2e/settings-help.e2e.ts presses them).
+    expect(about.tagName).toBe('BUTTON')
+    expect(about).toHaveAttribute('type', 'button')
+    expect(about.closest('.cfg-label-row')).toHaveTextContent('Download talkgroup names')
+    expect(within(section).queryByText(TIP)).toBeNull()
+    // Keyboard order: the (i), the switch, then the URL field; nothing jumps the order.
+    const url = within(section).getByRole('textbox', { name: 'Download the talkgroup names from' })
+    expect(about.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.compareDocumentPosition(url) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const el of [about, toggle, url]) expect(el.tabIndex).toBe(0)
+    // A click opens it, Esc closes it and the focus stays on the (i).
+    about.focus()
+    fireEvent.click(about)
+    expect(within(section).getByText(TIP)).toBeInTheDocument()
+    expect(about).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(about, { key: 'Escape' })
+    expect(within(section).queryByText(TIP)).toBeNull()
+    expect(about).toHaveFocus()
+  })
+
+  it('keeps both texts whether the switch is on or off', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    const first = (toggle as HTMLInputElement).checked
+    for (const on of [!first, first]) {
+      fireEvent.click(toggle)
+      expect(toggle).toHaveProperty('checked', on)
+      expect(within(section).getByText(HELP)).toBeInTheDocument()
+      const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+      fireEvent.click(about)
+      expect(within(section).getByText(TIP)).toBeInTheDocument()
+      fireEvent.click(about)
+      expect(within(section).queryByText(TIP)).toBeNull()
+    }
+  })
+
+  it('shows the tip under the help line, with no (i), with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).queryByRole('button', { name: /^About / })).toBeNull()
+    const help = within(section).getByText(HELP)
+    const tip = within(section).getByText(TIP)
+    expect(help.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(TIP))
   })
 })
 

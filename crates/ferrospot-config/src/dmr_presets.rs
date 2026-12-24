@@ -1,12 +1,24 @@
 //! DMR network presets (#636, decision 111): the networks a user picks from
 //! instead of a blank form, from `crates/ferrospot-config/data/dmr-networks.toml` (fs-analyst's
-//! sourced facts): loading and checking them, matching a stored address to
-//! its preset, and the server a new network starts on.
+//! sourced facts), and the rules that turn a pick into a [`DmrNetwork`]:
+//! which server to recommend, which dial prefix a later network gets, and
+//! when that prefix would clash with a rule already in the config.
+//!
+//! Routing (pinned `DMRGateway.cpp`): every network's rewrite rules are
+//! tried in list order before any network's pass-all rules. The first
+//! network keeps `PassAllTG`/`PassAllPC`; each later one is reached through
+//! one leading digit, `TGRewrite=<slot>,<p>000001,<slot>,1,999999` (TGIF's
+//! documented scheme), which `DMRGateway` also applies backwards to the
+//! network's traffic. [`crate::render`] writes such prefixed networks first,
+//! so a *Radio and web* rule (#510) on the pass-all network can't take
+//! their numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use serde::Deserialize;
+
+use crate::model::{DmrNetwork, WEB_SWITCH_RULE};
 
 const PRESETS_TOML: &str = include_str!("../data/dmr-networks.toml");
 
@@ -377,6 +389,130 @@ pub fn recommended_server<'a>(
             .as_deref()
             .and_then(|r| preset.server.iter().find(|s| s.address == r)),
     }
+}
+
+/// The talkgroups prefix `p` covers on the radio: `p000001` to `p999999`.
+#[must_use]
+pub fn prefix_range(p: u8) -> (u32, u32) {
+    let base = u32::from(p) * 1_000_000;
+    (base + 1, base + 999_999)
+}
+
+fn is_prefix_rule(r: &[u32; 5]) -> bool {
+    r[0] == r[2]
+        && r[3] == 1
+        && r[4] == 999_999
+        && r[1] % 1_000_000 == 1
+        && (1..=9).contains(&(r[1] / 1_000_000))
+}
+
+/// A network reached only through a dial prefix: a prefix `TGRewrite` and
+/// no pass-all rule. [`crate::render`] writes these first.
+#[must_use]
+pub fn is_prefixed(net: &DmrNetwork) -> bool {
+    net.pass_all_tg.is_empty()
+        && net.pass_all_pc.is_empty()
+        && net.tg_rewrite.iter().any(is_prefix_rule)
+}
+
+/// The first rule in `networks` that already takes a group call in prefix
+/// `p`'s range on one of `slots`, as fs-analyst's message. `PCRewrite`
+/// matches private calls only and is left out; so is the *Radio and web*
+/// rule, which comes after a prefixed network once rendered.
+#[must_use]
+pub fn prefix_conflict(networks: &[DmrNetwork], slots: &[u8], p: u8) -> Option<String> {
+    let (lo, hi) = prefix_range(p);
+    networks.iter().find_map(|net| {
+        let fixed = [
+            ("TGRewrite", &net.tg_rewrite),
+            ("TypeRewrite", &net.type_rewrite),
+        ];
+        let rules = fixed
+            .into_iter()
+            .flat_map(|(key, rules)| rules.iter().map(move |r| (key, r.to_vec(), r[1], r[4])))
+            .chain(
+                net.tg_dyn_rewrite
+                    .iter()
+                    .filter(|r| r.get(1..) != Some(&WEB_SWITCH_RULE[..]))
+                    .filter_map(|r| Some(("TGDynRewrite", r.clone(), *r.get(1)?, *r.get(5)?))),
+            );
+        rules
+            .filter(|(_, r, _, _)| slots.iter().any(|&s| r.first() == Some(&u32::from(s))))
+            .find_map(|(key, r, from, range)| {
+                let to = from.saturating_add(range.max(1) - 1);
+                (from <= hi && to >= lo).then(|| {
+                    let rule = r
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    format!(
+                        "{}'s rule {key}={rule} already takes talkgroups {from}–{to} on slot {}.",
+                        net.name, r[0]
+                    )
+                })
+            })
+    })
+}
+
+/// The prefix a new network gets: `preferred` if free on `slots`, else the
+/// next free digit up to 9, then from 2. Refused with the preferred digit's
+/// clash when none is free.
+pub fn allocate_prefix(networks: &[DmrNetwork], slots: &[u8], preferred: u8) -> Result<u8, String> {
+    (preferred..=9)
+        .chain(2..preferred)
+        .find(|&p| prefix_conflict(networks, slots, p).is_none())
+        .ok_or_else(|| prefix_conflict(networks, slots, preferred).unwrap_or_default())
+}
+
+/// The network a pick of `preset` on `server` adds after `networks`, on
+/// the hotspot's `slots`. The first network passes everything; a later one
+/// gets a prefix ([`allocate_prefix`]). A shared password is filled in;
+/// a user's own is left for the user, and the login ID stays the station's.
+pub fn preset_network(
+    preset: &Preset,
+    server: &Server,
+    networks: &[DmrNetwork],
+    slots: &[u8],
+) -> Result<DmrNetwork, String> {
+    let password = match preset.password {
+        PasswordKind::User => None,
+        _ => server
+            .shared_password
+            .clone()
+            .or_else(|| preset.shared_password.clone()),
+    };
+    let mut net = DmrNetwork {
+        name: preset.short_name.clone(),
+        enabled: true,
+        address: server.address.clone(),
+        port: server.port.unwrap_or(preset.port),
+        password,
+        id: None,
+        essid: None,
+        options: None,
+        location: false,
+        pass_all_tg: vec![],
+        pass_all_pc: vec![],
+        tg_rewrite: vec![],
+        pc_rewrite: vec![],
+        type_rewrite: vec![],
+        src_rewrite: vec![],
+        tg_dyn_rewrite: vec![],
+        id_rewrite: vec![],
+        api_key: None,
+    };
+    if networks.is_empty() {
+        net.pass_all_tg = slots.to_vec();
+        net.pass_all_pc = slots.to_vec();
+    } else {
+        let (from, _) = prefix_range(allocate_prefix(networks, slots, preset.prefix)?);
+        net.tg_rewrite = slots
+            .iter()
+            .map(|&s| [s.into(), from, s.into(), 1, 999_999])
+            .collect();
+    }
+    Ok(net)
 }
 
 #[cfg(test)]

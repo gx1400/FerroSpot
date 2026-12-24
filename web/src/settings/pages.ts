@@ -368,7 +368,12 @@ export const PAGES: readonly PageSpec[] = [
       {
         title: 'settings.hostfiles.talkgroupsTitle',
         fields: [
-          { path: 'hostfiles.talkgroups.enabled', label: 'settings.hostfiles.talkgroups', help: 'settings.hostfiles.talkgroupsHelp' },
+          {
+            path: 'hostfiles.talkgroups.enabled',
+            label: 'settings.hostfiles.talkgroups',
+            help: 'settings.hostfiles.talkgroupsHelp',
+            tip: 'settings.hostfiles.talkgroupsTip',
+          },
           { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true },
         ],
       },

@@ -51,6 +51,13 @@
     background: HighlightText;
   }
 
+  /* The phone tab bar's marker (#130), drawn over the current tab's
+   * selection colour. */
+  .site-nav a[aria-current='page']::before,
+  .nav-button[aria-current='page']::before {
+    border-color: HighlightText;
+  }
+
   /* The call on air: a bar at its start, as the tint is gone. */
   .calls li[data-active] .call-row,
   .activity-list li[data-active] .arow {

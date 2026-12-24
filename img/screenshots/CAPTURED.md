@@ -1,5 +1,30 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #615 (Host files → Talkgroup names, fs-ux's UI criteria lines 13
+and 14) on 2026-12-24 from `vite build --mode demo` of the branch on `main` @
+`3930997f`, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, signed in, Help text at its
+default (Brief), light, 1280×800 at 2×, clock 2026-12-19 12:02:30Z, as the
+shot had before. Retaken: `settings-hostfiles-desktop` (the new help line and
+the (i) beside *Download talkgroup names*; it also picks up main's shorter
+demo notice and sidebar). New: `settings-hostfiles-tip-desktop` (that (i)
+focused, opened with Space after Enter and Esc, focus ring on it). axe (WCAG
+2.x A/AA plus `target-size`) found nothing with the tip closed (light) or open
+(light and dark).
+
+Taken for #130 part 2 (the phone tab bar's marker and the pressed states,
+fs-ux's UI criteria lines 32 to 38) on 2026-12-23 from `vite build --mode demo`
+of the branch on `main` @ `f303d74b`, Playwright 1.66 (Chromium, the pinned
+image), reduced motion, 2× pixels, 390×844, clock 2026-12-23 12:00:24Z (a call
+on air), the demo notice dismissed. New: `activity-row-pressed-mobile-light`
+(the second call row held down) and `forced-colors-dashboard-mobile` (forced
+colours: the current tab in the selection colour, its bar in the selection's
+text colour). Retaken: `activity-mobile` (dark) and `activity-mobile-light`,
+which show the bar on the Activity tab. The other phone shots still show the
+tab bar without the bar; the dashboard ones are retaken with the page nav
+(criteria lines 21 to 31). axe (WCAG 2.x A/AA plus `target-size`, both themes)
+found nothing on the phone Activity page.
+
 New for #337 part 1b (Discard with Undo, UI criteria lines 12 and 13) on
 2026-12-23, same setup as part 1a below: `settings-discarded-mobile` (360×740,
 light: callsign, description and web page changed, then *Discard changes*; the
@@ -794,6 +819,21 @@ and `settings-station-id-other-*` (Settings › Station, the DMR ID not in
 RadioID / listed for N0CALX), and `settings-networks-id-missing-*` and
 `settings-networks-id-other-*` (Settings › Networks, BM's own ID 310000101
 with the same two warnings).
+
+Added for #296 part B (card registry, Add card) on 2026-12-21: demo build,
+interim per #461. `npm run build:demo` with Playwright 1.66 (Chromium),
+reduced motion, signed in, desktop (1280×800, 2×) and Pixel 7, light and
+dark: `dashboard-edit-add-card-*` (edit mode with a card hidden, the *Add
+card* chip), `dashboard-edit-unavailable-desktop-*` (desktop only: the
+*Unavailable on this hotspot* line, the demo's `sky_card` rewritten to off
+in the tab) and `display-settings-no-satellites-desktop-*` (the Display
+settings sheet's end, without the Satellites group). All were re-taken on
+2026-12-23 after merging main (the pencil *Edit layout*, the new status
+bar), the same way, with an axe pass (WCAG 2.2 AA tags plus `target-size`)
+clean on each. Re-taken on 2026-12-24 for the PR #659 review round 1, the
+same way but 390×844 touch at 2×: `display-settings-mobile-scrolled-{light,dark}`
+(the sheet scrolled to its end, now without the Satellites group; axe clean).
+They replace `display-settings-no-satellites-mobile-*`, which were deleted.
 
 Added for #127 part B2 (first-run setup) on 2026-12-21: demo build,
 interim per #461. `npm run build:demo` with Playwright 1.66 (Chromium),

@@ -303,6 +303,9 @@ impl Provider for Dmr {
                 "editable": p.editable,
             });
         }
+        if let Some(key) = ctx.api_key {
+            caps.targets["api_key"] = json!(key);
+        }
         caps.parrot = parrot;
         caps
     }

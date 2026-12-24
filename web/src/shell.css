@@ -213,6 +213,8 @@ main[data-kiosk] {
   align-items: center;
   justify-content: center;
   gap: 0.2rem;
+  /* The current tab's marker sits on this box's top edge. */
+  position: relative;
   min-height: 3.5rem;
   padding: var(--space-1);
   border: 0;
@@ -244,6 +246,20 @@ main[data-kiosk] {
 
 .site-nav a[aria-current='page'] .icon {
   stroke-width: 2.25;
+}
+
+/* The current tab on a phone (#130): a short bar on its top edge, so the
+ * place doesn't rest on the accent colour alone. A border, which forced
+ * colours keep, and it never moves: nothing to still for reduced motion. */
+.site-nav a[aria-current='page']::before,
+.nav-button[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  margin-inline: auto;
+  inline-size: 1.5rem;
+  border-block-start: 2px solid var(--accent);
 }
 
 /* --- Icon rail (600–1023 px) and sidebar (≥ 1024 px) ------------------------ */
@@ -321,6 +337,12 @@ main[data-kiosk] {
 
   .site-nav a[aria-current='page'] {
     background: var(--accent-bg);
+  }
+
+  /* The tint marks the place here; the bar is the phone tab bar's. */
+  .site-nav a[aria-current='page']::before,
+  .nav-button[aria-current='page']::before {
+    content: none;
   }
 
   /* Labels become tooltips (`title`) and stay the accessible name. */
@@ -676,6 +698,25 @@ main[data-kiosk] {
   white-space: nowrap;
   color: var(--pending-fg);
   background: var(--pending-bg);
+  /* A pill by itself is a fact, not a control (#130): no text cursor over
+   * its words, no hover change, no Tab stop. */
+  cursor: default;
+}
+
+/* Inside a control the pill (or a card's badge) is part of it: the control's
+ * cursor, and the hover background while it is held down, with a finger too. */
+:is(button, a, .tile-summary) :is(.pill, .badge) {
+  cursor: inherit;
+}
+
+.sb-pill-button:active .pill,
+.sb-live:active .pill,
+.sb-health:active .pill,
+.tile-summary:active .pill {
+  background: var(--hover);
+  /* A neutral pill's fill is all but the hover colour: the outline, in the
+   * pill's own text colour, is what shows there (and in forced colours). */
+  border-color: currentColor;
 }
 
 /* Healthy is quiet (#130): an outline and muted words, the tick in the ok

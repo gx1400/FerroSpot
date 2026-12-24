@@ -181,8 +181,33 @@ describe('GPS (UI criterion 7, #570)', () => {
     expect(shown('gps', 'gps.device')).toMatchObject({ help: 'Only when gpsd serves several receivers. Empty uses any.', tip: null })
     expect(shown('gps', 'gps.sky_card')).toMatchObject({
       help: null,
-      tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still fold or hide it in its display settings.',
+      tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still move, fold or hide it on its dashboard, with Edit layout.',
     })
     expect(shown('gps', 'gps.location_precision').help).toBe('Signed-in users always see it exactly.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  it('has exactly the line and tip of the criteria, within 100 and 240 characters', () => {
+    const tg = shown('hostfiles', 'hostfiles.talkgroups.enabled')
+    expect(tg).toEqual({
+      label: 'Download talkgroup names',
+      help: 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.',
+      tip:
+        "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+        'other networks keep the number alone. When off, the file already on the hotspot is still used.',
+    })
+    expect(tg.help!.length).toBeLessThanOrEqual(100)
+    expect(tg.tip!.length).toBeLessThanOrEqual(240)
+    // Unchanged: the heading and the URL field (criterion 5).
+    expect(sectionOf('hostfiles', 'settings.hostfiles.talkgroupsTitle')).toBeDefined()
+    expect(t('settings.hostfiles.talkgroupsTitle')).toBe('Talkgroup names')
+    expect(shown('hostfiles', 'hostfiles.talkgroups.url')).toEqual({
+      label: 'Download the talkgroup names from',
+      help: null,
+      tip: null,
+    })
+    // The DMR ID line is still over 100 characters (criterion 11).
+    expect(NOT_CONVERTED).toContain('hostfiles')
   })
 })

@@ -196,6 +196,11 @@
   }
 }
 
+/* Pressed (#130), on touch too; the live row keeps its tint. */
+.arow:active {
+  background: var(--hover);
+}
+
 /* Latest per station (#297): the lookup link sits beside the row. */
 .activity-list li[data-station] {
   display: flex;

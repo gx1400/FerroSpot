@@ -21,7 +21,6 @@ import {
   LOOKUPS,
   lookupSite,
   ROWS,
-  SATELLITES,
   UNITS,
   useDisplayPrefs,
   WINDOWS,
@@ -44,9 +43,6 @@ import { themeLabel, useThemePref, type ThemePref } from './theme.ts'
 
 const whole = (v: boolean) => v
 
-const satellitesLabel = (v: DisplayPrefs['satellites']) =>
-  v === 'shown' ? t('gps.display.shown') : v === 'folded' ? t('gps.display.folded') : t('gps.display.hidden')
-
 const WINDOW_LABELS = {
   '1h': 'display.window.1h',
   '24h': 'display.window.24h',
@@ -62,6 +58,7 @@ const CARD_NAMES = {
   networks: 'dashboard.card.networks',
   services: 'dashboard.card.services',
   health: 'dashboard.card.health',
+  satellites: 'dashboard.card.satellites',
 } as const satisfies Record<CardId, MessageKey>
 
 /** The lookup choices (#304): first *Station default*, naming where the
@@ -381,14 +378,6 @@ export default function DisplaySettings() {
       <StatusBarSettings />
       <CardSettings />
       <AnnounceSetting />
-      <Choice
-        legend={t('gps.display.legend')}
-        value={prefs.satellites}
-        options={SATELLITES.map((v) => [v, satellitesLabel(v)] as const)}
-        onChange={set('satellites')}
-        testId="set-satellites"
-        tip={t('gps.display.hint')}
-      />
       <p>
         <button
           type="button"

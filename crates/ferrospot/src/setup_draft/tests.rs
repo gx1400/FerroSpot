@@ -377,3 +377,116 @@ async fn a_draft_that_cannot_be_stored_says_where_to_look() {
     assert!(logs.contains("cannot remove the setup draft"), "{logs}");
     assert!(!logs.contains(SECRET));
 }
+
+// --- Dropped by an apply ------------------------------------------------------
+
+use crate::apply::preview::tests::FULL;
+
+/// A draft on disk, saved as the setup saves it.
+async fn saved(t: &TempLayout) -> PathBuf {
+    let path = file(&t.paths.config);
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    write(path.clone(), &parse(draft()).expect("a draft"))
+        .await
+        .expect("written");
+    path
+}
+
+#[tokio::test]
+async fn any_successful_apply_drops_the_draft_and_no_other_does() {
+    capture_logs();
+    let t = TempLayout::new("setup-draft-apply");
+    let path = saved(&t).await;
+    let invalid = FULL.replacen("callsign = \"N0CALL\"", "callsign = \"N0CALLTOOLONG\"", 1);
+    for refused in ["not = [valid", invalid.as_str()] {
+        let e = crate::apply::apply(refused, &t.paths, &Recorder::default());
+        assert!(e.is_err(), "{refused}");
+        assert!(path.exists(), "a refused apply keeps the draft: {refused}");
+    }
+    crate::apply::apply(FULL, &t.paths, &Recorder::default()).expect("applied");
+    assert!(!path.exists(), "an applied config drops the draft");
+    // Unchanged, and with no draft to drop: still applied, nothing logged.
+    crate::apply::apply(FULL, &t.paths, &Recorder::default()).expect("applied");
+    let logs = take_logs();
+    assert!(
+        !logs.contains("cannot remove the draft after an apply"),
+        "{logs}"
+    );
+
+    // An apply that fails writing (here: the config file is a directory)
+    // keeps the draft too.
+    let t = TempLayout::new("setup-draft-apply-fails");
+    let path = saved(&t).await;
+    std::fs::create_dir_all(&t.paths.config).expect("dir");
+    assert!(crate::apply::apply(FULL, &t.paths, &Recorder::default()).is_err());
+    assert!(path.exists(), "a failed apply keeps the draft");
+}
+
+/// The draft can't be removed: the apply still succeeds, and says so in the
+/// log.
+#[test]
+fn a_draft_that_cannot_be_dropped_after_an_apply_is_logged() {
+    capture_logs();
+    let t = TempLayout::new("setup-draft-apply-stuck");
+    let path = file(&t.paths.config);
+    std::fs::create_dir_all(path.join("x")).expect("dir");
+    crate::apply::apply(FULL, &t.paths, &Recorder::default()).expect("still applied");
+    assert!(path.is_dir());
+    let logs = take_logs();
+    assert!(
+        logs.contains("WARN") && logs.contains("cannot remove the draft after an apply"),
+        "{logs}"
+    );
+}
+
+/// A save under way while a config is applied: the apply drops the draft
+/// after the save has written it, so none is left behind.
+#[test]
+fn an_apply_drops_a_draft_whose_save_was_under_way() {
+    let t = TempLayout::new("setup-draft-race");
+    let path = file(&t.paths.config);
+    // A save under way: it holds the lock until its file is written.
+    let saving = changing();
+    let paths = t.paths.clone();
+    let applying = std::thread::spawn(move || {
+        crate::apply::apply(FULL, &paths, &Recorder::default()).map(|_| ())
+    });
+    // Time for an apply that didn't wait for the save to end entirely.
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+    while !applying.is_finished() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    std::fs::create_dir_all(path.parent().expect("dir")).expect("dir");
+    let text = serde_json::to_vec(&parse(draft()).expect("a draft")).expect("JSON");
+    crate::apply::write_private(&path, &text).expect("written");
+    drop(saving);
+    applying.join().expect("no panic").expect("applied");
+    assert!(t.paths.config.exists(), "the config was applied");
+    assert!(!path.exists(), "the draft saved meanwhile is dropped");
+}
+
+/// Through the router: `PUT /api/v1/config` (Settings, or any client) drops
+/// the draft once it is applied; one refused keeps it.
+#[tokio::test]
+async fn a_config_applied_from_settings_drops_the_draft() {
+    let s = app("setup-draft-settings").await;
+    let (status, _) = send(&s.app, s.write("PUT", &draft().to_string())).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let put = |body: String| {
+        Request::put("/api/v1/config")
+            .header(header::COOKIE, &s.cookie)
+            .header("x-csrf-token", &s.csrf)
+            .header(header::CONTENT_TYPE, "application/toml")
+            .body(Body::from(body))
+            .expect("request")
+    };
+    let invalid = FULL.replacen("callsign = \"N0CALL\"", "callsign = \"N0CALLTOOLONG\"", 1);
+    let (status, body) = send(&s.app, put(invalid)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(send(&s.app, s.get()).await.1["step"], "modem", "kept");
+
+    let (status, body) = send(&s.app, put(FULL.to_owned())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["applied"], true);
+    assert_eq!(send(&s.app, s.get()).await, (StatusCode::OK, Value::Null));
+}

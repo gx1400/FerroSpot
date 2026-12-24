@@ -740,9 +740,14 @@ pub fn warnings(config: &Config, startup: hosts::StartupCheck) -> Vec<Validation
     warnings
 }
 
-/// Apply a new config document: validate, render, write, restart.
+/// Apply a new config document: validate, render, write, restart. Once it
+/// is applied, the first-run setup's saved progress is dropped, whichever
+/// client applied it (`setup_draft::forget_after_apply`); a refused or
+/// failed apply keeps it.
 pub fn apply(text: &str, paths: &Paths, services: &dyn Services) -> Result<Report, ApplyError> {
-    apply_with(text, paths, services, write_atomic, remove_managed)
+    let report = apply_with(text, paths, services, write_atomic, remove_managed)?;
+    crate::setup_draft::forget_after_apply(&paths.config);
+    Ok(report)
 }
 
 /// Where the dashboard feed should connect, from the config on disk.
@@ -837,6 +842,14 @@ pub fn aprs_settings(paths: &Paths) -> Option<crate::aprs_is::Settings> {
     let text = std::fs::read_to_string(&paths.config).ok()?;
     let config = ferrospot_config::load_toml(&text).ok()?;
     crate::aprs_is::Settings::from_config(&config)
+}
+
+/// The `BrandMeister` API key check's settings per the config on disk
+/// (#508); `None` without a `BrandMeister` network or a valid config.
+pub fn bm_key_settings(paths: &Paths) -> Option<crate::bm_api::Settings> {
+    let text = std::fs::read_to_string(&paths.config).ok()?;
+    let config = ferrospot_config::load_toml(&text).ok()?;
+    crate::bm_api::Settings::from_config(&config)
 }
 
 /// Re-render from the config file on disk (at startup, or after a hand

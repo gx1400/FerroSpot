@@ -10,8 +10,11 @@
 //! the modem holds a network call back while CW is keyed, so a call that
 //! arrives mid-ID cuts it short (#485). Such an ID is tried again at the
 //! next gap. A new timer (FerroSpot's start, or an apply that changes the
-//! settings) can't know when the last ID went out, so it treats one as due
-//! at the first gap a minute after it starts.
+//! settings) reads when the last whole ID went out from the data directory
+//! (`last`, #654), and takes the channel as busy since: its limit is that ID
+//! plus the interval. With none stored within the interval it treats one as
+//! due at the first gap a minute after it starts, and its limit is a lead
+//! after that.
 //!
 //! On a channel with no gap at all (#485 part B), it holds new network calls
 //! off within [`LEAD`] of the limit: MMDVM-Host's `disable <mode>` for each
@@ -24,8 +27,9 @@
 //! [`Timer`] is the pure state machine, with time passed in; `run` does
 //! the I/O through the feed the dashboard already follows.
 
+use std::future::Future;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ferrospot_config::model::{Config, Modem, Mqtt};
 use ferrospot_config::render::RF_MODE_HANG_S;
@@ -34,7 +38,9 @@ use tokio::time::Instant;
 
 use crate::apply::idle::STUCK_CALL;
 use crate::feed::{CommandError, Feed};
+use last::{Store, Stored};
 
+pub mod last;
 #[cfg(test)]
 mod tests;
 
@@ -67,6 +73,9 @@ pub const LEAD: Duration = Duration::from_mins(1);
 /// and the `cw` after that goes 2 s after the cut. That is 3 s, plus the
 /// 0.13 s from the report to key-up, rounded up.
 pub const CUT_LEAD: Duration = Duration::from_secs(4);
+/// How long a write of the last ID's time may take before it is logged as
+/// failing; the timer never waits for it.
+pub const SAVE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Longest callsign the remote command carries (as `validate` allows).
 const MAX_CALLSIGN: usize = 16;
 /// One Morse unit (a dot) as the modem keys it: 24 WPM (1.2 s / WPM). The
@@ -282,10 +291,15 @@ pub struct Timer {
     /// A call cut the ID short since the last [`Timer::poll`].
     cut: bool,
     /// A call or a mode other than idle since the last ID, so MMDVM-Host's
-    /// own timer started again from a quarter of the interval.
+    /// own timer started again from a quarter of the interval; also taken
+    /// as so after a restart ([`Timer::resume`]).
     busy_since_id: bool,
+    /// When a call or a mode other than idle was first seen since the start.
+    busy_from: Option<Instant>,
     on_air_since: Option<Instant>,
     last_end: Option<Instant>,
+    /// An ID went out whole since the last [`Timer::take_whole`].
+    whole: Option<Instant>,
     /// The mode last reported, to see it change.
     mode: Option<String>,
     /// Whether MMDVM-Host is idle (`None`: not known).
@@ -303,7 +317,8 @@ pub struct Timer {
 
 impl Timer {
     /// A timer for `s` started at `now`. An ID sent before can't be seen,
-    /// so one is due at the first gap from [`Pacing::startup`] on.
+    /// so one is due at the first gap from [`Pacing::startup`] on, unless
+    /// the last one stored is given ([`Timer::resume`]).
     pub fn new(s: &Settings, pacing: Pacing, now: Instant) -> Self {
         Self {
             interval: s.interval,
@@ -314,8 +329,10 @@ impl Timer {
             keyed: None,
             cut: false,
             busy_since_id: false,
+            busy_from: None,
             on_air_since: None,
             last_end: None,
+            whole: None,
             mode: None,
             idle: None,
             sent: None,
@@ -324,6 +341,30 @@ impl Timer {
             id_cut: false,
             rest_until: None,
         }
+    }
+
+    /// The last whole ID went out `age` before the start, as stored before a
+    /// restart (#654): the timer goes on as if it had seen it, the channel
+    /// busy since, so the limit is that ID plus the interval. Whether a call
+    /// came after it is not known, and MMDVM-Host's own ID timer started
+    /// again with its process (a quarter of the interval after its start),
+    /// so nothing else keeps that limit. On a channel quiet since the start
+    /// the ID goes at the first gap in the lead window, with no calls held
+    /// off; MMDVM-Host's own ID counts if it comes first.
+    pub fn resume(&mut self, age: Duration) {
+        self.last_id = self.started.checked_sub(age);
+        self.busy_since_id = true;
+    }
+
+    /// Whether an ID was seen or stored: `false` while the limit is the one
+    /// of a start with none known.
+    pub fn id_known(&self) -> bool {
+        self.last_id.is_some()
+    }
+
+    /// The time of an ID that went out whole since the last call, to store.
+    pub fn take_whole(&mut self) -> Option<Instant> {
+        self.whole.take()
     }
 
     /// Whether new network calls are held off now (`id_holdoff`).
@@ -350,24 +391,27 @@ impl Timer {
         if cut {
             self.release();
         }
+        let mut busy = false;
         if air.in_call {
             if self.on_air_since.is_none() {
                 self.on_air_since = Some(now);
-                self.busy_since_id = true;
+                busy = true;
                 cut = true;
             }
         } else if self.on_air_since.take().is_some() {
             // MMDVM-Host's own timer starts again when it goes idle after
             // this call, also when an ID was reported during it.
             self.last_end = Some(now);
-            self.busy_since_id = true;
+            busy = true;
         }
         if air.mode != self.mode {
             self.mode.clone_from(&air.mode);
             self.idle = air.mode.as_deref().map(|m| m == "idle");
-            if self.idle == Some(false) {
-                self.busy_since_id = true;
-            }
+            busy |= self.idle == Some(false);
+        }
+        if busy {
+            self.busy_since_id = true;
+            self.busy_from.get_or_insert(now);
         }
         if let Some(id) = &self.keyed {
             // A mode other than idle, newly reported, took the transmitter.
@@ -387,6 +431,7 @@ impl Timer {
             && now.saturating_duration_since(id.at) >= self.length + MARGIN
         {
             self.last_id = Some(id.at);
+            self.whole = Some(id.at);
             self.keyed = None;
             self.release();
         }
@@ -432,19 +477,30 @@ impl Timer {
             .is_some_and(|t| now.saturating_duration_since(t) < STUCK_CALL)
     }
 
-    /// By when the ID must go out: the interval after the last ID, or after
-    /// the start with none seen. `None` with no lead, while resting after a
-    /// hold-off let go, and on a channel quiet since the last ID (MMDVM-Host
-    /// sends that one itself).
+    /// By when the ID must go out: the interval after the last ID, or with
+    /// none known the lead after the first one is due ([`Pacing::startup`]),
+    /// so a restart can't stretch a gap by an interval (#654). `None` with
+    /// no lead, while resting after a hold-off let go, and on a channel
+    /// quiet since the last ID (MMDVM-Host sends that one itself).
     fn limit(&self, now: Instant) -> Option<Instant> {
-        self.pacing.lead?;
+        let lead = self.pacing.lead?;
         if self.rest_until.is_some_and(|t| now < t) {
             return None;
         }
         match self.last_id {
             Some(t) if self.busy_since_id => Some(t + self.interval),
             Some(_) => None,
-            None => Some(self.started + self.interval),
+            None => Some(self.started + self.pacing.startup + lead),
+        }
+    }
+
+    /// The ID is due at the next gap.
+    fn due(&self, now: Instant) -> bool {
+        let since = |t: Instant| now.saturating_duration_since(t);
+        match self.last_id {
+            Some(t) if self.busy_since_id => since(t) >= self.interval,
+            Some(t) => since(t) >= self.interval + self.pacing.quiet_grace,
+            None => since(self.started) >= self.pacing.startup,
         }
     }
 
@@ -467,6 +523,15 @@ impl Timer {
         if self.holdoff.is_none() {
             if now + lead < self.limit(now)? || (calling && !late) {
                 return None;
+            }
+            // In a gap, with no calls held off: a new timer's first ID, due
+            // in the lead window (a quiet start stays as it was), and any ID
+            // on a channel quiet since the start, only taken as busy before
+            // it ([`Timer::resume`]). One that didn't go out is held off for.
+            let quiet = self.busy_from.is_none() || !late && self.due(now);
+            if gap && quiet && step == Step::Wait && self.held.is_none() {
+                self.sent = Some(now);
+                return Some(Step::Send);
             }
             self.holdoff = Some(now);
         }
@@ -528,12 +593,7 @@ impl Timer {
                 return step;
             }
         }
-        let due = match self.last_id {
-            Some(t) if self.busy_since_id => since(t) >= self.interval,
-            Some(t) => since(t) >= self.interval + self.pacing.quiet_grace,
-            None => since(self.started) >= self.pacing.startup,
-        };
-        if !gap || !due {
+        if !gap || !self.due(now) {
             return step;
         }
         self.sent = Some(now);
@@ -553,24 +613,29 @@ impl Remote for Feed {
     }
 }
 
-/// Start the timer for the server's config (idle while it is off).
+/// Start the timer for the server's config (idle while it is off), keeping
+/// the last whole ID's time beside the radio id, in the data directory.
 pub fn start(state: &crate::app::State) {
     let feed = Arc::clone(&state.feed);
+    let store = Store::new(state.paths.radio_id.with_file_name(last::FILE));
     tokio::spawn(run(
         Arc::clone(&feed),
         feed,
         state.cw_id.subscribe(),
         Pacing::default(),
+        store,
     ));
 }
 
 /// Run the timer for as long as `settings` has a sender: while they are
-/// `Some`, started afresh on every change (a config apply).
+/// `Some`, started afresh on every change (a config apply), each run from
+/// the last whole ID in `store`.
 pub async fn run<R: Remote + ?Sized>(
     feed: Arc<Feed>,
     remote: Arc<R>,
     mut settings: watch::Receiver<Option<Settings>>,
     pacing: Pacing,
+    store: Store,
 ) {
     loop {
         let current = settings.borrow_and_update().clone();
@@ -581,7 +646,7 @@ pub async fn run<R: Remote + ?Sized>(
             tokio::select! {
                 biased;
                 changed = settings.changed() => if changed.is_err() { return },
-                () = drive(&feed, remote.as_ref(), &s, pacing) => {}
+                () = drive(&feed, remote.as_ref(), &s, pacing, &store) => {}
             }
         } else if settings.changed().await.is_err() {
             return;
@@ -606,11 +671,27 @@ fn failed_note(why: &str) -> String {
     format!("cw_id: the CW ID did not go out ({why}); trying again at the next gap")
 }
 
-/// The log line for a call cut at the limit.
-fn cut_call_note(s: &Settings) -> String {
+/// A time for the log: whole minutes as such, else seconds.
+fn span(d: Duration) -> String {
+    let secs = d.as_secs();
+    if secs.is_multiple_of(60) {
+        format!("{} min", secs / 60)
+    } else {
+        format!("{secs} s")
+    }
+}
+
+/// The log line for a call cut at the limit: the interval after the last
+/// CW ID, or with none `known` the start wait and the lead after the start.
+fn cut_call_note(s: &Settings, pacing: Pacing, known: bool) -> String {
+    let when = if known {
+        format!("{} after the last CW ID", span(s.interval))
+    } else {
+        let limit = pacing.startup + pacing.lead.unwrap_or_default();
+        format!("{} after the start with no CW ID known", span(limit))
+    };
     format!(
-        "cw_id: a call is still on air {} min after the last CW ID; cutting it to send {}",
-        s.interval.as_secs() / 60,
+        "cw_id: a call is still on air {when}; cutting it to send {}",
         s.callsign
     )
 }
@@ -718,10 +799,93 @@ impl<R: Remote + ?Sized> Drop for HoldOff<'_, R> {
     }
 }
 
-/// Log an ID that didn't go out: a warning the first time in a row, then
-/// at debug level, so a stopped MMDVM-Host doesn't fill the log.
-fn report(failing: &mut bool, why: &str) {
-    let msg = failed_note(why);
+/// The log line for what a new run found stored (#654).
+fn stored_note(stored: Stored, s: &Settings, pacing: Pacing) -> String {
+    let interval = span(s.interval);
+    let why = match stored {
+        Stored::Within(age) => {
+            let ago = age.as_secs();
+            return format!(
+                "cw_id: the last CW ID went out {ago} s ago; the next goes by {interval} after it"
+            );
+        }
+        Stored::Missing => "none stored yet".to_owned(),
+        Stored::Stale => format!("the one stored is over {interval} old"),
+        Stored::Unreadable => "the stored time can't be read".to_owned(),
+        Stored::Future => "the stored time is in the future: the clock went back".to_owned(),
+    };
+    let by = pacing.lead.map_or_else(String::new, |l| {
+        format!(", by {}", span(pacing.startup + l))
+    });
+    format!(
+        "cw_id: no recent CW ID known ({why}); one is due at the first gap from {}{by}",
+        span(pacing.startup)
+    )
+}
+
+/// The log line for a failed write of the last ID's time.
+fn save_note(why: &str) -> String {
+    format!("cw_id: the CW ID time could not be stored ({why}); a restart may then send one early")
+}
+
+/// A new run's timer, from the last whole ID in `store`.
+fn resume(s: &Settings, pacing: Pacing, store: &Store) -> Timer {
+    let mut timer = Timer::new(s, pacing, Instant::now());
+    let stored = store.load(s.interval);
+    if let Stored::Within(age) = stored {
+        timer.resume(age);
+    }
+    let msg = stored_note(stored, s, pacing);
+    if matches!(stored, Stored::Unreadable | Stored::Future) {
+        tracing::warn!("{msg}");
+    } else {
+        tracing::info!("{msg}");
+    }
+    timer
+}
+
+/// The log line for a write of the last ID's time that hangs.
+fn stalled_note() -> String {
+    save_note(&format!("no answer in {} s", SAVE_TIMEOUT.as_secs()))
+}
+
+/// Write each time sent on `times` with `write`, off the timer's loop, so a
+/// write that hangs (a failing SD card) can't hold the timer up. One write
+/// at a time; a time sent meanwhile replaces any other waiting (the latest
+/// wins). A failure, or no answer within [`SAVE_TIMEOUT`], is a warning the
+/// first time in a row. Ends with the sender, after any time it left.
+async fn keep<W, F>(mut times: watch::Receiver<SystemTime>, write: W)
+where
+    W: Fn(SystemTime) -> F,
+    F: Future<Output = Result<(), String>>,
+{
+    let mut failing = false;
+    while times.changed().await.is_ok() {
+        let at = *times.borrow_and_update();
+        let mut saving = std::pin::pin!(write(at));
+        let saved = if let Ok(saved) = tokio::time::timeout(SAVE_TIMEOUT, saving.as_mut()).await {
+            saved
+        } else {
+            log_once(&mut failing, &stalled_note());
+            saving.await
+        };
+        match saved {
+            Ok(()) => failing = false,
+            Err(e) => log_once(&mut failing, &save_note(&e)),
+        }
+    }
+}
+
+/// Write `at` to `store` on a blocking thread.
+async fn save(store: Store, at: SystemTime) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || store.save(at))
+        .await
+        .map_err(|e| e.to_string()) // coverage: ignore only if the blocking task panics
+        .and_then(|r| r)
+}
+
+/// Log a failure: a warning the first time in a row, then at debug level.
+fn log_once(failing: &mut bool, msg: &str) {
     if std::mem::replace(failing, true) {
         tracing::debug!("{msg}");
     } else {
@@ -729,12 +893,25 @@ fn report(failing: &mut bool, why: &str) {
     }
 }
 
+/// Log an ID that didn't go out: a warning the first time in a row, then
+/// at debug level, so a stopped MMDVM-Host doesn't fill the log.
+fn report(failing: &mut bool, why: &str) {
+    log_once(failing, &failed_note(why));
+}
+
 /// One run of the timer with settings `s`; ends only when dropped.
-async fn drive<R: Remote + ?Sized>(feed: &Feed, remote: &R, s: &Settings, pacing: Pacing) {
+async fn drive<R: Remote + ?Sized>(
+    feed: &Feed,
+    remote: &R,
+    s: &Settings,
+    pacing: Pacing,
+    store: &Store,
+) {
     let command = s.command();
     let mut ids = feed.cw_ids();
     ids.borrow_and_update();
-    let mut timer = Timer::new(s, pacing, Instant::now());
+    tracing::info!(callsign = %s.callsign, interval_s = s.interval.as_secs(), "cw_id: timer on");
+    let mut timer = resume(s, pacing, store);
     let mut hold = HoldOff {
         feed,
         remote,
@@ -744,7 +921,10 @@ async fn drive<R: Remote + ?Sized>(feed: &Feed, remote: &R, s: &Settings, pacing
     let mut tick = tokio::time::interval(pacing.tick);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut failing = false;
-    tracing::info!(callsign = %s.callsign, interval_s = s.interval.as_secs(), "cw_id: timer on");
+    // The writer ends with this run, after the last time sent.
+    let (whole, written) = watch::channel(UNIX_EPOCH);
+    let to = store.clone();
+    tokio::spawn(keep(written, move |at| save(to.clone(), at)));
     loop {
         let seen = tokio::select! {
             _ = tick.tick() => false,
@@ -770,7 +950,9 @@ async fn drive<R: Remote + ?Sized>(feed: &Feed, remote: &R, s: &Settings, pacing
         match step {
             Step::Wait => {}
             Step::Send | Step::Force => match remote.send(&command) {
-                Ok(()) if step == Step::Force => tracing::info!("{}", cut_call_note(s)),
+                Ok(()) if step == Step::Force => {
+                    tracing::info!("{}", cut_call_note(s, pacing, timer.id_known()));
+                }
                 Ok(()) if late => tracing::debug!("{}", late_note(s)),
                 Ok(()) => tracing::info!("{}", sending_note(s)),
                 Err(e) => {
@@ -782,6 +964,10 @@ async fn drive<R: Remote + ?Sized>(feed: &Feed, remote: &R, s: &Settings, pacing
             Step::Unconfirmed => report(&mut failing, "MMDVM-Host did not report sending it"),
             Step::Cut => tracing::info!("{CUT_NOTE}"),
             Step::GaveUp => tracing::warn!("{}", gave_up_note(pacing)),
+        }
+        if let Some(at) = timer.take_whole() {
+            let ago = now.saturating_duration_since(at);
+            whole.send_replace(store.now().checked_sub(ago).unwrap_or(UNIX_EPOCH));
         }
     }
 }

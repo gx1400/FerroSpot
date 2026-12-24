@@ -104,7 +104,7 @@ needs no `prefers-color-scheme` switching (FerroSpot's CSP, `style-src
 | `svg/favicon.svg` | vector, rounded tile | `<link rel="icon">` |
 | `png/favicon.ico` | 16, 32, 48 | legacy browsers, optional |
 | `png/apple-touch-icon.png` | 180, full bleed | iOS home screen (iOS rounds it) |
-| `png/icon-192.png`, `png/icon-512.png` | rounded tile | a web manifest, if one is added |
+| `png/icon-192.png`, `png/icon-512.png` | rounded tile | the web manifest (`web/public/manifest.webmanifest`, #713) |
 | `png/icon-maskable-512.png` | full bleed, 80 % safe zone | maskable manifest icon |
 | `png/github-avatar-500.png` | full bleed | GitHub org or repo avatar |
 | `png/social-preview.png` | 1280 x 640 | GitHub social preview |

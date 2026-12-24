@@ -14,10 +14,6 @@ mod app;
 mod apply;
 mod aprs_is;
 mod auth;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the key check (#508 part 2) calls it")
-)]
 mod bm_api;
 mod capabilities;
 mod cw_id;
@@ -359,6 +355,8 @@ fn start_followers(state: &app::State) {
     cw_id::start(state);
     // The APRS-IS client (#236): idle unless `[aprs] enabled`.
     aprs_is::start(state);
+    // The BrandMeister API key check (#508): idle without a key.
+    bm_api::start(state);
 }
 
 /// The modes that do one thing and exit instead of serving:

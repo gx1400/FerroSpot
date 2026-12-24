@@ -156,7 +156,8 @@ export default function Setup() {
   const dirty = isDirty(e)
   const report = (r: true | string) => setSaveError(r === true ? undefined : r)
   // Save the progress a moment after each change (nothing to keep while
-  // the settings are as applied); once applied, drop it.
+  // the settings are as applied); once applied, drop it. The hotspot drops
+  // it after any apply too (decision 96); this also cancels a waiting save.
   useEffect(() => {
     if (!step || !dirty || done) return
     saveSoon(radio, step, e.draft, (r) => setSaveError(r === true ? undefined : r))
