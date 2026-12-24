@@ -267,7 +267,7 @@ async fn broken_files_are_explained_and_old_pair_keeps_serving() {
     h.tx.send_replace(Some(h.files(port)));
     let s = h.until("error", |s| s.state == State::Error).await;
     let e = s.last_error.unwrap();
-    assert_eq!(e, cert::user_file_problem("certificate"));
+    assert_eq!(e, cert::user_file_problem(cert::PemFile::Certificate));
     assert_ne!(e.next_step, "");
     assert!(s.last_error_at.is_some());
     assert!(tokio::net::TcpStream::connect(addr(port)).await.is_err());
@@ -456,7 +456,10 @@ async fn port_changes_rebind_and_bad_ports_are_explained() {
     let busy = taken.local_addr().unwrap().port();
     h.tx.send_replace(Some(h.files(busy)));
     let s = h.until("busy", |s| s.state == State::Error).await;
-    assert!(s.last_error.unwrap().message.contains("already used"));
+    let e = s.last_error.unwrap();
+    assert!(e.message.contains("already used"));
+    assert_eq!(e.code, Code::PortInUse);
+    assert_eq!(e.params["port"], busy.to_string());
 
     // The HTTP port itself.
     h.tx.send_replace(Some(h.files(h.http_port)));
@@ -468,6 +471,9 @@ async fn port_changes_rebind_and_bad_ports_are_explained() {
         })
         .await;
     assert_eq!(s.state, State::Error);
+    let e = s.last_error.unwrap();
+    assert_eq!(e.code, Code::PortIsHttp);
+    assert_eq!(e.params["port"], h.http_port.to_string());
     h.https.shutdown().await;
 }
 
@@ -626,11 +632,67 @@ fn bind_problems_are_plain() {
             .next_step
             .contains("8443")
     );
-    assert!(
-        bind_problem(1, &Error::from(ErrorKind::AddrNotAvailable))
-            .message
-            .contains("can't listen")
+    let other = bind_problem(1, &Error::from(ErrorKind::AddrNotAvailable));
+    assert!(other.message.contains("can't listen"));
+    assert_eq!(other.code, Code::ListenFailed);
+    assert_eq!(other.params["port"], "1");
+    assert_eq!(
+        other.params["detail"],
+        ErrorKind::AddrNotAvailable.to_string()
     );
+    let denied = bind_problem(443, &Error::from(ErrorKind::PermissionDenied));
+    assert_eq!(denied.code, Code::PortDenied);
+    assert_eq!(denied.params["port"], "443");
+    assert_eq!(
+        bind_problem(8443, &Error::from(ErrorKind::AddrInUse)).code,
+        Code::PortInUse
+    );
+}
+
+#[test]
+fn problems_serialise_code_and_params() {
+    let p = Problem::new(Code::PortInUse, "m", "n").with("port", &8443);
+    assert_eq!(
+        serde_json::to_value(&p).unwrap(),
+        serde_json::json!({
+            "code": "portInUse",
+            "params": { "port": "8443" },
+            "message": "m",
+            "next_step": "n",
+        })
+    );
+    let bare = serde_json::to_value(Problem::new(Code::KeyMismatch, "m", "n")).unwrap();
+    assert_eq!(bare["code"], "keyMismatch");
+    assert_eq!(bare["params"], serde_json::json!({}));
+}
+
+/// Every code has its problem and next step in the web catalogue
+/// (decision 57), so the UI never falls back to English for a known code.
+#[test]
+fn every_problem_code_is_in_the_web_catalogue() {
+    let en: serde_json::Value =
+        serde_json::from_str(include_str!("../../../../web/src/i18n/en.json")).unwrap();
+    let mut seen = std::collections::BTreeSet::new();
+    for code in Code::ALL {
+        let name = serde_json::to_value(code).unwrap();
+        let name = name.as_str().unwrap().to_owned();
+        assert!(seen.insert(name.clone()), "{name} twice");
+        for key in [
+            format!("settings.https.problem.{name}"),
+            format!("settings.https.problem.{name}Next"),
+        ] {
+            assert!(en[&key].is_string(), "en.json has no {key}");
+            assert!(en[format!("@{key}")].is_object(), "{key} has no note");
+        }
+    }
+    // And nothing in the catalogue names a code that doesn't exist.
+    let keys = en.as_object().unwrap().keys();
+    let stale: Vec<_> = keys
+        .filter_map(|k| k.strip_prefix("settings.https.problem."))
+        .map(|k| k.strip_suffix("Next").unwrap_or(k))
+        .filter(|k| !seen.contains(*k))
+        .collect();
+    assert!(stale.is_empty(), "no such codes: {stale:?}");
 }
 
 #[test]

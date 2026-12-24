@@ -46,8 +46,8 @@ fn look(addr: SocketAddr) -> Result<Look, String> {
     parse(&get_health(addr).map_err(|e| e.to_string())?)
 }
 
-/// The raw answer to `GET /api/v1/health`.
-fn get_health(addr: SocketAddr) -> std::io::Result<Vec<u8>> {
+/// The raw answer to `GET /api/v1/health` (also `crate::healthcheck`).
+pub fn get_health(addr: SocketAddr) -> std::io::Result<Vec<u8>> {
     let mut stream = TcpStream::connect_timeout(&addr, TIMEOUT)?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
@@ -60,8 +60,9 @@ fn get_health(addr: SocketAddr) -> std::io::Result<Vec<u8>> {
     Ok(answer)
 }
 
-/// The `busy` modes in a raw HTTP answer to `GET /api/v1/health`.
-fn parse(answer: &[u8]) -> Result<Look, String> {
+/// The JSON body of a raw HTTP answer, which must be a 200 (also
+/// `crate::healthcheck`).
+pub fn json_answer(answer: &[u8]) -> Result<serde_json::Value, String> {
     let text = String::from_utf8_lossy(answer);
     let (head, body) = text
         .split_once("\r\n\r\n")
@@ -70,8 +71,12 @@ fn parse(answer: &[u8]) -> Result<Look, String> {
     if status.split_whitespace().nth(1) != Some("200") {
         return Err(format!("the answer {status:?}"));
     }
-    let json: serde_json::Value =
-        serde_json::from_str(body).map_err(|_| "an answer that isn't JSON".to_owned())?;
+    serde_json::from_str(body).map_err(|_| "an answer that isn't JSON".to_owned())
+}
+
+/// The `busy` modes in a raw HTTP answer to `GET /api/v1/health`.
+fn parse(answer: &[u8]) -> Result<Look, String> {
+    let json = json_answer(answer)?;
     match json.get("busy").and_then(serde_json::Value::as_array) {
         None => Ok(Look::NotReported),
         Some(modes) => Ok(Look::Busy(

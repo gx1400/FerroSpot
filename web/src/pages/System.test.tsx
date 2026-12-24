@@ -1,9 +1,10 @@
 // The System page (#126): every section from the API and the feed, its
 // loading and error states, and the links to the Logs page.
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BUILD } from '../about/info.test.ts'
 import type { Feed } from '../feed.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import { clearQueries } from '../query.ts'
 import { demoSystem } from '../demo/system.ts'
 import { resetSystem } from '../system/api.ts'
@@ -42,6 +43,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   clearQueries()
+  displayPref.set(DISPLAY_DEFAULTS)
 })
 
 const card = (name: string) => screen.getByRole('region', { name })
@@ -65,9 +67,18 @@ describe('System page', () => {
     expect(display).not.toHaveTextContent('Restarted')
   })
 
-  it('links to the Logs page', () => {
+  it('links to the Logs page from the Services card, with no Logs card and no line under the h1 (#575)', () => {
+    const { container } = render(<System />)
+    expect(within(card('Services')).getByRole('link', { name: 'Open the logs' })).toHaveAttribute('href', '/system/logs')
+    expect(screen.queryByRole('region', { name: 'Logs' })).toBeNull()
+    expect(screen.getByRole('region', { name: 'System' })).toBeInTheDocument()
+    expect(container.querySelector('h1 + *')).toHaveClass('system-grid')
+  })
+
+  it('runs setup again from the settings in use (#127)', () => {
     render(<System />)
-    expect(within(card('Logs')).getByRole('link', { name: 'Open the logs' })).toHaveAttribute('href', '/system/logs')
+    const card = screen.getByRole('region', { name: 'Station setup' })
+    expect(within(card).getByRole('link', { name: 'Run setup again' })).toHaveAttribute('href', '/setup?again')
   })
 
   it('shows the versions from the About API', async () => {
@@ -115,7 +126,18 @@ describe('System page', () => {
     expect(res).toHaveTextContent('22.4 GiB free of 28.9 GiB')
     expect(res).toHaveTextContent('Open files41')
     expect(res).toHaveTextContent('Running for1 d 2 h')
+    // The budgets sentence is behind the (i) on the heading (#575).
+    expect(res).not.toHaveTextContent('the whole container stays under')
+    fireEvent.click(within(res).getByRole('button', { name: 'About Resources' }))
     expect(res).toHaveTextContent('the whole container stays under 128 MiB')
+  })
+
+  it('shows the budgets sentence as a line with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    render(<System />)
+    const res = card('Resources')
+    expect(await within(res).findByText(/the whole container stays under 128 MiB/)).toBeVisible()
+    expect(within(res).queryByRole('button', { name: 'About Resources' })).toBeNull()
   })
 
   it('shows what the feed knows about the modem, read-only', () => {
@@ -146,7 +168,7 @@ describe('System page', () => {
     expect(modem).toHaveTextContent('/dev/ttyAMA0 at 115200 baud')
     expect(modem).toHaveTextContent('Modes it supportsDMR, YSF')
     expect(modem).toHaveTextContent('RX 2, TX 3, ADC 0, DAC 1')
-    expect(modem).toHaveTextContent('Read-only here')
+    expect(modem).not.toHaveTextContent('Read-only')
   })
 
   it('says when the modem has not described itself, and a port without a speed', () => {

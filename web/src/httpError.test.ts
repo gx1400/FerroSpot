@@ -36,6 +36,9 @@ describe('httpErrorMessage', () => {
   it("shows the server's sentence when it already says what to do", () => {
     const full = 'Too many changes are already waiting for a call to end. Try again later.'
     expect(httpErrorMessage(503, { reply: { error: full } })).toBe(full)
+    // The sign-in page's busy answer (#564), not "starting up".
+    const busy = 'The hotspot is busy with other sign-ins. Try again in a few seconds.'
+    expect(httpErrorMessage(503, { reply: { error: busy } })).toBe(busy)
     expect(httpErrorMessage(500, { reply: { message: full } })).toBe(full)
   })
 

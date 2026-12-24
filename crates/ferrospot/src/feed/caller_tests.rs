@@ -233,7 +233,8 @@ fn a_new_database_names_the_calls_already_listed() {
 
 // --- The station's own IDs against the database (#441) ---------------------
 
-/// A config with DMR on, BM logging in with the station's ID plus ESSID 01,
+/// A config with DMR on, BM logging in with the station's ID plus ESSID 01
+/// (`essid`, so the checked login follows the station ID, #622),
 /// and TGIF with an ID of its own.
 fn station(callsign: &str, dmr_id: u32, download: bool) -> StationConfig {
     let toml = format!(
@@ -251,7 +252,7 @@ enabled = true
 [[dmr.networks]]
 name = "BM"
 address = "3104.master.brandmeister.network"
-id = {dmr_id}01
+essid = 1
 password = "p"
 [[dmr.networks]]
 name = "TGIF"

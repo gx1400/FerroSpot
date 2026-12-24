@@ -5,14 +5,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { resetAuth } from '../auth/session.ts'
+import { GRACE_MS } from '../connection.ts'
 import { layoutKey, packHeight, pageKey } from '../dashboard/layout.ts'
 import { resetLayoutSync, SAVE_DELAY_MS } from '../dashboard/layoutSync.ts'
 import { deviceClass } from '../deviceClass.ts'
 import type { Call, Snapshot } from '../feed.ts'
 import { WIRE } from '../gps/fixture.ts'
-import { gpsStore, setGps } from '../gps/gps.ts'
+import { decodeGps, gpsStore, setGps } from '../gps/gps.ts'
 import { setStationLookup } from '../lookupSite.ts'
-import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
+import { DISPLAY_DEFAULTS, DISPLAY_KEY, displayPref } from '../prefs/display.ts'
 
 // A tile that crashes while drawing: the feed's decoders stop bad data before
 // it reaches a tile (#62), so a component that throws stands in for a bug.
@@ -93,6 +94,7 @@ afterEach(() => {
     displayPref.set(DISPLAY_DEFAULTS)
     setStationLookup(undefined)
   })
+  act(() => gpsStore.set(undefined))
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   FakeEventSource.last = undefined
@@ -158,6 +160,29 @@ describe('cards (desktop)', () => {
     expect(within(now).getByText('On air')).toBeInTheDocument()
     expect(within(now).getByText('−63 dBm')).toBeInTheDocument()
     expect(within(now).getByText('0.4 %')).toBeInTheDocument()
+    expect(within(now).queryByText('Packet loss')).toBeNull()
+  })
+
+  it('shows packet loss for a live network call in Now, never RSSI or BER (#343)', () => {
+    render(<App />)
+    const net: Call = { ...CALLS[2]!, started: started(3), duration_s: undefined, state: 'start' }
+    feed({ ...SNAP, last_heard: [net, CALLS[3]] })
+    const now = screen.getByRole('region', { name: 'Now' })
+    expect(within(now).getByText('On air')).toBeInTheDocument()
+    expect(within(now).getByText('Packet loss').nextSibling).toHaveTextContent('3.1 %')
+    expect(within(now).queryByText('RSSI')).toBeNull()
+    expect(within(now).queryByText('BER')).toBeNull()
+  })
+
+  it('leaves the signal slot out of Now for a network call without packet loss (#343)', () => {
+    render(<App />)
+    const net: Call = { ...CALLS[2]!, started: started(3), duration_s: undefined, loss_pct: undefined, state: 'start' }
+    feed({ ...SNAP, last_heard: [net, CALLS[3]] })
+    const now = screen.getByRole('region', { name: 'Now' })
+    expect(within(now).getByText('On air')).toBeInTheDocument()
+    expect(within(now).queryByText('RSSI')).toBeNull()
+    expect(within(now).queryByText('Packet loss')).toBeNull()
+    expect(within(now).queryByText('No data')).toBeNull()
   })
 
   it('names the caller from the DMR ID database in Now, the rows and the detail sheet', () => {
@@ -270,7 +295,10 @@ describe('cards (desktop)', () => {
     expect(within(now).queryByText('Idle')).toBeNull()
     expect(within(now).getByText('Last heard')).toBeInTheDocument()
     expect(within(now).getByText('K0DEMO')).toBeInTheDocument()
-    expect(within(now).getByTestId('now-last')).toHaveTextContent('1 min ago · 6.0 s')
+    expect(within(now).getByTestId('now-last')).toHaveTextContent('1 min ago · lasted 6.0 s')
+    // RF or Network as an icon with the word; the earlier calls with the slot (#130).
+    expect(now.querySelector('.now-meta .src-icon')).toHaveTextContent('Network')
+    expect(now.querySelector('.now-earlier')).toHaveTextContent('W0SIMDMR TS2')
   })
 
   it('filters activity by RF or network and summarises the heartbeat bar', () => {
@@ -304,7 +332,7 @@ describe('cards (desktop)', () => {
     const known = Number(text.exec(summary)![1])
     // 20 or 21 whole minutes and the one the oldest call is in, by the clock.
     expect([21, 22]).toContain(known)
-    const slots = [...bar.querySelectorAll('.heartbeat-bar span')]
+    const slots = [...bar.querySelectorAll('.heartbeat-bar > span')]
     expect(slots.filter((s) => s.hasAttribute('data-unknown'))).toHaveLength(60 - known)
     expect(slots.slice(0, 60 - known).every((s) => s.hasAttribute('data-unknown') && !s.hasAttribute('data-mode'))).toBe(true)
     // Fewer than the cap (a restarted server): it has sent all it heard, so
@@ -396,7 +424,7 @@ describe('cards (desktop)', () => {
     expect(within(radio).getByTestId('trx')).toHaveTextContent('RXDMR from a radio')
     expect(within(radio).getByTestId('trx').querySelector('.dir-tag')).toHaveAttribute('data-dir', 'RX')
     expect(within(radio).getByTestId('fact-rx')).toHaveTextContent('438.650000 MHz')
-    expect(within(radio).getByTestId('fact-duplex')).toHaveTextContent('DuplexTX \u22125.000 MHz')
+    expect(within(radio).getByTestId('fact-duplex')).toHaveTextContent('DuplexTX 5.000 MHz below RX')
     expect(within(radio).getByTestId('fact-modem-kind')).toHaveTextContent('MMDVM_HS_Dual_Hat')
     expect(within(radio).getByTestId('fact-tcxo')).toHaveTextContent('14.7456 MHz')
     expect(within(radio).getByTestId('fact-dmr-id')).toHaveTextContent('3137136')
@@ -406,10 +434,34 @@ describe('cards (desktop)', () => {
     expect(within(radio).getByTestId('trx')).toHaveTextContent('Listening')
   })
 
-  it('says when no network row applies', () => {
+  it('says when no network row applies, and lists the modes that are off (#415)', () => {
     render(<App />)
     feed({ ...SNAP, modes: { DMR: { enabled: false }, YSF: { enabled: false } } })
-    expect(within(screen.getByRole('region', { name: 'Networks' })).getByText(/No networks: DMR and YSF are off/)).toBeInTheDocument()
+    const card = screen.getByRole('region', { name: 'Networks' })
+    expect(within(card).getByTestId('networks-none-on')).toHaveTextContent(/^No mode with a network is on\./)
+    const off = within(card).getByRole('list', { name: 'Off:' })
+    expect(within(off).getAllByRole('listitem').map((li) => li.textContent?.replace('·', ''))).toEqual(['DMR', 'YSF'])
+    // The off row is the body's last line, above Open Networks (line 4).
+    expect(within(card).getByTestId('off-modes').nextElementSibling).toHaveClass('tile-footer')
+    expect(card.querySelector('.tile-footer')).toHaveTextContent('Open Networks')
+  })
+
+  it('has rows only for the modes that are on, with the off ones as quiet pills (#415)', () => {
+    render(<App />)
+    feed({ ...SNAP, modes: { DMR: { enabled: true }, YSF: { enabled: false } } })
+    const card = screen.getByRole('region', { name: 'Networks' })
+    expect(within(card).queryByTestId('ysf-link')).toBeNull()
+    expect(within(card).getByRole('list', { name: 'Off:' })).toHaveTextContent('YSF')
+    expect(within(card).queryByTestId('networks-none-on')).toBeNull()
+  })
+
+  it('names only M17 when no network row applies on an M17 hotspot (#275)', () => {
+    render(<App />)
+    feed({ ...SNAP, modes: { DMR: { enabled: false }, YSF: { enabled: false }, M17: { enabled: false } } })
+    const card = screen.getByRole('region', { name: 'Networks' })
+    expect(within(card).getByTestId('networks-none-on')).toHaveTextContent(/^No mode with a network is on\./)
+    expect(within(card).getByRole('list', { name: 'Off:' })).toHaveTextContent('M17')
+    expect(card).not.toHaveTextContent(/DMR|YSF/)
   })
 
   it('waits in Networks before the first snapshot', () => {
@@ -454,6 +506,72 @@ describe('activity noise reduction (#178)', () => {
     expect(document.documentElement.dataset.clock).toBe('12h')
   })
 
+  it("labels the sparklines' latest reading, unit, range and BER limit (#130)", () => {
+    render(<App />)
+    feed()
+    const radio = screen.getByRole('region', { name: 'Radio' })
+    const [rssi, ber] = [...radio.querySelectorAll('.spark-stat')] as HTMLElement[]
+    // RSSI has no limit: the reading alone, in the neutral style.
+    expect(rssi!.querySelector('.spark-now')).toHaveTextContent('\u221298 dBm')
+    expect(rssi!.querySelector('.spark-now')).not.toHaveAttribute('data-tone')
+    expect(rssi!.querySelector('.spark-threshold')).toBeNull()
+    expect(rssi).toHaveTextContent('Last RF call, from 3 min ago')
+    // BER from 1 % up: the warning tone, an icon and words; a dashed line at the limit.
+    expect(ber!.querySelector('.spark-now')).toHaveAttribute('data-tone', 'warn')
+    expect(ber!.querySelector('.spark-now')).toHaveTextContent('6.8 %High: 1.0 % or more')
+    expect(ber!.querySelector('.spark-now .tone-icon, .spark-now svg')).not.toBeNull()
+    expect(ber!.querySelector('.spark-threshold')).not.toBeNull()
+    // The line itself keeps the neutral accent.
+    expect(ber!.querySelector('.sparkline')).not.toHaveAttribute('data-tone')
+  })
+
+  it('shows a dash and no range before the first RF reading (#130)', () => {
+    render(<App />)
+    feed({ ...SNAP, last_heard: CALLS.slice(1, 3) })
+    const radio = screen.getByRole('region', { name: 'Radio' })
+    const rssi = radio.querySelector('.spark-stat')!
+    expect(rssi.querySelector('.spark-now')).toHaveTextContent('—')
+    expect(rssi.querySelector('.spark-range')).toBeNull()
+  })
+
+  it('heads the Activity columns for screen readers too, badges in a column of their own (#130)', () => {
+    render(<App />)
+    feed()
+    const list = within(activity()).getByTestId('last-heard')
+    const head = document.getElementById(list.getAttribute('aria-describedby')!)!
+    expect(head).toHaveTextContent('Time Callsign Mode Target Source Duration')
+    expect(head).not.toHaveAttribute('aria-hidden')
+    const row = within(activity()).getByRole('button', { name: /W0SIM/ })
+    expect(row.querySelector('.call-badges')).toHaveTextContent('Lost')
+    expect(row.querySelector('.call-who')).not.toHaveTextContent('Lost')
+    expect(row.querySelector('.call-who')).toHaveTextContent('W0SIM ID 3456789')
+    expect(row.querySelector('.src-icon')).toHaveAttribute('title', 'Network')
+    expect(row).toHaveAccessibleName(/ Network /)
+  })
+
+  it("draws the heartbeat from the server's minute counters, stacked by mode (#130)", () => {
+    render(<App />)
+    const t = Math.floor(Date.now() / 60_000) * 60 - 600
+    FakeEventSource.last?.emit('snapshot', {
+      status: { ...SNAP, last_heard: [] },
+      history: { calls: [], minutes: [{ t, calls: 4, modes: { DMR: 3, YSF: 1 } }, { t: t + 60, calls: 1, modes: { DMR: 1 } }] },
+    })
+    const bar = within(activity()).getByTestId('heartbeat')
+    expect(bar.querySelector('.heartbeat-summary')).toHaveTextContent('5 calls in the last hour, 4 DMR, 1 YSF')
+    const slots = [...bar.querySelectorAll('.heartbeat-bar > span')] as HTMLElement[]
+    expect(slots).toHaveLength(60)
+    const busy = slots.filter((s) => s.hasAttribute('data-calls'))
+    expect(busy.map((s) => s.dataset.calls)).toEqual(['4', '1'])
+    // As tall as its calls, the busiest full height; quiet minutes draw nothing.
+    expect(busy.map((s) => s.style.height)).toEqual(['100%', '55%'])
+    expect(slots[0]!.style.height).toBe('')
+    const parts = [...busy[0]!.children] as HTMLElement[]
+    expect(parts.map((p) => [p.dataset.mode, p.style.flexGrow])).toEqual([
+      ['dmr', '3'],
+      ['ysf', '1'],
+    ])
+  })
+
   it('shows BER only for RF calls: Now card, Radio sparkline and the sheet', () => {
     render(<App />)
     const net: Call = { ...CALLS[1]!, state: 'start', duration_s: undefined, started: started(2) }
@@ -465,6 +583,47 @@ describe('activity noise reduction (#178)', () => {
     const sheet = screen.getByRole('dialog', { name: 'W0SIM' })
     expect(within(sheet).queryByText('BER')).toBeNull()
     expect(within(sheet).getByText('Packet loss')).toBeInTheDocument()
+  })
+
+  it('says an M17 hotspot reports no RSSI: Now card, Radio card and the sheet; links its reflector (#275)', () => {
+    render(<App />)
+    const m17: Call[] = [
+      { mode: 'M17', source: 'rf', from: 'N0CALL', to: 'M17-M17 C', started: started(2), state: 'start' },
+      { mode: 'M17', source: 'rf', from: 'KC0DEMO', to: 'M17-M17 C', started: started(60), duration_s: 9, ber_pct: 2.4, state: 'lost' },
+      { mode: 'M17', source: 'network', from: 'K0DEMO', to: 'ALL', started: started(90), duration_s: 12, state: 'end', late_entry: true },
+    ]
+    feed({
+      connected: true,
+      mode: 'M17',
+      modem_open: true,
+      modem: { firmware: 'SX1255', modes: ['M17'], connection: 'spi', port: '/dev/spidev0.0' },
+      modes: { DMR: { enabled: false }, YSF: { enabled: false }, M17: { enabled: true, supported: true } },
+      m17_gateway: { action: 'linking', reason: 'established', reflector: 'M17-M17', module: 'C', since: started(600) },
+      services: { 'm17-gateway': started(1) },
+      last_heard: m17,
+    })
+    const now = screen.getByRole('region', { name: 'Now' })
+    expect(within(now).getByText('RSSI').nextSibling).toHaveTextContent('Not reported')
+    const radio = screen.getByRole('region', { name: 'Radio' })
+    expect(within(radio).getByTestId('rssi-not-reported')).toHaveTextContent('Not reported: M17 calls carry no RSSI')
+    expect(within(radio).queryByText(/RSSI, recent RF calls/)).toBeNull()
+    expect(within(radio).getByTestId('fact-modem-kind')).toHaveTextContent('SX1255')
+    expect(within(radio).getByTestId('fact-port')).toHaveTextContent('/dev/spidev0.0')
+    const modes = screen.getByRole('region', { name: 'Modes' })
+    expect(within(modes).getByTestId('mode-m17')).toHaveTextContent('M17')
+    const nets = screen.getByRole('region', { name: 'Networks' })
+    expect(within(nets).getByTestId('m17-link')).toHaveTextContent('Linked to M17-M17 C')
+    expect(within(nets).queryByTestId('dmr-link')).toBeNull()
+    const services = screen.getByRole('region', { name: 'Services' })
+    expect(within(services).getByText('m17-gateway')).toBeInTheDocument()
+    fireEvent.click(within(activity()).getByRole('button', { name: /KC0DEMO/ }))
+    const sheet = screen.getByRole('dialog', { name: 'KC0DEMO' })
+    expect(within(sheet).getByText('RSSI').nextSibling).toHaveTextContent('Not reported')
+    expect(within(sheet).getByText('BER').nextSibling).toHaveTextContent('2.4 %')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    // A network call has no RSSI in any mode: no row at all.
+    fireEvent.click(within(activity()).getByRole('button', { name: /K0DEMO/ }))
+    expect(within(screen.getByRole('dialog', { name: 'K0DEMO' })).queryByText('RSSI')).toBeNull()
   })
 
   it('leaves the duration empty when it is unknown', () => {
@@ -570,6 +729,33 @@ describe('desktop layout manager', () => {
     expect(screen.queryByRole('button', { name: 'Reset layout' })).toBeNull()
   })
 
+  it('keeps the keyboard focus when a Show chip goes: next chip, previous chip, the card, then Done', () => {
+    render(<App />)
+    feed()
+    edit()
+    const show = (name: string) => {
+      const chip = screen.getByRole('button', { name: `Show ${name}` })
+      chip.focus()
+      fireEvent.click(chip)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Modes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Services' }))
+    // The next chip in Add card.
+    show('Modes')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Services' }))
+    // The last chip: the one before it.
+    show('Services')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Radio' }))
+    // None left: the shown card's own Hide button.
+    show('Radio')
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Radio' }))
+    expect(within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')).toHaveTextContent(
+      'Radio added to the dashboard',
+    )
+  })
+
   it('hands the focus of Hide on, next card, previous card, then its Show chip, and says where the card went (#480)', () => {
     render(<App />)
     feed()
@@ -584,19 +770,19 @@ describe('desktop layout manager', () => {
     // The next card's Hide button.
     hide('Radio')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
-    expect(status()).toHaveTextContent('Radio hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Radio hidden. Show it again from Add card')
     // The last card: the one before it.
     hide('System health')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Services' }))
-    expect(status()).toHaveTextContent('System health hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('System health hidden. Show it again from Add card')
     // The last card left: its new Show chip.
     for (const name of ['Now', 'Activity', 'Modes', 'Networks']) hide(name)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Services' }))
     hide('Services')
     expect(document.activeElement).toBe(
-      within(screen.getByRole('group', { name: 'Hidden cards' })).getByRole('button', { name: 'Show Services' }),
+      within(screen.getByRole('group', { name: 'Add card' })).getByRole('button', { name: 'Show Services' }),
     )
-    expect(status()).toHaveTextContent('Services hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Services hidden. Show it again from Add card')
     // Done empties the status line, and the next edit session starts silent.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(status()).toHaveTextContent(/^$/)
@@ -648,6 +834,149 @@ describe('desktop layout manager', () => {
   })
 })
 
+describe('optional cards and Add card (#296 part B)', () => {
+  const titles = () => [...document.querySelectorAll('.grid > .card-slot')].map((el) => (el as HTMLElement).dataset.card)
+  const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+  const offer = (skyCard: boolean) => act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: skyCard })))
+
+  it('draws Satellites while the hotspot offers it, and keeps its slot while it does not', async () => {
+    window.localStorage.setItem(layoutKey('desktop'), JSON.stringify({ order: ['now', 'satellites', 'activity'], hidden: [] }))
+    render(<App />)
+    feed()
+    // Not offered: not drawn, and its chunk is not loaded.
+    expect(titles()).toEqual(['now', 'activity', 'radio', 'modes', 'networks', 'services', 'health'])
+    expect(screen.queryByRole('region', { name: 'Satellites' })).toBeNull()
+    edit()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent(
+      'Unavailable on this hotspot: Satellites: turn on the Satellites card in Settings → GPS',
+    )
+    expect(screen.queryByRole('button', { name: 'Show Satellites' })).toBeNull()
+    // Moving past its slot keeps it in place.
+    fireEvent.click(screen.getByRole('button', { name: 'Move Activity up' }))
+    expect(JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!).order.slice(0, 3)).toEqual([
+      'activity',
+      'now',
+      'satellites',
+    ])
+    // Offered again: back where it was, with its own move and hide buttons.
+    offer(true)
+    expect(titles().slice(0, 3)).toEqual(['activity', 'now', 'satellites'])
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    expect(screen.queryByTestId('cards-unavailable')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hide Satellites' })).toBeInTheDocument()
+    offer(false)
+    expect(titles().slice(0, 2)).toEqual(['activity', 'now'])
+  })
+
+  it('draws the offered card waiting for gpsd, keeping its height, before any fix or connection', async () => {
+    act(() => gpsStore.set(decodeGps({ ...WIRE, connection: undefined, fix: undefined, clock: undefined, satellites: undefined })))
+    render(<App />)
+    feed()
+    const card = await screen.findByRole('region', { name: 'Satellites' })
+    expect(card).toHaveTextContent('Waiting for gpsd.')
+    expect(within(card).getByTestId('satellites-fix')).toHaveTextContent('No fix')
+    edit()
+    expect(screen.getByRole('button', { name: 'Hide Satellites' }).closest('[data-card]')).toContainElement(card)
+  })
+
+  it('says each add again, even with the same words', async () => {
+    render(<App />)
+    feed()
+    edit()
+    const said = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    const first = said()
+    expect(first).toHaveTextContent('Radio added to the dashboard')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    // The same region, its text changed, so screen readers say it again.
+    expect(said()).toBe(first)
+    const second = first.textContent
+    expect(second).toMatch(/^Radio added to the dashboard\u00a0$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    expect(said()).toBe(first)
+    expect(first.textContent).toBe('Radio added to the dashboard')
+    expect(first.textContent).not.toBe(second)
+  })
+
+  it('offers a hidden card in Add card, and says when it is back', async () => {
+    offer(true)
+    render(<App />)
+    feed()
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    edit()
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Satellites' }))
+    expect(screen.queryByRole('region', { name: 'Satellites' })).toBeNull()
+    expect(screen.getByRole('group', { name: 'Add card' })).toBeInTheDocument()
+    // Hidden and not offered: neither added nor said to be unavailable twice.
+    offer(false)
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent('Satellites')
+    offer(true)
+    expect(screen.getByRole('group', { name: 'Add card' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Satellites' }))
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    const said = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
+    expect(said()).toHaveTextContent('Satellites added to the dashboard')
+    // Said in edit mode only.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(said()).toHaveTextContent('')
+  })
+
+  it('turns the old Satellites display setting into the layout before it is read', () => {
+    offer(true)
+    window.localStorage.setItem(DISPLAY_KEY, JSON.stringify({ satellites: 'hidden' }))
+    render(<App />)
+    expect(titles()).not.toContain('satellites')
+    expect(window.localStorage.getItem(DISPLAY_KEY)).toBeNull()
+    edit()
+    expect(screen.getByRole('button', { name: 'Show Satellites' })).toBeInTheDocument()
+  })
+
+  it('leaves Satellites out of a phone\'s pages while the hotspot does not offer it, and says so while editing', () => {
+    mockViewport(390)
+    offer(false)
+    render(<App />)
+    feed()
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent(
+      'Unavailable on this hotspot: Satellites: turn on the Satellites card in Settings → GPS',
+    )
+  })
+
+  it('puts Satellites on a phone\'s last page while offered, and brings a hidden one back from Add card', async () => {
+    mockViewport(390)
+    offer(true)
+    render(<App />)
+    feed()
+    const pages = () => [...screen.getByTestId('pager').querySelectorAll('.pager-page')]
+    expect(pages().at(-1)!.querySelector('[data-card]')).toHaveAttribute('data-card', 'satellites')
+    expect(await screen.findByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(screen.queryByTestId('cards-unavailable')).toBeNull()
+    // Its edit controls are on its own page, out of reach until that page is
+    // turned to: from the keyboard, the arrow keys on the page tabs.
+    const sky = () => document.querySelector('.pager-page:has(> [data-card="satellites"])')!
+    expect(sky()).toHaveAttribute('inert')
+    const skyTab = screen.getByRole('tab', { name: /: Satellites$/ })
+    for (let i = 0; i < 8 && skyTab.getAttribute('aria-selected') !== 'true'; i++) {
+      fireEvent.keyDown(screen.getByRole('tab', { selected: true }), { key: 'ArrowRight' })
+    }
+    expect(skyTab).toHaveAttribute('aria-selected', 'true')
+    expect(sky()).not.toHaveAttribute('inert')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Satellites' }))
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    expect(JSON.parse(window.localStorage.getItem(layoutKey('phone'))!).hidden).toEqual(['satellites'])
+    fireEvent.click(within(screen.getByRole('group', { name: 'Add card' })).getByRole('button', { name: 'Show Satellites' }))
+    expect(pages().at(-1)!.querySelector('[data-card]')).toHaveAttribute('data-card', 'satellites')
+  })
+})
+
 describe('phone dashboard: curated pages', () => {
   const tabs = () => screen.getAllByRole('tab')
 
@@ -666,10 +995,11 @@ describe('phone dashboard: curated pages', () => {
     ])
     expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
     // The Now page carries the combined health line; compact cards drop extras.
-    expect(screen.getByTestId('health-line')).toHaveTextContent('Healthy')
+    expect(screen.getByTestId('health-line')).toHaveTextContent('Normal')
     // Kept on the phone (#130): the only place its pills show at a glance, worded as they are.
     expect(screen.getByTestId('health-line')).toHaveTextContent('Modem · Open')
-    expect(screen.getByTestId('health-line')).toHaveTextContent('YSF · Linked')
+    // The modes' links are the Now card's Links block's (#606).
+    expect(screen.getByTestId('health-line')).not.toHaveTextContent(/YSF|DMR/)
     expect(within(activity()).queryByRole('group', { name: 'Source' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Change reflector/ })).toBeNull()
     expect(screen.queryByText(/RSSI, recent RF calls/)).toBeNull()
@@ -743,6 +1073,43 @@ describe('phone dashboard: curated pages', () => {
     expect(tabs()[2]).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('keeps the page it turns to while its own scroll passes the pages between', () => {
+    mockViewport(390)
+    HTMLElement.prototype.scrollTo = vi.fn()
+    render(<App />)
+    feed()
+    const track = screen.getByTestId('pager')
+    Object.defineProperty(track, 'clientWidth', { configurable: true, value: 360 })
+    const panel = (i: number) => document.getElementById(`dash-page-${i}`)!
+    tabs()[0]!.focus()
+    fireEvent.keyDown(tabs()[0]!, { key: 'ArrowRight' })
+    fireEvent.keyDown(tabs()[1]!, { key: 'ArrowRight' })
+    fireEvent.keyDown(tabs()[2]!, { key: 'ArrowRight' })
+    expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+    // The smooth scroll passes pages 2 and 3 on its way: the last page stays
+    // the shown one, so it never turns inert under the keyboard focus.
+    for (const left of [180, 360, 720, 900]) {
+      track.scrollLeft = left
+      fireEvent.scroll(track)
+      expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+      expect(panel(3)).not.toHaveAttribute('inert')
+    }
+    track.scrollLeft = 1080
+    fireEvent.scroll(track)
+    expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+    // Arrived: the user's own swipes are followed again.
+    track.scrollLeft = 360
+    fireEvent.scroll(track)
+    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true')
+    // A swipe that interrupts the turn is followed at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(tabs()[2]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.touchStart(track)
+    track.scrollLeft = 0
+    fireEvent.scroll(track)
+    expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('edits the phone layout: between pages, within a page, hide and show, saved apart from desktop', () => {
     mockViewport(390)
     render(<App />)
@@ -759,8 +1126,14 @@ describe('phone dashboard: curated pages', () => {
     expect(tabs()).toHaveLength(4)
     fireEvent.click(screen.getByRole('button', { name: 'Hide Activity' }))
     expect(screen.queryByRole('region', { name: 'Activity' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show Activity' }))
+    // The card comes back on the last page, which isn't shown (inert): the
+    // focus the chip had goes to Done.
+    const chip = screen.getByRole('button', { name: 'Show Activity' })
+    chip.focus()
+    fireEvent.click(chip)
     expect(screen.getByRole('region', { name: 'Activity' })).toBeInTheDocument()
+    expect(document.querySelector('[data-card="activity"]')!.closest('.pager-page')).toHaveAttribute('inert')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }))
     expect(window.localStorage.getItem(layoutKey('desktop'))).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Reset layout' }))
     expect(tabs()).toHaveLength(4)
@@ -788,7 +1161,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     phone([['now'], ['modes', 'networks'], ['radio']], ['activity'], 1)
     hide('Modes')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Networks' }))
-    expect(status()).toHaveTextContent('Modes hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Modes hidden. Show it again from Add card')
   })
 
   it('skips a next card on a page that isn’t shown (inert) for the one before', () => {
@@ -796,7 +1169,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     hide('Networks')
     expect(document.querySelector('[data-card="radio"]')!.closest('.pager-page')).toHaveAttribute('inert')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
-    expect(status()).toHaveTextContent('Networks hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Networks hidden. Show it again from Add card')
   })
 
   it('goes to the new Show chip after the last card', () => {
@@ -806,7 +1179,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     hide('Now')
     expect(document.querySelector('[data-card]')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Now' }))
-    expect(status()).toHaveTextContent('Now hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Now hidden. Show it again from Add card')
   })
 })
 
@@ -859,7 +1232,7 @@ describe('layouts on the hotspot (#296)', () => {
 
   it('draws this browser’s layout first, then the account’s, without the cards it doesn’t know', async () => {
     window.localStorage.setItem(layoutKey('desktop'), JSON.stringify({ order: ['health'], hidden: [] }))
-    hotspot({ version: 1, desktop: { order: ['activity', 'satellites', 'now'], hidden: ['m17-messages'] } })
+    hotspot({ version: 1, desktop: { order: ['activity', 'aprs', 'now'], hidden: ['m17-messages'] } })
     signedIn()
     render(<App />)
     expect(titles()[0]).toBe('System health')
@@ -869,7 +1242,7 @@ describe('layouts on the hotspot (#296)', () => {
 
   it('sends a moved card to the account, keeping the cards it doesn’t know', async () => {
     vi.useFakeTimers()
-    const fetchMock = hotspot({ version: 1, desktop: { order: ['activity', 'satellites', 'now'], hidden: [] } })
+    const fetchMock = hotspot({ version: 1, desktop: { order: ['activity', 'aprs', 'now'], hidden: [] } })
     signedIn()
     render(<App />)
     await act(async () => {})
@@ -877,7 +1250,7 @@ describe('layouts on the hotspot (#296)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Radio up' }))
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
-    expect(JSON.parse(put![1]!.body as string).desktop.order.slice(0, 4)).toEqual(['activity', 'satellites', 'radio', 'now'])
+    expect(JSON.parse(put![1]!.body as string).desktop.order.slice(0, 4)).toEqual(['activity', 'aprs', 'radio', 'now'])
     vi.useRealTimers()
   })
 
@@ -1014,6 +1387,41 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
       expect(bodyOf('activity')).not.toHaveAttribute('role')
     })
 
+    it('packs a card again when it draws into its slot (the lazy Satellites card)', async () => {
+      mockViewport(360)
+      act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: true })))
+      // Packed while its slot was empty (its chunk still loading). No size
+      // change is reported for it: the observer's callbacks are never called
+      // here, as a slot bounded to its empty height doesn't resize.
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100, satellites: 0 }
+      bounded(heights)
+      render(<App />)
+      feed()
+      expect(labels().at(-1)).toMatch(/Networks & Satellites$/)
+      // The card draws into the slot (done by hand: the chunk may already be
+      // loaded by an earlier test).
+      heights.satellites = 500
+      act(() => slotOf('satellites').append(document.createElement('div')))
+      await waitFor(() => expect(labels().at(-1)).toMatch(/: Satellites$/))
+    })
+
+    it('packs a late card by its content also when the pager was touched first', async () => {
+      mockViewport(360)
+      act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: true })))
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100, satellites: 0 }
+      bounded(heights)
+      render(<App />)
+      feed()
+      expect(labels().at(-1)).toMatch(/Networks & Satellites$/)
+      // Touched before the chunk arrives: the pager is frozen with the empty
+      // slot's 0, which the card's arrival must replace (decision 90 keeps
+      // only heights measured with content).
+      fireEvent.pointerDown(screen.getByTestId('pager'))
+      heights.satellites = 500
+      act(() => slotOf('satellites').append(document.createElement('div')))
+      await waitFor(() => expect(labels().at(-1)).toMatch(/: Satellites$/))
+    })
+
     it('repacks on growth until the pager is touched, and again once its size changes', () => {
       mockViewport(390)
       const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100 }
@@ -1053,20 +1461,18 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     })
   })
 
-  it('repacks when the lazy Satellites card arrives', async () => {
+  it('packs the Satellites card by its slot, before and after its chunk arrives', async () => {
     mockViewport(390)
     mockLayout(600, { now: 300, activity: 300, radio: 300, modes: 100, networks: 100, satellites: 300 })
     render(<App />)
     feed()
     act(() => setGps(WIRE))
-    // The first test to offer it: before its chunk loads the card takes no
-    // room and shares Radio's page.
-    expect(labels().at(-1)).toBe('Page 3 of 3: Radio & Modes & Networks & Satellites')
-    // Once it has loaded (and taken its room), it has a page of its own.
-    await waitFor(() => expect(labels().at(-1)).toBe('Page 4 of 4: Satellites'))
+    // A layout card: its slot is there (and measured) at once, with a page of its own.
+    expect(labels().at(-1)).toBe('Page 4 of 4: Satellites')
     expect(screen.getByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
+    // While editing, the stored pages: Satellites is a layout card with a page of its own.
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
-    expect(labels()).toHaveLength(4)
+    expect(labels()).toHaveLength(5)
   })
 
   it('puts the Satellites card last in the pager while the hotspot offers it', async () => {
@@ -1077,7 +1483,8 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     expect(labels().at(-1)).toBe('Page 5 of 5: Satellites')
     expect(await screen.findByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
-    expect(labels()).toHaveLength(4)
+    expect(labels()).toHaveLength(5)
+    expect(labels().at(-1)).toBe('Page 5 of 5: Satellites')
   })
 
   it('shows the grid on a tall, wide tablet viewport (a phone in desktop mode)', () => {
@@ -1092,5 +1499,54 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     render(<App />)
     expect(screen.queryByTestId('pager')).toBeNull()
     expect(document.querySelector('.dashboard')).toHaveAttribute('data-device', 'desktop')
+  })
+})
+
+describe('Now card Links block (#606)', () => {
+  const linked: Snapshot = {
+    ...SNAP,
+    modes: { DMR: { enabled: true }, YSF: { enabled: true } },
+    station: { dmr_id: 1234567, modem: 'serial', dmr: { color_code: 1, slots: [1, 2], networks: [] } },
+    services: { ...SNAP.services, 'ysf-gateway': started(1) },
+  }
+  const many = [0, 1, 2, 3, 4, 5].map((i) => ({ ...CALLS[2]!, from: `W${i}ABC`, started: started(300 + i * 60) }))
+
+  it('sits under the caller and above Before that, which gives up rows on the phone', () => {
+    mockViewport(390)
+    render(<App />)
+    feed({ ...linked, last_heard: [CALLS[1]!, ...many] })
+    const now = screen.getByRole('region', { name: 'Now' })
+    const block = within(now).getByRole('region', { name: 'Links' })
+    const call = now.querySelector('.now-call')!
+    const before = within(now).getByRole('heading', { name: 'Before that' })
+    expect(call.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(block.compareDocumentPosition(before) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(block).getByTestId('now-link-ysf')).toHaveTextContent('DEMO-REFLECTOR')
+    // Three link rows: Before that keeps 3 of its 5.
+    expect(now.querySelectorAll('.now-earlier li')).toHaveLength(3)
+  })
+
+  it('shows under Nobody heard yet too, and keeps 3 earlier calls on the desktop', () => {
+    render(<App />)
+    feed({ ...linked, last_heard: [] })
+    const now = screen.getByRole('region', { name: 'Now' })
+    expect(within(now).getByText(/Nobody heard yet/)).toBeInTheDocument()
+    expect(within(now).getByRole('region', { name: 'Links' })).toBeInTheDocument()
+    feed({ ...linked, last_heard: [CALLS[1]!, ...many] })
+    expect(now.querySelectorAll('.now-earlier li')).toHaveLength(3)
+  })
+
+  it('keeps its last rows, with no text of its own, when the feed goes stale (line 18)', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+    feed({ ...linked, last_heard: [CALLS[1]!] })
+    const now = screen.getByRole('region', { name: 'Now' })
+    const block = within(now).getByRole('region', { name: 'Links' })
+    const before = block.textContent
+    FakeEventSource.last?.emit('error')
+    await act(() => vi.advanceTimersByTimeAsync(GRACE_MS))
+    expect(now).toHaveClass('stale')
+    expect(within(now).getByRole('region', { name: 'Links' }).textContent).toBe(before)
+    vi.useRealTimers()
   })
 })

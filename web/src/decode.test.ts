@@ -52,6 +52,20 @@ describe('decodeSnapshot', () => {
     expect(decodeSnapshot(structuredClone(SNAPSHOT))).toEqual(SNAPSHOT)
   })
 
+  it('keeps a D-Star notice and station facts, RPT1 spaces untouched (#633)', () => {
+    const ignored = { kind: 'wrong_repeater', call: 'NZ0P', rpt1: 'NZ0P  B ', at: '2026-12-22T18:36:55.000Z' }
+    const dstar = { callsign: 'NZ0P', module: 'B' }
+    const s = decodeSnapshot({ ...SNAPSHOT, dstar_ignored: ignored, station: { dmr_id: 1, modem: 'serial', dstar } })
+    expect(s.dstar_ignored).toEqual(ignored)
+    expect(s.station?.dstar).toEqual(dstar)
+    // A sent value this UI can't show as received is left out, not changed.
+    for (const rpt1 of ['NZ0P\tB', 'NZ0P    BB', '', 7]) {
+      expect(decodeSnapshot({ ...SNAPSHOT, dstar_ignored: { ...ignored, rpt1 } }).dstar_ignored?.rpt1).toBeUndefined()
+    }
+    // A newer server's kind shows nothing rather than rejecting the frame.
+    expect(decodeSnapshot({ ...SNAPSHOT, dstar_ignored: { ...ignored, kind: 'new' } }).dstar_ignored).toBeUndefined()
+  })
+
   it('keeps the late-entry flag and rejects one that is not true or false (#178)', () => {
     const late = { ...CALL, state: 'start', late_entry: true }
     expect(decodeSnapshot({ ...SNAPSHOT, last_heard: [late] }).last_heard[0]).toEqual(late)
@@ -215,6 +229,7 @@ describe('decodeSnapshot: station state (#37)', () => {
       },
       dmr_networks: { XLX: { action: 'linking', module: 'D', since: 't' } },
       ysf_gateway: { action: 'unlinked', since: 't' },
+      m17_gateway: { action: 'linking', reason: 'established', reflector: 'M17-M17', module: 'C', since: 't' },
       modes: { DMR: { enabled: true, supported: false, fault: 'unsupported' } },
     }
     expect(decodeSnapshot(structuredClone(full))).toEqual(full)
@@ -236,6 +251,9 @@ describe('decodeSnapshot: station state (#37)', () => {
       'snapshot.dmr_networks.BM.action',
     ],
     ['ysf_gateway as text', { ysf_gateway: 'linked' }, 'snapshot.ysf_gateway'],
+    ['m17_gateway as text', { m17_gateway: 'linked' }, 'snapshot.m17_gateway'],
+    ['an M17 link without its action', { m17_gateway: { since: 't' } }, 'snapshot.m17_gateway.action'],
+    ['an M17 module as a number', { m17_gateway: { action: 'linking', module: 3, since: 't' } }, 'snapshot.m17_gateway.module'],
     [
       'a fractional frequency',
       { radio: { rx_frequency_hz: 1.5, tx_frequency_hz: 1, duplex: false } },
@@ -276,6 +294,23 @@ describe('decodeSnapshot: station state (#37)', () => {
     expect(s.modem?.modes).toEqual(['DMR'])
     expect(Object.keys(s.dmr_networks ?? {})).toEqual(['BrandMeister'])
     expect(s.ysf_gateway?.reflector).toBe('FCS 001')
+  })
+
+  it('cleans and caps the M17 link, and reads null as no m17-gateway (#275)', () => {
+    const s = decodeSnapshot({
+      ...SNAPSHOT,
+      m17_gateway: { action: 'linking', reflector: 'M17\u202e-M17\n', module: 'C\u0000', since: 't', extra: 1 },
+    })
+    expect(s.m17_gateway).toEqual({ action: 'linking', reflector: 'M17-M17', module: 'C', since: 't' })
+    const long = decodeSnapshot({ ...SNAPSHOT, m17_gateway: { action: 'x', reflector: 'R'.repeat(500), since: 't' } })
+    expect(Array.from(long.m17_gateway?.reflector ?? '')).toHaveLength(MAX_TEXT)
+    expect(decodeSnapshot({ ...SNAPSHOT, m17_gateway: null })).not.toHaveProperty('m17_gateway')
+    expect(decodeSnapshot(SNAPSHOT)).not.toHaveProperty('m17_gateway')
+  })
+
+  it('reads an SPI radio (#275)', () => {
+    const modem = { firmware: 'SX1255', modes: ['M17'], connection: 'spi', port: '/dev/spidev0.0' }
+    expect(decodeSnapshot({ ...SNAPSHOT, modem }).modem).toEqual(modem)
   })
 })
 

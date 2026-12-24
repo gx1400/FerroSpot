@@ -1,0 +1,93 @@
+/* The Now card's D-Star notice (#633): one warn-toned block under the
+ * card's header, the existing tone tokens, no new card or banner. */
+.dstar-notice {
+  position: relative;
+  margin-block-end: var(--space-3);
+  container: dstar-notice / inline-size;
+  padding: var(--space-3);
+  border: 1px solid var(--warn-fg);
+  border-radius: var(--radius-control);
+  background: var(--warn-bg);
+  color: var(--fg);
+}
+
+.dstar-notice-head {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+/* Only the headline flows round the corner Dismiss (2.75rem at inset
+ * --space-1); the values below get the full width (WCAG 1.4.10). */
+.dstar-notice-head > p {
+  display: flow-root;
+}
+
+.dstar-notice-head > p::before {
+  content: '';
+  float: inline-end;
+  inline-size: calc(3rem - var(--space-3));
+  block-size: calc(3rem - var(--space-3));
+}
+
+.dstar-notice-head > .badge-icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-block-start: 0.2rem;
+  color: var(--warn-fg);
+}
+
+.dstar-notice p {
+  margin: 0;
+}
+
+.dstar-notice .detail {
+  color: var(--fg);
+}
+
+/* Label above value, so the 8 cells of both values line up (line 6). */
+.dstar-facts {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.dstar-facts dt {
+  font-size: var(--text-sm);
+}
+
+.dstar-facts dd {
+  margin: 0;
+}
+
+/* Very narrow (320 px, 200 % text): the icon and Dismiss get the first row
+ * and the headline the full width below; the 8 unshrinking cells take most
+ * of the side padding rather than scroll sideways. */
+@container dstar-notice (inline-size < 8em) {
+  .dstar-notice-head,
+  .dstar-notice-head > .badge-icon {
+    display: block;
+  }
+
+  .dstar-notice-head > .badge-icon {
+    margin-block-end: calc(1.8rem - var(--space-3));
+  }
+
+  .dstar-notice-head > p::before {
+    content: none;
+  }
+}
+
+@container dstar-notice (inline-size < 5em) {
+  .dstar-facts {
+    margin-inline: calc(var(--space-1) - var(--space-3));
+  }
+}
+
+.dstar-dismiss {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  color: var(--fg);
+}

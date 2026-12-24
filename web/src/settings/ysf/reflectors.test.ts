@@ -1,7 +1,7 @@
 // The picker's list (#353): decoding the server's reply, matching a value as
 // YSFGateway does, filtering and the cap.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ageDays, decodeReflectors, filterEntries, findEntry, loadReflectors, MAX_PER_GROUP, resetReflectors, type Reflectors } from './reflectors.ts'
+import { ageDays, decodeReflectors, filterEntries, findEntry, loadReflectors, MAX_PER_GROUP, resetReflectors, targetKey, type Reflectors } from './reflectors.ts'
 
 const REPLY = {
   ysf: {
@@ -34,6 +34,16 @@ describe('decodeReflectors', () => {
     expect(r.fcs[0]).toMatchObject({ group: 'fcs', value: 'FCS00290', id: 'FCS002', detail: 'Room 90' })
     // GENERATED_AT wins over the file's time.
     expect(r.updated).toBe(Date.parse('2026-12-18T03:00:00Z'))
+  })
+
+  it('gives each entry its browse key and the region its name starts with (#424)', () => {
+    const r = list()
+    expect(r.ysf[0]).toMatchObject({ key: 'US-KCWIDE', region: 'US' })
+    expect(r.ysf[3]!.key).toBe('US-A-VERY-LONG-R')
+    expect(r.fcs[0]).toMatchObject({ key: 'FCS00290', region: undefined })
+    // The stream's spelling of a name is the same target.
+    expect(targetKey('us-kcwide ')).toBe('US-KCWIDE')
+    expect(targetKey('FCS00290')).toBe('FCS00290')
   })
 
   it('falls back to the file time, then to nothing', () => {

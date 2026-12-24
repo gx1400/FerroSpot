@@ -80,6 +80,18 @@ impl HttpUrl {
         })
     }
 
+    /// Whether a secret (an API key) may be sent here: over HTTPS, or to
+    /// this machine (a test server, a local proxy): `localhost` in any case,
+    /// or a loopback address (`127.0.0.0/8`, `::1`).
+    #[must_use]
+    pub fn may_carry_secrets(&self) -> bool {
+        self.tls
+            || self.host.parse::<std::net::IpAddr>().map_or_else(
+                |_| self.host.eq_ignore_ascii_case("localhost"),
+                |ip| ip.is_loopback(),
+            )
+    }
+
     /// The `Host` header: brackets around an IPv6 address, the port when it
     /// isn't the scheme's default.
     #[must_use]
@@ -227,5 +239,30 @@ mod tests {
         );
         assert!(u.join("//elsewhere/x").is_err());
         assert!(u.join("relative.csv").is_err());
+    }
+
+    /// A secret goes over HTTPS, or in plain HTTP only to this machine:
+    /// `localhost` in any case, and IPv4 and IPv6 loopback.
+    #[test]
+    fn secrets_go_over_https_or_to_this_machine() {
+        for (text, ok) in [
+            ("https://api.brandmeister.network/v2", true),
+            ("https://192.0.2.1/v2", true),
+            ("http://127.0.0.1:9/v2", true),
+            ("http://127.1.2.3/v2", true),
+            ("http://[::1]:9/v2", true),
+            ("http://localhost/v2", true),
+            ("http://LOCALHOST/v2", true),
+            ("http://LocalHost:8080/v2", true),
+            ("http://api.brandmeister.network/v2", false),
+            ("http://192.0.2.1/v2", false),
+            ("http://[2001:db8::1]/v2", false),
+            ("http://[::ffff:127.0.0.1]/v2", false),
+            ("http://localhost.example/v2", false),
+            ("http://127.0.0.1.example/v2", false),
+        ] {
+            let url = HttpUrl::parse(text).unwrap();
+            assert_eq!(url.may_carry_secrets(), ok, "{text}");
+        }
     }
 }

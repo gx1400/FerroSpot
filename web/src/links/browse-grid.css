@@ -1,0 +1,140 @@
+/* The browse view's list (#424, docs/ux.md → Link control → Browse): a
+ * windowed grid of targets in its own scroll box. Existing tokens only. */
+
+/* Inline (in a sheet already): a box of its own height; in the browse sheet
+ * it fills what the sheet leaves (.browse-sheet). */
+.browse-scroll {
+  height: min(24rem, 55dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.browse-grid {
+  position: relative;
+}
+
+.browse-row {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  display: flex;
+  align-items: stretch;
+  border-bottom: 1px solid var(--border);
+}
+
+.browse-row[data-current] {
+  background: var(--accent-bg);
+  /* Not by colour alone: the *Linked now* tag says it, the bar repeats it. */
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.browse-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.browse-cell:first-child {
+  flex: 1;
+}
+
+.browse-pick {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-0-5);
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.browse-pick[aria-disabled='true'] {
+  cursor: progress;
+}
+
+.browse-pick:focus-visible,
+.browse-star:focus-visible {
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .browse-pick:hover:not([aria-disabled='true']) {
+    background: var(--hover);
+  }
+}
+
+/* The name shortens with an ellipsis; the tags keep their size. */
+.browse-line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.browse-name {
+  font-family: var(--font-mono);
+  font-weight: var(--weight-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.browse-meta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.browse-row[data-current] .browse-meta {
+  color: var(--fg);
+}
+
+.browse-tag {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-control);
+  color: var(--accent);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.browse-tag-muted {
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.browse-star-cell {
+  align-items: center;
+  padding-inline-end: var(--space-1);
+}
+
+.browse-star[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.browse-star[aria-pressed='true'] .icon {
+  fill: currentColor;
+}
+
+@media (forced-colors: active) {
+  .browse-row[data-current] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .browse-tag {
+    border-color: CanvasText;
+  }
+}

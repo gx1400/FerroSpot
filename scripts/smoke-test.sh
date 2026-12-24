@@ -109,6 +109,11 @@ for svc in mosquitto ferrospot mmdvm-host dmrgateway ysfgateway mmdvm-display m1
 done
 echo "ok: s6 services up and stable"
 
+# The services after mosquitto start once it listens (#477).
+"$engine" exec "$name" /command/s6-svstat -o ready /run/service/mosquitto | grep -qx true ||
+	fail "mosquitto never reported ready to s6"
+echo "ok: the broker reports ready to s6"
+
 # The API reads the same supervisor state (#115). No config yet: the broker
 # runs, the radio programs idle until one is saved.
 services=$(curl -fsS -b "$jar" "${api}/api/v1/services") || fail "GET /api/v1/services"
@@ -141,6 +146,12 @@ echo "ok: DStarGateway data present, no libcurl"
 "$engine" exec "$name" sh -c 'test -s /usr/local/share/m17-gateway/audio/speak.index' ||
 	fail "missing m17-gateway audio /usr/local/share/m17-gateway/audio"
 echo "ok: m17-gateway audio present"
+# The notice that m17-gateway is built from changed source (Apache-2.0
+# §4(b)): its licence and every FerroSpot patch applied to it.
+"$engine" exec "$name" sh -c 'test -s /usr/share/doc/m17-gateway/LICENSE &&
+	ls /usr/share/doc/m17-gateway/patches/*.patch >/dev/null' ||
+	fail "missing m17-gateway licence or patch notice in /usr/share/doc/m17-gateway"
+echo "ok: m17-gateway licence and patches present"
 
 ENGINE=$engine sh "$(dirname "$0")/mqtt-acl-test.sh" "$name" "${MQTT_PORT:-18830}" ||
 	fail "MQTT ACL checks"
@@ -291,6 +302,11 @@ wait_calls
 check_private
 "$engine" exec "$name" test ! -e /run/ferrospot/rendered/sentinel || fail "the tmpfs survived a restart"
 echo "ok: rendered files stay in memory, and the services recover after a restart"
+# With a config the feed connects at once: on neither start may it have
+# tried before the broker listened (#477). The log holds both starts.
+! "$engine" logs "$name" 2>&1 | grep -q 'broker connection error' ||
+	fail "a service connected before the broker listened (#477)"
+echo "ok: no refused broker connection on either start"
 
 "$engine" stop -t 20 "$name" >/dev/null || fail "simulator container did not stop cleanly"
 

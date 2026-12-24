@@ -43,10 +43,11 @@ pub(crate) fn station_id_problem(id: u32) -> Option<String> {
         return None;
     }
     if let Some(base) = split(id) {
+        let essid = id % 100;
         return Some(format!(
             "must be your 7-digit DMR ID, not a hotspot login ID: {id} is your DMR ID plus a \
-             2-digit suffix. Put {base} here, and {id} in your BrandMeister network's login ID \
-             (`id` under [[dmr.networks]])"
+             2-digit suffix. Put {base} here, and the suffix {essid:02} on your BrandMeister \
+             network (`essid = {essid}` under [[dmr.networks]])"
         ));
     }
     let digits = id.checked_ilog10().unwrap_or(0) + 1;
@@ -78,6 +79,40 @@ fn login_id_problem(net: &DmrNetwork, station: u32) -> Option<&'static str> {
     } else {
         "must be the station's DMR ID, or a 7-digit DMR ID plus a suffix from 01 to 99 \
          (for example 123456701)"
+    })
+}
+
+/// 7 digits: the radio IDs that take a hotspot suffix (`essid`).
+const RADIO_IDS: RangeInclusive<u32> = 1_000_000..=9_999_999;
+
+/// What is wrong with `net`'s hotspot suffix (`essid`, #622) for a station
+/// whose ID is `station`, if anything. `essid` is newer than every config on
+/// disk, so [`crate::validate`] refuses these outright: none of them loaded
+/// before. `BrandMeister`, TGIF and `FreeDMR` all build a login from a 7-digit
+/// ID and 01 to 99, and none puts a suffix on a 6-digit repeater ID.
+pub(crate) fn essid_problem(net: &DmrNetwork, station: u32) -> Option<String> {
+    let essid = net.essid?;
+    if net.id.is_some() {
+        return Some(
+            "can't be set together with `id`: `id` is the whole login ID, and `essid` builds \
+             one from station.dmr_id. Keep one of them"
+                .to_owned(),
+        );
+    }
+    if !(1..=99).contains(&essid) {
+        return Some(format!(
+            "must be a hotspot suffix from 1 to 99 (01 to 99): {essid} isn't one"
+        ));
+    }
+    if RADIO_IDS.contains(&station) {
+        return None;
+    }
+    Some(if STATION_IDS.contains(&station) {
+        "needs a 7-digit station.dmr_id: a 6-digit repeater ID takes no suffix. Remove \
+         `essid`, or put the whole login in `id`"
+            .to_owned()
+    } else {
+        format!("needs a 7-digit station.dmr_id to add the suffix to, and {station} isn't one")
     })
 }
 

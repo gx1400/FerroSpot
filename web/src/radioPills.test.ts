@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { radioName, LOCAL_RADIO } from './currentRadio.ts'
 import type { Call, Snapshot } from './feed.ts'
-import { dmrPill, freqPill, hostPill, mhz, slotTalkgroups, ysfPill } from './radioPills.ts'
+import { dmrPill, freqPill, hostPill, m17Pill, mhz, slotTalkgroups, ysfPill } from './radioPills.ts'
 import type { Status } from './status.ts'
 
 const WAITING: Status = { tone: 'pending', text: 'Waiting' }
@@ -63,7 +63,12 @@ describe('frequency pill', () => {
     expect(p.text).toBe('438.750 MHz')
     expect(p.short).toBe('438.750')
     expect(p.label).toBe('Frequency')
-    expect(p.rows).toContainEqual(['Your radio', '438.750 MHz, no offset'])
+    expect(p.rows).toEqual([
+      ['Hotspot', '438.750 MHz (simplex)'],
+      ['Your radio receives', '438.750 MHz'],
+      ['Your radio transmits', '438.750 MHz'],
+      ['Radio offset', 'None'],
+    ])
   })
 
   it('shows duplex from the hotspot side and what to program in a radio', () => {
@@ -80,7 +85,7 @@ describe('frequency pill', () => {
       ['Hotspot receives', '438.650 MHz'],
       ['Your radio receives', '433.650 MHz'],
       ['Your radio transmits', '438.650 MHz'],
-      ['Radio offset', '+5.000 MHz'],
+      ['Radio offset', '+5.000 MHz (Transmit is 5.000 MHz above receive.)'],
     ])
     expect(p.note).toMatch(/Duplex/)
   })
@@ -91,8 +96,26 @@ describe('frequency pill', () => {
       tx_frequency_hz: 438_650_000,
       duplex: false,
     })!
-    expect(p.rows).toContainEqual(['Radio offset', '−5.000 MHz'])
+    expect(p.rows).toContainEqual(['Radio offset', '−5.000 MHz (Transmit is 5.000 MHz below receive.)'])
     expect(p.note).toMatch(/Split/)
+  })
+
+  it('gives the sheet every frequency exactly, on a 6.25 kHz step, and keeps the pill short', () => {
+    const p = freqPill({
+      rx_frequency_hz: 438_806_250,
+      tx_frequency_hz: 433_806_250,
+      duplex: true,
+    })!
+    expect(p.short).toBe('433.8062 ↔ 438.8062')
+    expect(p.rows.slice(0, 4)).toEqual([
+      ['Hotspot transmits', '433.80625 MHz'],
+      ['Hotspot receives', '438.80625 MHz'],
+      ['Your radio receives', '433.80625 MHz'],
+      ['Your radio transmits', '438.80625 MHz'],
+    ])
+    const simplex = freqPill({ rx_frequency_hz: 438_806_250, tx_frequency_hz: 438_806_250, duplex: false })!
+    expect(simplex.text).toBe('438.8062 MHz')
+    expect(simplex.rows[0]).toEqual(['Hotspot', '438.80625 MHz (simplex)'])
   })
 })
 
@@ -180,5 +203,63 @@ describe('YSF pill', () => {
     expect(p.rows).toEqual([['Room', 'Not linked']])
     expect(ysfPill(undefined, WAITING)!.status).toBe(WAITING)
     expect(ysfPill(snap({ modes: { YSF: { enabled: false } } }), WAITING)).toBeUndefined()
+  })
+})
+
+describe('m17Pill (#275)', () => {
+  const link = (action: string, reason?: string) => ({
+    action,
+    since: 't',
+    reflector: 'M17-M17',
+    module: 'C',
+    ...(reason && { reason }),
+  })
+  const m17 = (over: Partial<Snapshot>) => snap({ services: { 'm17-gateway': 't' }, ...over })
+
+  it('shows the linked reflector and module after Linked', () => {
+    const p = m17Pill(m17({ m17_gateway: link('linking', 'established') }))!
+    expect(p).toEqual({
+      id: 'm17',
+      label: 'M17',
+      status: { tone: 'ok', text: 'Linked' },
+      values: ['M17-M17 C'],
+      name: 'M17 linked to M17-M17 C',
+      rows: [['Reflector', 'M17-M17 C']],
+    })
+    // Linked without a name (a report missing the reflector): no value.
+    const bare = m17Pill(m17({ m17_gateway: { action: 'linking', reason: 'established', since: 't' } }))!
+    expect(bare).toMatchObject({ status: { tone: 'ok', text: 'Linked' }, values: [], name: 'M17 Linked' })
+  })
+
+  it('says unlinked (amber, as YSF) while not linked, and the trouble when the link has some', () => {
+    const idle = m17Pill(m17({}))!
+    expect(idle.status).toEqual({ tone: 'warn', text: 'Unlinked' })
+    expect(idle.name).toBe('M17 Unlinked')
+    expect(idle.rows).toEqual([['Reflector', 'Not linked']])
+    expect(m17Pill(m17({ m17_gateway: link('unlinked', 'shutdown') }))!.status).toEqual({ tone: 'warn', text: 'Unlinked' })
+    // Asked for, not yet answered: linking (grey, not a fault), with the reflector named.
+    const linking = m17Pill(m17({ m17_gateway: link('linking', 'startup') }))!
+    expect(linking).toMatchObject({
+      status: { tone: 'pending', text: 'Linking' },
+      values: ['M17-M17 C'],
+      name: 'M17 Linking to M17-M17 C',
+    })
+    const failed = m17Pill(m17({ m17_gateway: link('failed', 'rejected') }))!
+    expect(failed.status).toMatchObject({ tone: 'error', text: 'Link failed' })
+    expect(failed.values).toEqual([])
+    expect(failed.name).toBe('M17 Link failed')
+    expect(m17Pill(m17({ m17_gateway: link('relinking') }))!.status.tone).toBe('warn')
+  })
+
+  it('says what the Networks row says before m17-gateway has reported', () => {
+    const p = m17Pill(snap({ modes: { M17: { enabled: true } } }))!
+    expect(p.status).toMatchObject({ tone: 'pending', text: 'No report' })
+    expect(p.name).toBe('M17 No report')
+  })
+
+  it('is absent without M17: no snapshot, no m17-gateway, or turned off', () => {
+    expect(m17Pill(undefined)).toBeUndefined()
+    expect(m17Pill(snap())).toBeUndefined()
+    expect(m17Pill(m17({ modes: { M17: { enabled: false } } }))).toBeUndefined()
   })
 })

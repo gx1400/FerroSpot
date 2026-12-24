@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetAuth } from '../auth/session.ts'
 import { SIGNED_OUT_MESSAGE, UNREADABLE_MESSAGE } from '../api.ts'
-import { demoModemPorts, demoModemProbe } from '../demo/modem.ts'
+import { DEMO_MODEM_REFUSALS, demoModemPorts, demoModemProbe } from '../demo/modem.ts'
 import { plainLanguageProblems } from '../plain-language.ts'
 import {
   decodeModemPorts,
@@ -10,6 +10,7 @@ import {
   getModemPorts,
   MAX_MODEM_PORTS,
   MODEM_PROBE_PATH,
+  MODEM_REFUSALS,
   MODEM_SPEEDS,
   probeModem,
 } from './api.ts'
@@ -45,6 +46,15 @@ describe('modem port list', () => {
     expect(decodeModemPorts({ ports: [] })).toEqual([])
   })
 
+  it('reads why a port is refused, for every reason the server gives (#516)', () => {
+    const port = { path: '/dev/ttyS0', kind: 'uart', configured: false, in_use: true }
+    for (const reason of MODEM_REFUSALS) {
+      expect(decodeModemPorts({ ports: [{ ...port, reason }] })).toEqual([{ ...port, reason }])
+    }
+    expect(Object.keys(DEMO_MODEM_REFUSALS).sort()).toEqual([...MODEM_REFUSALS].sort())
+    expect(() => decodeModemPorts({ ports: [{ ...port, reason: 'busy' }] })).toThrow(/reason/)
+  })
+
   it('rejects what breaks the contract', () => {
     const port = { path: '/dev/ttyS0', kind: 'uart', configured: false, in_use: false }
     expect(() => decodeModemPorts({ ports: [{ ...port, kind: 'pci' }] })).toThrow(/kind/)
@@ -58,6 +68,12 @@ describe('modem port list', () => {
     vi.stubGlobal('fetch', fetchMock)
     expect(await getModemPorts()).toHaveLength(5)
     expect((fetchMock.mock.calls[0] as unknown as [string])[0]).toBe('/api/v1/modem/ports')
+  })
+
+  it('fails on a server error instead of listing no ports (#517)', async () => {
+    const failed = { code: 'failed', error: 'Could not list the serial ports. Open System → Logs to see why, then try again.' }
+    vi.stubGlobal('fetch', vi.fn(async () => reply(failed, 500)))
+    await expect(getModemPorts()).rejects.toThrow(/problem/)
   })
 })
 
@@ -139,6 +155,8 @@ const SERVER_WORDS = [
   'The port stopped working during the test. Check the cable, then try again.',
   "The modem answered, but with a protocol version FerroSpot doesn't know. Update the modem's firmware, then try again.",
   'Another modem test or a settings change is running. Wait a few seconds, then try again.',
+  'Could not list the serial ports. Open System → Logs to see why, then try again.',
+  'Could not test the modem. Open System → Logs to see why, then try again.',
 ]
 
 describe('the server’s words', () => {
@@ -147,7 +165,7 @@ describe('the server’s words', () => {
       const o = demoModemProbe(JSON.stringify({ port })).reply as { error?: string; message?: string }
       return o.error ?? o.message ?? ''
     })
-    const words = [...SERVER_WORDS, ...demo]
+    const words = [...SERVER_WORDS, ...demo, ...Object.values(DEMO_MODEM_REFUSALS)]
     for (const text of words) expect([text, plainLanguageProblems({ text }, { problem: true })]).toEqual([text, []])
   })
 })

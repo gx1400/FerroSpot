@@ -373,6 +373,27 @@ pub enum Refusal {
     InUse,
     /// The config gives it to the screen or the GPS.
     Assigned,
+    /// MMDVM-Host may hold a port, but the rendered settings don't say
+    /// which: every port is refused.
+    ModemPortUnknown,
+    /// The config file can't be read or isn't TOML, so the ports it gives
+    /// away are unknown: every port is refused.
+    ConfigUnreadable,
+}
+
+impl Refusal {
+    /// The `code` of the refusal's reply, and a port's `reason` in the
+    /// list.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::UnknownPort => "unknown_port",
+            Self::InUse => "in_use",
+            Self::Assigned => "assigned",
+            Self::ModemPortUnknown => "modem_port_unknown",
+            Self::ConfigUnreadable => "config_unreadable",
+        }
+    }
 }
 
 /// The probe's parts in the app state: where the ports are, how they are

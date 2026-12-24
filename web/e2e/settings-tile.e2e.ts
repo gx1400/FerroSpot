@@ -1,7 +1,8 @@
 // Every settings page in the Settings shell (#429): on desktop the list
-// stays at the side and the page opens in the tile beside it, Security and
-// the pages not built yet included; phones keep list → page with a back
-// link. The Host files page credits DVRef and links the generator.
+// stays at the side and the page opens in the tile beside it, Security
+// included; phones keep list → page with a back link. A release lists only
+// built pages (#575). The Host files page credits DVRef and links the
+// generator.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { issue, TARGETS } from './targets.ts'
@@ -20,9 +21,7 @@ async function axeClean(page: Page) {
 
 const PAGES = [
   { path: 'security', title: 'Security', content: 'Show the dashboard without signing in' },
-  { path: 'screen', title: 'Screen', content: 'Not built yet.' },
-  { path: 'profiles', title: 'Profiles', content: 'Not built yet.' },
-  { path: 'advanced', title: 'Advanced', content: 'Not built yet.' },
+  { path: 'screen', title: 'Screen', content: 'Screen type' },
 ]
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -46,6 +45,15 @@ for (const scheme of ['light', 'dark'] as const) {
       })
     }
 
+    test('a release lists only built pages: no Profiles, no Advanced', { annotation: issue(575) }, async ({ page }) => {
+      await page.goto(`${TARGETS.sim}/settings`)
+      const nav = page.getByRole('navigation', { name: 'Settings pages' })
+      await expect(nav.getByRole('link', { name: /^Station/ })).toBeVisible()
+      await expect(nav.getByRole('link', { name: /^(Profiles|Advanced)/ })).toHaveCount(0)
+      await page.goto(`${TARGETS.sim}/settings/profiles`)
+      await expect(page.getByRole('heading', { level: 1, name: 'Page not found' })).toBeVisible()
+    })
+
     test('Host files credits DVRef and links the generator', { annotation: issue(429) }, async ({ page }) => {
       await page.goto(`${TARGETS.sim}/settings/hostfiles`)
       const credit = page.getByTestId('hostfiles-credit')
@@ -57,6 +65,22 @@ for (const scheme of ['light', 'dark'] as const) {
         'href',
         'https://github.com/gx1400/dvHostFileGeneration',
       )
+      await axeClean(page)
+    })
+
+    // #348: each screen type's fields, in the draft only (nothing applied).
+    test('Screen: the OLED and Nextion fields pass axe', { annotation: issue(348) }, async ({ page }) => {
+      await page.goto(`${TARGETS.sim}/settings/screen`)
+      const type = page.getByLabel('Screen type')
+      // A keyboard user is on the drop-down; the new fields come after it.
+      await type.focus()
+      await type.selectOption('oled')
+      await expect(type).toBeFocused()
+      await expect(page.getByRole('link', { name: /^host preparation, step 10/ })).toBeVisible()
+      await axeClean(page)
+      await type.selectOption('nextion')
+      await page.getByRole('radio', { name: 'Its own serial port' }).check()
+      await expect(page.getByLabel('Serial device')).toBeVisible()
       await axeClean(page)
     })
   })

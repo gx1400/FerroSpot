@@ -1,0 +1,119 @@
+/* First-run setup (#127, docs/ux.md "First-run setup"): the steps above
+   the step's form on every screen, wrapping on a phone; the form reuses
+   the settings editor's styles (settings.css). */
+
+.setup {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 48rem;
+}
+
+.setup h1 {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xl);
+  letter-spacing: var(--tracking-tight);
+}
+
+.setup-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-pill);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .setup-step:hover:not(:disabled) {
+    background: var(--hover);
+  }
+}
+
+/* The number: an outlined disc, filled on the current step, which is also
+   bold and marked `aria-current`, so colour never carries it alone. */
+.setup-step-n {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--accent);
+  border-radius: var(--radius-round);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.setup-step[aria-current='step'] {
+  border-color: var(--accent);
+  font-weight: var(--weight-strong);
+}
+
+.setup-step[aria-current='step'] .setup-step-n {
+  background: var(--accent-solid);
+  color: var(--on-accent);
+}
+
+.setup-step-flag {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--error-fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.setup-body {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.setup-body h2 {
+  margin: 0;
+}
+
+.setup-count {
+  margin: 0;
+}
+
+.setup-flagged {
+  padding: var(--space-3);
+  border: 1px solid var(--error-fg);
+  border-radius: var(--radius-card);
+  background: var(--error-bg);
+}
+
+.setup-flagged p {
+  margin: 0;
+}
+
+.setup-mistakes {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.setup-mistakes li {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.setup-nav {
+  justify-content: flex-end;
+}

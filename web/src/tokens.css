@@ -88,6 +88,7 @@
   --mode-other: var(--muted);
 
   /* Spacing scale. */
+  --space-0-5: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -103,11 +104,62 @@
   --text-md: 1rem;
   --text-lg: 1.25rem;
   --text-xl: 1.75rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.5rem;
   --text-kiosk: 3rem;
+  /* The simple view's type (#36): a share of its container's width, capped by
+   * the screen's height so a wide, short screen still fits, between a floor
+   * that follows the browser's text size and a ceiling. At 800 x 480 they
+   * come to about 16, 21, 25, 28, 33, 49 and 72 px. `-tall` is the callsign
+   * when the hero has the full width (portrait). */
+  --kiosk-xs: clamp(0.875rem, min(2.1cqi, 3.8cqb), 4rem);
+  --kiosk-sm: clamp(1rem, min(2.7cqi, 4.9cqb), 5rem);
+  --kiosk-md: clamp(1.125rem, min(3.2cqi, 5.8cqb), 6rem);
+  --kiosk-lg: clamp(1.25rem, min(3.7cqi, 6.7cqb), 7rem);
+  --kiosk-xl: clamp(1.5rem, min(4.25cqi, 7.7cqb), 8rem);
+  --kiosk-2xl: clamp(2.25rem, min(6.4cqi, 11.6cqb), 12rem);
+  --kiosk-3xl: clamp(3rem, min(9.5cqi, 17.2cqb), 18rem);
+  --kiosk-3xl-tall: clamp(3rem, 15cqi, 18rem);
+  /* Its gaps, scaled the same way: about 8, 16 and 24 px at 800 x 480. */
+  --kiosk-space-sm: clamp(0.5rem, min(1.05cqi, 1.9cqb), 2.5rem);
+  --kiosk-space: clamp(1rem, min(2.1cqi, 3.8cqb), 5rem);
+  --kiosk-space-lg: clamp(1.5rem, min(3.1cqi, 5.6cqb), 7.5rem);
+  --weight-regular: 400;
+  --weight-strong: 600;
+  --weight-data: 700;
+  --leading-tight: 1.15;
+  --leading-snug: 1.3;
+  --leading-normal: 1.5;
+  --tracking-caps: 0.06em;
+  --tracking-tight: -0.01em;
 
-  /* Shape, layout and motion (at most 200 ms). */
+  /* Sizes: touch and fine-pointer targets, the WCAG 2.5.8 floor, pills, icons. */
+  --target-touch: 2.75rem;
+  --target-fine: 2.25rem;
+  --target-min: 1.5rem;
+  --pill-h: 1.75rem;
+  --pill-h-sm: 1.375rem;
+  --icon-sm: 1rem;
+  --icon-md: 1.25rem;
+
+  /* Layers, lowest first. */
+  --z-raised: 1;
+  --z-bar: 5;
+  --z-banner: 10;
+  --z-nav: 20;
+  --z-popover: 30;
+  --z-overlay: 40;
+  --z-skip: 50;
+
+  /* Shape, layout and motion (at most 200 ms, except the call beat and the
+   * live and loading loops). Shape says role (decision 103): a pill is a
+   * status, the control radius a thing you press, the card radius a
+   * container, the small radius a tag or mark. */
   --radius-card: 0.75rem;
   --radius-control: 0.5rem;
+  --radius-sm: 0.25rem;
+  --radius-pill: 999px;
+  --radius-round: 50%;
   --content-width: 100rem;
   --statusbar-h: 3rem;
   /* The phone's bottom tab bar: its 3.5rem links and its top border. */
@@ -115,7 +167,10 @@
   --sidebar-w: 13.75rem;
   --rail-w: 4rem;
   --motion: 160ms;
+  --motion-beat: 300ms;
+  --motion-loop: 1.6s;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  --opacity-disabled: 0.45;
 
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -139,5 +194,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion: 0ms;
+    --motion-beat: 0ms;
+    --motion-loop: 0ms;
   }
 }

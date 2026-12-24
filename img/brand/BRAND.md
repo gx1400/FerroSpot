@@ -26,11 +26,52 @@ mark into a favicon, tab, sidebar or avatar. Use the small mark there.
 | Night | `#16191E` | Preferred dark ground |
 
 Contrast: ink on paper 13.3:1, dark ink on night 14.5:1, rust on white 4.5:1,
-rust on night 3.9:1, white on rust 4.5:1. All pass 3:1 for graphics.
+rust on night 3.9:1, white on rust 4.5:1, tile ink on rust 3.6:1. All pass
+3:1 for graphics.
 
 Rust is a **brand** colour for the logo, app icon and favicon. It does not
 replace the dashboard's UI accent (`--accent` in `web/src/tokens.css`) unless
 the maintainer decides so separately.
+
+## The brand in the app
+
+The dashboard's own rules (tokens, type, components, motion) are the design
+system in [`docs/ux.md`](../../docs/ux.md#visual-language). This is how the
+brand meets it.
+
+- **Rust is the maker's mark.** It shows once per screen at most: the tile in
+  the sidebar, a lockup, the duck. Never on a button, a link, text, a chart
+  or a status.
+- **Why rust is not the accent.** As text it is under 4.5:1 on the light page
+  (4.1:1), on input wells (3.9:1) and on every dark surface (3.6 to 4.2:1).
+  A rust dark or light enough to pass sits too close to colours that already
+  mean something: *degraded* amber, *error* and TX red, and the D-Star and
+  M17 mode hues (decision 63 keeps those apart for colour-blind operators).
+- **The tile on the app's surfaces:** 4.1:1 on the light page, 4.5:1 on a
+  light card, 4.2:1 on the dark page, 3.9:1 on a dark card.
+- **The wordmark on the app's page:** ink 13.6:1 in light, light ink 16.6:1
+  in dark.
+- **Fonts.** The app uses the device's system font for every script it
+  supports. Space Grotesk has no Cyrillic, Greek, Arabic, Hebrew or CJK, so
+  it stays in the logo files.
+
+## Accessibility and translation rules for the assets
+
+These are part of the brand, not extras, and no use of an asset may break
+them (decision 54, NFR-14).
+
+- A mark that carries meaning has a text alternative (*FerroSpot*) from the
+  translation catalogue; a mark beside the product name is decorative
+  (`alt=""`).
+- The mark and the wordmark keep 3:1 or more against their ground. Use the
+  dark files on dark grounds; never place a light file on a mid-tone.
+- The wordmark is a logotype and stays an image. Text in an image can't be
+  translated, resized or read aloud, so a new asset never adds words beyond
+  the wordmark and the existing tagline lockups.
+- Brand motion never carries information, and under
+  `prefers-reduced-motion` nothing of the brand animates (the duck appears
+  and leaves without moving).
+- The marks don't mirror in right-to-left languages.
 
 ## Type
 
@@ -63,7 +104,7 @@ needs no `prefers-color-scheme` switching (FerroSpot's CSP, `style-src
 | `svg/favicon.svg` | vector, rounded tile | `<link rel="icon">` |
 | `png/favicon.ico` | 16, 32, 48 | legacy browsers, optional |
 | `png/apple-touch-icon.png` | 180, full bleed | iOS home screen (iOS rounds it) |
-| `png/icon-192.png`, `png/icon-512.png` | rounded tile | a web manifest, if one is added |
+| `png/icon-192.png`, `png/icon-512.png` | rounded tile | the web manifest (`web/public/manifest.webmanifest`, #713) |
 | `png/icon-maskable-512.png` | full bleed, 80 % safe zone | maskable manifest icon |
 | `png/github-avatar-500.png` | full bleed | GitHub org or repo avatar |
 | `png/social-preview.png` | 1280 x 640 | GitHub social preview |

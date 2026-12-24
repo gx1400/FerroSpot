@@ -1,7 +1,8 @@
-// Dashboard edit mode: where the keyboard focus goes after Hide X (#480).
-// The journeys through the real dashboard are in pages/Dashboard.test.tsx.
+// Dashboard edit mode: where the keyboard focus goes after Hide X (#480) and
+// Show X (#296 part B). The journeys through the real dashboard are in
+// pages/Dashboard.test.tsx.
 import { afterEach, describe, expect, it } from 'vitest'
-import { focusAfterHide, focusFirst } from './editFocus.ts'
+import { focusAfterHide, focusAfterShow, focusFirst } from './editFocus.ts'
 
 afterEach(() => {
   document.body.innerHTML = ''
@@ -54,6 +55,26 @@ describe('focusAfterHide', () => {
     expect(focusAfterHide(null, 'activity', order)).toBeNull()
     const root = draw([], [], false)
     expect(focusAfterHide(root, 'activity', order)).toBeNull()
+  })
+})
+
+describe('focusAfterShow', () => {
+  it('goes to the next chip, else the one before it', () => {
+    const root = draw([{ id: 'now' }], ['activity', 'radio'])
+    expect(focusAfterShow(root, 'now', ['radio', 'activity'])).toBe(button(root, '[data-show="radio"]'))
+    expect(focusAfterShow(root, 'now', ['activity'])).toBe(button(root, '[data-show="activity"]'))
+  })
+
+  it('goes to the shown card’s Hide button by its data attribute, whatever its label says', () => {
+    const root = draw([{ id: 'radio' }], [])
+    button(root, '[data-hide="radio"]')!.setAttribute('aria-label', 'Radio ausblenden')
+    expect(focusAfterShow(root, 'radio', [])).toBe(button(root, '[data-hide="radio"]'))
+  })
+
+  it('goes to Done when the shown card is on a page not shown', () => {
+    const root = draw([{ id: 'radio', inert: true }], [])
+    expect(focusAfterShow(root, 'radio', [])).toBe(button(root, '[data-done]'))
+    expect(focusAfterShow(null, 'radio', [])).toBeNull()
   })
 })
 

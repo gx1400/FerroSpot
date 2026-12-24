@@ -1,12 +1,14 @@
-//! Talkgroup names for Nextion screen layout 3 (#219, part of the host-file
-//! updater #11): MMDVM-Display shows a talkgroup's name next to its number
-//! on the DMR page, from `[Nextion] GroupsFile` (`/data/hostfiles/groups.txt`).
-//! This keeps that file current from `BrandMeister`'s public list of
-//! registered talkgroups, fetched directly by the hotspot (NFR-3,
-//! docs/hostfiles.md).
+//! Talkgroup names (#219, part of the host-file updater #11): MMDVM-Display
+//! shows a talkgroup's name next to its number on Nextion layout 3's DMR
+//! page, from `[Nextion] GroupsFile` (`/data/hostfiles/groups.txt`), and the
+//! web shows them in the DMR link control (`GET /api/v1/links`, and
+//! `GET /api/v1/hostfiles/dmr-talkgroups` for the picker, #603). This keeps
+//! that file current from `BrandMeister`'s public list of registered
+//! talkgroups, fetched directly by the hotspot (NFR-3, docs/hostfiles.md).
 //!
-//! - Only while DMR and a layout-3 Nextion are on (nothing else reads the
-//!   file), and `[hostfiles.talkgroups] enabled`.
+//! - Only while DMR is on with a layout-3 Nextion or an enabled
+//!   `BrandMeister` network (decision 109), and `[hostfiles.talkgroups]
+//!   enabled`.
 //! - Once a week, at a second of the week drawn once per hotspot and kept in
 //!   `talkgroups.json`, so hotspots spread over the whole week and each keeps
 //!   its slot across restarts. A hotspot without a copy fetches 10 to 60 s
@@ -60,8 +62,9 @@ pub struct Source {
     pub url: String,
     /// The station's callsign, sent in the `User-Agent`.
     pub callsign: String,
-    /// DMR is on and a Nextion shows layout 3, so MMDVM-Display reads the
-    /// file.
+    /// DMR is on, and a Nextion shows layout 3 (MMDVM-Display reads the
+    /// file) or a network is `BrandMeister` (the web's talkgroup picker
+    /// shows the names, decision 109).
     pub needed: bool,
 }
 
@@ -74,11 +77,16 @@ impl Source {
                 ..
             }
         );
+        let brandmeister = config
+            .dmr
+            .networks
+            .iter()
+            .any(|n| n.enabled && n.is_brandmeister());
         Self {
             enabled: config.hostfiles.talkgroups.enabled,
             url: config.hostfiles.talkgroups.url.clone(),
             callsign: config.station.callsign.clone(),
-            needed: config.dmr.enabled && nextion3,
+            needed: config.dmr.enabled && (nextion3 || brandmeister),
         }
     }
 
@@ -220,8 +228,37 @@ pub fn parse(body: &[u8]) -> Result<Vec<(u32, String)>, String> {
             map.len()
         ));
     }
-    groups.sort_unstable_by_key(|(id, _)| *id);
+    // "91" and "091" are one talkgroup: stable, so the first key wins.
+    groups.sort_by_key(|(id, _)| *id);
+    groups.dedup_by_key(|(id, _)| *id);
     Ok(groups)
+}
+
+/// The talkgroups of a `groups.txt` on disk, sorted by number: the JSON this
+/// module writes, or (a file the user put there with the download off,
+/// docs/nextion.md) one `91 Worldwide` line each. In the line form, lines
+/// that aren't a number and a name are skipped; `None` when no line is.
+pub fn read_groups(body: &[u8]) -> Option<Vec<(u32, String)>> {
+    if let Ok(groups) = parse(body) {
+        return Some(groups);
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    let mut groups: Vec<(u32, String)> = text
+        .lines()
+        .filter_map(|line| {
+            let (id, name) = line.trim().split_once(char::is_whitespace)?;
+            let id = id
+                .parse::<u32>()
+                .ok()
+                .filter(|id| (1..=0x00FF_FFFF).contains(id))?;
+            let name = clean_name(name);
+            (!name.is_empty()).then_some((id, name))
+        })
+        .collect();
+    // Stable, so the first line for a number wins.
+    groups.sort_by_key(|(id, _)| *id);
+    groups.dedup_by_key(|(id, _)| *id);
+    (!groups.is_empty()).then_some(groups)
 }
 
 /// `groups.txt`: a JSON object, one talkgroup a line, as MMDVM-Display reads
@@ -252,7 +289,7 @@ impl Consumer for Collect {
     }
 }
 
-fn read_meta(dir: &Path) -> Option<Meta> {
+pub(crate) fn read_meta(dir: &Path) -> Option<Meta> {
     let text = std::fs::read(dir.join(META_FILE)).ok()?;
     serde_json::from_slice(&text).ok()
 }
@@ -428,7 +465,7 @@ impl Updater {
                 let kept = if state.have {
                     "keeping the last good copy"
                 } else {
-                    "the screen shows no names until it works"
+                    "talkgroups show by number until it works"
                 };
                 let msg = format!("talkgroup names: download failed; {kept}");
                 tracing::warn!(%host, error = %e, retry_in_s = delay.as_secs(), "{msg}");

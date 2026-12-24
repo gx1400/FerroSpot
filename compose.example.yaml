@@ -95,7 +95,10 @@ services:
       # FSP_ALLOWED_HOSTS: ferrospot.example.lan
       # FSP_ALLOWED_HOSTS: 192.168.1.50,hotspot.lan
       # Embedded MQTT broker (see README "MQTT"). Loopback by default; the
-      # default ACL lets only the hotspot's own services publish.
+      # default ACL lets only the hotspot's own services publish. Beyond
+      # loopback a login is required: list your users in a password file.
+      # FSP_MQTT_ALLOW_ANONYMOUS: "true" lets anyone on the network read
+      # without one (docs/upgrade-notes.md).
       # FSP_MQTT_BIND: 192.168.1.50
       # FSP_MQTT_PORT: "1884"
       # FSP_MQTT_ACL_FILE: /config/mosquitto.acl

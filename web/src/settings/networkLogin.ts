@@ -9,7 +9,7 @@
 import { useEffect, useRef } from 'react'
 import { isBrandMeister } from '../dashboard/tiles.ts'
 import { useSearch } from '../location.ts'
-import { linkedNetwork } from './loginLink.ts'
+import { linkedField, linkedNetwork, linkedSlot } from './loginLink.ts'
 import { PLACEHOLDER } from './model.ts'
 import type { Key } from './pages.ts'
 import { pathText } from './schema.ts'
@@ -61,23 +61,46 @@ export function passwordAdvice(value: Value | undefined, entry?: Doc): Key[] {
 
 /** On Settings → Network logins opened from a link that names a network
  * (`?network=BM`, the Networks card's *Auth failed*): once the draft is in,
- * bring that network's password into view and focus it, once per link. */
+ * bring that network's password into view and focus it, once per link.
+ * With a slot too (`&slot=2`, #510), that slot's talkgroup choice instead. */
 export function useLoginFocus(e: Editor): void {
-  const name = linkedNetwork(useSearch())
+  const search = useSearch()
+  const name = linkedNetwork(search)
+  const slot = linkedSlot(search)
   const done = useRef<string>(undefined)
   const ready = e.load === 'ready'
   const networks = ready ? e.draft.dmr : undefined
   const list = isTable(networks) && Array.isArray(networks.networks) ? networks.networks : []
   const i = name === undefined ? -1 : list.findIndex((n) => isTable(n) && n.name === name)
   useEffect(() => {
-    if (i < 0 || done.current === name) return
+    const key = `${name}/${slot}`
+    if (i < 0 || done.current === key) return
     // After the shell has moved focus to the page heading (App.tsx).
     const timer = setTimeout(() => {
-      done.current = name
-      const field = document.querySelector<HTMLElement>(`[data-path="${pathText(['dmr', 'networks', i, 'password'])}"]`)
+      done.current = key
+      const at = (field: string) => `[data-path="${pathText(['dmr', 'networks', i, field])}"]`
+      const group = slot === undefined ? null : document.querySelector<HTMLElement>(`${at('tg_dyn_rewrite')} [data-slot="${slot}"]`)
+      const field = group ?? document.querySelector<HTMLElement>(at('password'))
       field?.scrollIntoView?.({ block: 'center' })
-      field?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+      // A radio group takes focus on its checked radio.
+      const target = field?.querySelector<HTMLElement>('input:checked') ?? field?.querySelector<HTMLElement>('input, button')
+      target?.focus({ preventScroll: true })
     })
     return () => clearTimeout(timer)
-  }, [i, name])
+  }, [i, name, slot])
+  // A link that names a field (`?focus=station.dmr_id`, a network's *Edit
+  // DMR ID*, #622): that field, once per link, with the draft kept.
+  const focus = ready ? linkedField(search) : undefined
+  const focused = useRef<string>(undefined)
+  useEffect(() => {
+    if (focus === undefined) focused.current = undefined
+    if (focus === undefined || focused.current === focus) return
+    const timer = setTimeout(() => {
+      focused.current = focus
+      const field = document.querySelector<HTMLElement>(`[data-path="${CSS.escape(focus)}"]`)
+      field?.scrollIntoView?.({ block: 'center' })
+      field?.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true })
+    })
+    return () => clearTimeout(timer)
+  }, [focus])
 }

@@ -81,6 +81,7 @@ sandbox() {
 		-e "s#/usr/local/lib/ferrospot/#$sb/lib/#g" \
 		-e "s#/data/#$sb/data/#g" \
 		-e "s#/run/ferrospot/#$sb/run/#g" \
+		-e "s#/proc/net/#$sb/proc/#g" \
 		-- "$1" >"$copy"
 	chmod +x "$copy"
 	# A new absolute path the rewrite misses would escape the sandbox.
@@ -333,6 +334,14 @@ expect "compose mounts the host's localtime" \
 	grep -qxF -- '      - /etc/localtime:/etc/localtime:ro' "$root/compose.example.yaml"
 expect "image's /etc/localtime is a plain file" \
 	grep -qF -- 'cp /usr/share/zoneinfo/Etc/UTC /etc/localtime' "$root/Dockerfile"
+# Automatic updates with rollback (#190): the label, a health check that runs
+# the image's own binary without a shell, and a start held until healthy.
+expect "quadlet turns auto-update on" grep -qxF -- 'AutoUpdate=registry' "$q"
+expect "quadlet's health check runs ferrospot --health-check" grep -qxF -- \
+	'HealthCmd=["/usr/local/bin/ferrospot", "--health-check"]' "$q"
+expect "the image installs ferrospot where the health check runs it" \
+	grep -qF -- '"/out/usr/local/bin/$b"' "$root/Dockerfile"
+expect "quadlet's start waits for healthy" grep -qxF -- 'Notify=healthy' "$q"
 
 # --- run-when-configured ------------------------------------------------
 
@@ -432,7 +441,7 @@ expect "starts it" has "$out" "rwc-stub $sb/run/rendered/MMDVM-Display.ini MMDVM
 
 m17_run() {
 	stub sleep 'echo "sleep-stub $*"'
-	printf '#!/bin/sh\necho "rwc-stub $*"\n' >"$sb/lib/run-when-configured"
+	printf '#!/bin/sh\necho "rwc-stub $*"\necho "rwc-tz ${TZ-unset}"\n' >"$sb/lib/run-when-configured"
 	chmod +x "$sb/lib/run-when-configured"
 	mkdir -p "$sb/run/rendered" "$sb/dev/snd"
 	: >"$sb/dev/spidev0.0"
@@ -455,10 +464,12 @@ expect "hands the INI to run-when-configured" has "$out" "rwc-stub $sb/run/rende
 begin "m17-gateway run script: the radio with its devices starts"
 s=$(m17_run)
 m17_ini "$sb/dev/spidev0.0"
-run env -u FSP_RENDERED_DIR FSP_DEV_DIR="$sb/dev" "$s"
+run env -u FSP_RENDERED_DIR FSP_DEV_DIR="$sb/dev" TZ=America/Chicago "$s"
 expect "exits 0" status_is 0
 expect "starts it" has "$out" "rwc-stub $sb/run/rendered/m17-gateway.ini m17-gateway -config"
 expect "does not sleep" lacks "$out" "sleep-stub"
+# The container may have the host's zone (#220); the log stays UTC (#694).
+expect "logs in UTC whatever the host's zone" has "$out" "rwc-tz UTC"
 
 for missing in spi gpio snd; do
 	begin "m17-gateway run script: without its $missing device it idles"
@@ -588,11 +599,32 @@ sed "s/:.*/:\$7\$hashed/" "$2" >"$2.h" && mv "$2.h" "$2"'
 	# The run directory is in memory in the container (render-config).
 	stub stat '[ "$*" = "-f -c %T '"$sb"'/run/." ] || exit 9
 echo tmpfs'
-	printf '#!/bin/sh\necho "mosquitto-stub $*"\n' >"$sb/lib/mosquitto"
-	chmod +x "$sb/lib/mosquitto"
+	# The broker stub says whether it got s6's notification pipe (fd 3).
+	printf '#!/bin/sh\necho "mosquitto-stub $*"\nif (true >&3) 2>/dev/null; then echo "mosquitto-stub has fd 3"; fi\n' >"$sb/lib/mosquitto"
+	printf '#!/bin/sh\necho "ready-stub $*" >"$(dirname "$0")/ready-args"\n' >"$sb/lib/mosquitto-ready"
+	chmod +x "$sb/lib/mosquitto" "$sb/lib/mosquitto-ready"
+	mkdir -p "$sb/svc"
 	sandbox "$root/rootfs/etc/s6-overlay/s6-rc.d/mosquitto/run"
 }
 conf() { echo "$sb/run/mosquitto/mosquitto.conf"; }
+# run_svc <command...>: like run, from the service directory, with s6's
+# notification pipe on fd 3 as the file $sb/ready.
+run_svc() {
+	rc=0
+	: >"$sb/ready"
+	(cd "$sb/svc" && PATH="$sb/bin:$PATH" "$@" 3>"$sb/ready") >"$out" 2>&1 </dev/null || rc=$?
+}
+# ready_lines <n>: the script itself wrote <n> readiness newlines.
+ready_lines() { [ "$(wc -l <"$sb/ready")" -eq "$1" ]; }
+# The background helper may still be writing its stub file: wait a moment.
+helper_called() {
+	i=0
+	until [ -s "$sb/lib/ready-args" ] || [ "$i" -ge 50 ]; do
+		i=$((i + 1))
+		command sleep 0.1
+	done
+	has "$sb/lib/ready-args" "$1"
+}
 
 begin "mosquitto: defaults"
 s=$(mosq)
@@ -680,6 +712,13 @@ s=$(mosq)
 run env FSP_MQTT_PORT= FSP_MQTT_BIND= FSP_MQTT_ALLOW_ANONYMOUS= "$s"
 expect "exits 0" status_is 0
 expect "default listener" has "$(conf)" "listener 1883 127.0.0.1"
+expect "loopback default: anonymous read" has "$(conf)" "allow_anonymous true"
+
+begin "mosquitto: empty FSP_MQTT_ALLOW_ANONYMOUS on a LAN address means a login"
+s=$(mosq)
+run env FSP_MQTT_BIND=192.168.1.5 FSP_MQTT_ALLOW_ANONYMOUS= "$s"
+expect "exits 0" status_is 0
+expect "anonymous off" has "$(conf)" "allow_anonymous false"
 
 for bad in '1.2.3.4;rm' 'a b' '$(id)' 'host/x'; do
 	begin "mosquitto: rejects FSP_MQTT_BIND='$bad'"
@@ -715,15 +754,63 @@ expect "sleeps" has "$out" "sleep-stub infinity"
 expect "writes no config" [ ! -e "$(conf)" ]
 expect "writes no password hashes" [ ! -e "$sb/run/mosquitto/passwd" ]
 
-begin "mosquitto: LAN address adds a second listener and warns"
+begin "mosquitto: LAN address adds a second listener and requires a login (#594)"
 s=$(mosq)
-run env FSP_MQTT_BIND=192.168.1.5 FSP_MQTT_PORT=1884 "$s"
+run env -u FSP_MQTT_ALLOW_ANONYMOUS -u FSP_MQTT_PASSWORD_FILE FSP_MQTT_BIND=192.168.1.5 FSP_MQTT_PORT=1884 "$s"
 c=$(conf)
 expect "exits 0" status_is 0
-expect "warns about anonymous access" has "$out" "warning: listening on '192.168.1.5' without a login"
+expect "anonymous off by default" has "$c" "allow_anonymous false"
+expect "no anonymous warning" lacks "$out" "without a login"
+expect "says how to add users" has "$out" "login required, but no FSP_MQTT_PASSWORD_FILE is set"
+expect "logs the effective setting" has "$out" "anonymous=false"
 expect "loopback listener" has "$c" "listener 1884 127.0.0.1"
 expect "LAN listener" has "$c" "listener 1884 192.168.1.5"
 expect "two listeners" count_is "$c" '^listener' 2
+
+begin "mosquitto: LAN address with FSP_MQTT_ALLOW_ANONYMOUS=true (the override) warns"
+s=$(mosq)
+run env FSP_MQTT_BIND=192.168.1.5 FSP_MQTT_ALLOW_ANONYMOUS=true "$s"
+c=$(conf)
+expect "exits 0" status_is 0
+expect "anonymous on" has "$c" "allow_anonymous true"
+expect "warns about anonymous access" has "$out" "warning: listening on '192.168.1.5' without a login"
+expect "says how to undo it" has "$out" "Remove FSP_MQTT_ALLOW_ANONYMOUS=true"
+expect "no missing-users notice" lacks "$out" "no FSP_MQTT_PASSWORD_FILE"
+
+begin "mosquitto: LAN address with users needs no notice"
+s=$(mosq)
+printf 'alice:$7$x\n' >"$sb/users"
+run env -u FSP_MQTT_ALLOW_ANONYMOUS FSP_MQTT_BIND=192.168.1.5 FSP_MQTT_PASSWORD_FILE="$sb/users" "$s"
+expect "exits 0" status_is 0
+expect "anonymous off by default" has "$(conf)" "allow_anonymous false"
+expect "quiet" lacks "$out" "FSP_MQTT_PASSWORD_FILE is set"
+expect "no warning" lacks "$out" "warning"
+
+for bind in 0.0.0.0 :: hotspot.lan; do
+	begin "mosquitto: FSP_MQTT_BIND=$bind requires a login by default"
+	s=$(mosq)
+	run env -u FSP_MQTT_ALLOW_ANONYMOUS FSP_MQTT_BIND="$bind" "$s"
+	expect "exits 0" status_is 0
+	expect "anonymous off" has "$(conf)" "allow_anonymous false"
+	expect "no anonymous warning" lacks "$out" "without a login"
+done
+
+for bind in 127.0.0.1 ::1 localhost; do
+	begin "mosquitto: loopback FSP_MQTT_BIND=$bind keeps anonymous read"
+	s=$(mosq)
+	run env -u FSP_MQTT_ALLOW_ANONYMOUS -u FSP_MQTT_PASSWORD_FILE FSP_MQTT_BIND="$bind" "$s"
+	expect "exits 0" status_is 0
+	expect "anonymous on" has "$(conf)" "allow_anonymous true"
+	expect "no warning" lacks "$out" "warning"
+	expect "no missing-users notice" lacks "$out" "FSP_MQTT_PASSWORD_FILE is set"
+done
+
+begin "mosquitto: loopback with FSP_MQTT_ALLOW_ANONYMOUS=false requires a login"
+s=$(mosq)
+run env -u FSP_MQTT_BIND FSP_MQTT_ALLOW_ANONYMOUS=false "$s"
+expect "exits 0" status_is 0
+expect "anonymous off" has "$(conf)" "allow_anonymous false"
+expect "no LAN notice" lacks "$out" "FSP_MQTT_PASSWORD_FILE is set"
 
 begin "mosquitto: wildcard address, logins required"
 s=$(mosq)
@@ -771,6 +858,148 @@ expect "uses the custom ACL" has "$sb/run/mosquitto/acl" "topic read mmdvm/#"
 expect "drops the default ACL" lacks "$sb/run/mosquitto/acl" "pattern read #"
 expect "appends internal access last" [ "$(tail -n 1 "$sb/run/mosquitto/acl")" = "topic readwrite #" ]
 expect "reports the ACL" has "$out" "acl=$sb/acl"
+
+# Readiness (#477): one newline on fd 3, from the helper once the broker
+# listens, or from the script itself on every other way out.
+begin "mosquitto: readiness is left to the helper on a normal start"
+s=$(mosq)
+run_svc env FSP_MQTT_PORT=1884 "$s"
+expect "exits 0" status_is 0
+expect "starts the helper with the port" helper_called "ready-stub 1884"
+expect "the script reports nothing itself" ready_lines 0
+expect "execs the broker" has "$out" "mosquitto-stub -c"
+expect "the broker doesn't hold the pipe" lacks "$out" "mosquitto-stub has fd 3"
+
+begin "mosquitto: a start after the broker exited reports ready at once"
+s=$(mosq)
+mkdir -p "$sb/svc/supervise"
+printf 'tally' >"$sb/svc/supervise/death_tally"
+run_svc "$s"
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "starts no helper" [ ! -e "$sb/lib/ready-args" ]
+expect "still execs the broker" has "$out" "mosquitto-stub -c"
+expect "the broker doesn't hold the pipe" lacks "$out" "mosquitto-stub has fd 3"
+
+begin "mosquitto: an empty death tally (first start) waits for the port"
+s=$(mosq)
+mkdir -p "$sb/svc/supervise"
+: >"$sb/svc/supervise/death_tally"
+run_svc "$s"
+expect "exits 0" status_is 0
+expect "starts the helper" helper_called "ready-stub 1883"
+expect "the script reports nothing itself" ready_lines 0
+
+begin "mosquitto: an error still reports ready (fail-safe)"
+s=$(mosq)
+run_svc env FSP_MQTT_PORT=abc "$s"
+expect "exits 1" status_is 1
+expect "reports ready once" ready_lines 1
+expect "starts no helper" [ ! -e "$sb/lib/ready-args" ]
+
+begin "mosquitto: a failing command still reports ready (fail-safe)"
+s=$(mosq)
+stub mosquitto_passwd 'exit 3'
+run_svc "$s"
+expect "exits non-zero" [ "$rc" -ne 0 ]
+expect "reports ready once" ready_lines 1
+expect "no broker started" lacks "$out" "mosquitto-stub"
+
+begin "mosquitto: external broker mode reports ready"
+s=$(mosq)
+mkdir -p "$sb/run/rendered"
+echo external >"$sb/run/rendered/mqtt-mode"
+run_svc "$s"
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "sleeps" has "$out" "sleep-stub infinity"
+
+begin "mosquitto: run directory on disk reports ready"
+s=$(mosq)
+stub stat 'echo ext2/ext3'
+run_svc "$s"
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "sleeps" has "$out" "sleep-stub infinity"
+
+# --- mosquitto-ready ----------------------------------------------------
+
+# listen_on <file> <hex port> [state]: a /proc/net/tcp-style table with one
+# socket on that port (state 0A is LISTEN).
+listen_on() {
+	mkdir -p "$sb/proc"
+	{
+		echo '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode'
+		echo "   0: 0100007F:$2 00000000:0000 ${3:-0A} 00000000:00000000 00:00000000 00000000  1000        0 4242 1"
+	} >"$sb/proc/$1"
+}
+mready() {
+	# Each sleep is one poll; the stub counts them.
+	stub sleep 'echo x >>"$(dirname "$0")/polls"'
+	sandbox "$root/rootfs/usr/local/lib/ferrospot/mosquitto-ready"
+}
+polls() { if [ -f "$sb/bin/polls" ]; then wc -l <"$sb/bin/polls"; else echo 0; fi; }
+run_ready() {
+	rc=0
+	: >"$sb/ready"
+	(PATH="$sb/bin:$PATH" "$@" 3>"$sb/ready") >"$out" 2>&1 </dev/null || rc=$?
+}
+
+begin "mosquitto-ready: port already listening"
+h=$(mready)
+listen_on tcp 075B
+run_ready "$h" 1883
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "no warning" lacks "$out" "warning"
+expect "doesn't poll" [ "$(polls)" -eq 0 ]
+
+begin "mosquitto-ready: waits until the port listens (IPv6 table)"
+h=$(mready)
+listen_on tcp 0000
+stub sleep 'p="$(dirname "$0")/polls"
+echo x >>"$p"
+if [ "$(wc -l <"$p")" -ge 3 ]; then
+	printf "  sl local\n   0: 00000000000000000000000000000000:0753 00000000000000000000000000000000:0000 0A x\n" >"$(dirname "$0")/../proc/tcp6"
+fi'
+run_ready "$h" 1875
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "no warning" lacks "$out" "warning"
+expect "polled three times" [ "$(polls)" -eq 3 ]
+
+begin "mosquitto-ready: port never listens, ready after the timeout (fail-safe)"
+h=$(mready)
+listen_on tcp 075B 01
+run_ready "$h" 1883 2
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "one warning" count_is "$out" "warning: not listening on port 1883 after 2 s" 1
+expect "checks five times a second (10 checks, 9 pauses)" [ "$(polls)" -eq 9 ]
+
+begin "mosquitto-ready: default timeout is 10 s"
+h=$(mready)
+listen_on tcp 1F90
+run_ready "$h" 1883
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "names the timeout" has "$out" "after 10 s"
+expect "50 checks, 49 pauses" [ "$(polls)" -eq 49 ]
+
+begin "mosquitto-ready: no socket tables at all"
+h=$(mready)
+run_ready "$h" 1883 1
+expect "exits 0" status_is 0
+expect "reports ready once" ready_lines 1
+expect "warns" has "$out" "reporting ready anyway"
+
+begin "mosquitto-ready: s6 already closed the pipe"
+h=$(mready)
+listen_on tcp 075B
+rc=0
+(PATH="$sb/bin:$PATH" "$h" 1883 3>&-) >"$out" 2>&1 </dev/null || rc=$?
+expect "exits 0" status_is 0
+expect "says nothing" [ ! -s "$out" ]
 
 # --- scripts/gha-cache-prune.sh -----------------------------------------
 

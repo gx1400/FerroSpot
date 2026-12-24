@@ -1,0 +1,72 @@
+# Every DMR preset entered by hand (#636): what Settings' Custom form would
+# hold for the same networks, in the order they were added. The test builds
+# the same list from crates/ferrospot-config/data/dmr-networks.toml and compares the rendered
+# DMRGateway.ini. The first network passes everything; each later one takes
+# its preferred prefix or the next free digit. Shared passwords are the
+# networks' public values; the others are fixtures.
+
+[station]
+callsign = "N0CALL"
+dmr_id = 1234567
+duplex = false
+
+[modem]
+kind = "null"
+
+[rf]
+rx_frequency_hz = 438800000
+tx_frequency_hz = 438800000
+region = "itu2"
+
+[dmr]
+enabled = true
+color_code = 1
+
+[[dmr.networks]]
+name = "BM"
+address = "3103.master.brandmeister.network"
+password = "fixture-brandmeister"
+pass_all_tg = [2]
+pass_all_pc = [2]
+
+[[dmr.networks]]
+name = "TGIF"
+address = "tgif.network"
+password = "fixture-tgif"
+tg_rewrite = [[2, 5000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "HamThings"
+address = "3101.master.hamthings.it"
+password = "passw0rd"
+tg_rewrite = [[2, 8000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "SystemX"
+address = "california.freestar.network"
+password = "passw0rd"
+tg_rewrite = [[2, 4000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "AmComm"
+address = "3101.amcomm.network"
+password = "Passw0rd"
+tg_rewrite = [[2, 9000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "ADN"
+address = "2131.adn.systems"
+password = "passw0rd"
+tg_rewrite = [[2, 2000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "BC-TRBO"
+address = "hs1.bctrbo.net"
+password = "fixture-bctrbo"
+tg_rewrite = [[2, 3000001, 2, 1, 999999]]
+
+[[dmr.networks]]
+name = "FreeDMR"
+address = "australia.oz-dmr.network"
+password = "passw0rd"
+tg_rewrite = [[2, 6000001, 2, 1, 999999]]

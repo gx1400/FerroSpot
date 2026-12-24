@@ -2,7 +2,7 @@
 // status never relies on colour alone.
 import type { ConfigStatus, Health } from './api.ts'
 import { describeConfigErrors } from './configErrors.ts'
-import type { FeedOf, NetworkLink, Snapshot } from './feed.ts'
+import type { FeedOf, M17GatewayLink, NetworkLink, Snapshot } from './feed.ts'
 import { t } from './i18n/index.ts'
 
 export type Load<T> =
@@ -235,6 +235,58 @@ export function summaryStatus(statuses: Status[]): Status {
 
 /** Whether a group needs attention (shown expanded and first). */
 export const isDegraded = (s: Status) => s.tone === 'warn' || s.tone === 'error'
+
+/** The reflector and module as M17 writes them: `M17-M17 C`. */
+export function m17Target(link: Pick<M17GatewayLink, 'reflector' | 'module'> | undefined): string | undefined {
+  if (!link?.reflector) return undefined
+  return link.module ? `${link.reflector} ${link.module}` : link.reflector
+}
+
+/** The M17 reflector from m17-gateway's latest `link` report (#275). As
+ * with YSF, `linking` means asked for until the reason is `established`. */
+export function m17RowStatus(link: M17GatewayLink | undefined, gatewayUp: boolean): Status {
+  if (!link) {
+    return gatewayUp
+      ? { tone: 'pending', text: t('dashboard.m17.idle'), detail: t('dashboard.m17.unlinked', { reason: 'none' }) }
+      : { tone: 'pending', text: t('dashboard.m17.noReport'), detail: t('dashboard.m17.noReportDetail') }
+  }
+  // `none` when not known: the messages' select arm, as for YSF (an M17
+  // reflector is named M17-…, so none can't be one).
+  const reflector = m17Target(link) ?? 'none'
+  switch (link.action) {
+    case 'linking':
+      return link.reason === 'established'
+        ? { tone: 'ok', text: t('dashboard.m17.linked', { reflector }) }
+        : { tone: 'pending', text: t('dashboard.m17.linking', { reflector }), detail: t('dashboard.m17.waiting') }
+    case 'relinking':
+      return { tone: 'warn', text: t('dashboard.m17.relinking', { reflector }), detail: t('dashboard.m17.relinkingDetail') }
+    case 'unlinked':
+      return { tone: 'pending', text: t('dashboard.m17.idle'), detail: t('dashboard.m17.unlinked', { reason: link.reason ?? 'none' }) }
+    case 'failed':
+      return {
+        tone: 'error',
+        text: t('dashboard.m17.failed'),
+        detail: t('dashboard.m17.failedDetail', { reflector, reason: link.reason ?? 'none' }),
+      }
+    default:
+      return { tone: 'pending', text: t('dashboard.m17.unknown'), detail: t('dashboard.gatewayReports', { gateway: 'm17-gateway', action: link.action }) }
+  }
+}
+
+/** Whether the hotspot runs M17 (#275): the config says so. Only a snapshot
+ * with no `modes` at all (an older server) falls back to m17-gateway's
+ * reports. */
+export function m17On(s: Pick<Snapshot, 'modes' | 'm17_gateway' | 'services'>): boolean {
+  // The config is the truth (`modes.M17`, #392). Only a snapshot with no
+  // `modes` at all (an older server) falls back to m17-gateway's reports.
+  if (s.modes) return s.modes.M17?.enabled ?? false
+  return Boolean(s.m17_gateway || s.services['m17-gateway'])
+}
+
+/** Whether the hotspot's radio runs M17 and nothing else (#275): the server
+ * lists M17 in `modes` only for an SX1255, which can't run DMR or YSF
+ * (`feed/station.rs`), whether M17 is on or off. */
+export const m17Radio = (s: Pick<Snapshot, 'modes'> | undefined) => s?.modes?.M17 !== undefined
 
 /** Whether a mode is on: on unless the snapshot says it's off. */
 export const modeEnabled = (s: Snapshot | undefined, mode: string) => s?.modes?.[mode]?.enabled !== false

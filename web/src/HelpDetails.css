@@ -2,8 +2,8 @@
  * mouse, like the sign-in page's help. */
 .help-details summary {
   box-sizing: border-box;
-  min-height: 2.75rem;
-  padding-block: 0.75rem;
+  min-height: var(--target-touch);
+  padding-block: var(--space-3);
   cursor: pointer;
   color: var(--accent);
   font-size: var(--text-sm);
@@ -12,7 +12,7 @@
 
 @media (pointer: fine) {
   .help-details summary {
-    min-height: 1.5rem;
+    min-height: var(--target-min);
     padding-block: 0.15rem;
   }
 }

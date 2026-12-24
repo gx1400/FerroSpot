@@ -19,11 +19,6 @@
     background: CanvasText;
   }
 
-  .heartbeat-bar span:not([data-mode], [data-unknown]) {
-    forced-color-adjust: none;
-    background: GrayText;
-  }
-
   /* A minute not known (#383) keeps its dashed edge and no fill. */
   .heartbeat-bar span[data-unknown] {
     forced-color-adjust: none;
@@ -54,6 +49,13 @@
 
   html .switch:checked::after {
     background: HighlightText;
+  }
+
+  /* The phone tab bar's marker (#130), drawn over the current tab's
+   * selection colour. */
+  .site-nav a[aria-current='page']::before,
+  .nav-button[aria-current='page']::before {
+    border-color: HighlightText;
   }
 
   /* The call on air: a bar at its start, as the tint is gone. */

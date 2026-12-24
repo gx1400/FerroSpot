@@ -138,9 +138,20 @@ describe('resultSummary', () => {
   })
 
   it('counts hidden kerchunks and stations', () => {
-    expect(resultSummary(3, 4, false, { hidden: 1 })).toBe('Showing 3 of 4 calls, 1 short key-up hidden')
-    expect(resultSummary(2, 4, true, { hidden: 2 })).toBe('Showing 2 of 4 calls, 2 short key-ups hidden')
+    expect(resultSummary(3, 4, false, { hidden: 1 })).toBe('Showing 3 of 4 calls · 1 short key-up hidden')
+    expect(resultSummary(2, 4, true, { hidden: 2 })).toBe('Showing 2 of 4 calls · 2 short key-ups hidden')
     expect(resultSummary(4, 4, false, { stations: 2 })).toBe('Showing all 4 calls, from 2 stations')
     expect(resultSummary(1, 1, false, { stations: 1 })).toBe('Showing the only call, from 1 station')
+  })
+
+  it('names the span only for the 1h window, the one the page holds all of, in one line (#575)', () => {
+    expect(resultSummary(41, 50, false, { hidden: 9, window: '1h' })).toBe(
+      'Showing 41 of 50 calls in the last hour · 9 short key-ups hidden',
+    )
+    // The hotspot keeps one hour; a longer window has only what this tab heard.
+    expect(resultSummary(4, 4, false, { window: '24h', stations: 2 })).toBe('Showing all 4 calls, from 2 stations')
+    expect(resultSummary(41, 50, false, { hidden: 9, window: '24h' })).toBe('Showing 41 of 50 calls · 9 short key-ups hidden')
+    expect(resultSummary(1, 1, false, { window: '7d' })).toBe('Showing the only call')
+    expect(resultSummary(2, 4, true, { window: 'all' })).toBe('Showing 2 of 4 calls')
   })
 })

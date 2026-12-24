@@ -47,6 +47,7 @@ export const NEXT_STEP_VERBS = [
   'Remove',
   'Choose',
   'Select',
+  'Pick',
   'Apply',
   'Update',
   'Make sure',

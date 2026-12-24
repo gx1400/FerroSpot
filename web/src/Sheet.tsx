@@ -1,5 +1,6 @@
 import { useId, useRef, type ReactNode } from 'react'
 import { useModal } from './dialog.ts'
+import { t } from './i18n/index.ts'
 import Icon from './icons.tsx'
 
 /** A modal detail view: slides up from the bottom on phones, a side panel on
@@ -32,7 +33,7 @@ export default function Sheet({
       >
         <div className="sheet-header">
           <h2 id={heading}>{title}</h2>
-          <button type="button" className="icon-button" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-button" onClick={onClose} aria-label={t('sheet.close')}>
             <Icon name="close" />
           </button>
         </div>

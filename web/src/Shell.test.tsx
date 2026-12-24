@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
+import { resetAuth } from './auth/session.ts'
 import Link from './Link.tsx'
 import { navigate, replace, usePathname } from './location.ts'
 import { ROUTES, SECTIONS } from './routes.ts'
@@ -48,12 +49,22 @@ describe('routing', () => {
   // About and Attributions load lazily with their own text (About.test.tsx).
   // So does every Settings page, built or not, in the Settings shell
   // (settings/Settings.test.tsx, Security.test.tsx), System
-  // (System.test.tsx) and System → Logs (Logs.test.tsx).
+  // (System.test.tsx), System → Logs (Logs.test.tsx) and the setup
+  // (setup/Setup.test.tsx). Activity has no line under its h1 (#575;
+  // Activity.test.tsx).
   const PLAIN = ROUTES.filter(
     (r) =>
-      !['dashboard', 'about', 'attributions', 'settings', 'system', 'system-logs', 'networks'].includes(
-        r.id,
-      ) && !r.id.startsWith('settings-'),
+      ![
+        'dashboard',
+        'activity',
+        'about',
+        'attributions',
+        'settings',
+        'system',
+        'system-logs',
+        'networks',
+        'setup',
+      ].includes(r.id) && !r.id.startsWith('settings-'),
   )
   it.each(PLAIN)('renders $path with its heading and title', (route) => {
     go(route.path)
@@ -80,7 +91,6 @@ describe('routing', () => {
   it.each([
     ['/links', '/networks', 'Networks'],
     ['/config', '/settings', 'Settings'],
-    ['/profiles', '/settings/profiles', 'Profiles'],
   ])('redirects %s to %s, replacing the history entry', async (from, to, title) => {
     go(`${from}?x=1#y`)
     const push = vi.spyOn(window.history, 'pushState')
@@ -227,6 +237,71 @@ describe('sidebar', () => {
     expect(() => saveCollapsed(broken, true)).not.toThrow()
   })
 
+  it('ends in three word rows, then Appearance and Collapse as icon buttons (#130)', () => {
+    resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
+    render(<Sidebar />)
+    const tools = document.querySelector('.sidebar-tools')!
+    expect([...tools.children].map((el) => el.textContent)).toEqual(['Display settings', 'About', 'Sign out', ''])
+    const icons = within(tools.querySelector<HTMLElement>('.sidebar-icons')!).getAllByRole('button')
+    // In the Tab order after Sign out: Appearance, then Collapse.
+    expect(icons.map((b) => b.getAttribute('aria-label'))).toEqual(['Appearance: Auto', 'Collapse sidebar'])
+    for (const b of icons) {
+      // The tooltip is the name; no second, different `title`.
+      expect(b).toHaveAttribute('data-tip', b.getAttribute('aria-label')!)
+      expect(b).not.toHaveAttribute('title')
+      expect(b).toHaveClass('tool-button')
+    }
+    const [appearance, collapse] = icons as [HTMLElement, HTMLElement]
+    fireEvent.click(appearance)
+    expect(appearance).toHaveAccessibleName('Appearance: Light')
+    expect(appearance).toHaveAttribute('data-tip', 'Appearance: Light')
+    expect(collapse).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(collapse)
+    expect(collapse).toHaveAttribute('aria-pressed', 'true')
+    expect(collapse).toHaveAccessibleName('Collapse sidebar')
+    expect(document.body.textContent).not.toMatch(/Theme/)
+    resetAuth()
+  })
+
+  it('hides an icon button\'s tooltip on Escape until focus or the pointer leaves (WCAG 1.4.13)', () => {
+    render(<Sidebar />)
+    const collapse = screen.getByTestId('sidebar-toggle')
+    fireEvent.keyDown(collapse, { key: 'Enter' })
+    expect(collapse).toHaveAttribute('data-tip')
+    fireEvent.keyDown(collapse, { key: 'Escape' })
+    expect(collapse).not.toHaveAttribute('data-tip')
+    fireEvent.blur(collapse)
+    expect(collapse).toHaveAttribute('data-tip', 'Collapse sidebar')
+    fireEvent.keyDown(collapse, { key: 'Escape' })
+    fireEvent.pointerLeave(collapse)
+    expect(collapse).toHaveAttribute('data-tip', 'Collapse sidebar')
+  })
+
+  it('hides a hovered icon button\'s tooltip on Escape wherever focus is (WCAG 1.4.13)', () => {
+    render(<Sidebar />)
+    const appearance = screen.getByTestId('theme-toggle')
+    fireEvent.pointerEnter(appearance)
+    expect(appearance).not.toHaveFocus()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(appearance).not.toHaveAttribute('data-tip')
+    fireEvent.pointerLeave(appearance)
+    expect(appearance).toHaveAttribute('data-tip', 'Appearance: Auto')
+    // Not hovered: Escape elsewhere leaves it alone.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(appearance).toHaveAttribute('data-tip', 'Appearance: Auto')
+  })
+
+  it('draws the brand row as tall as the status bar, with its bottom edge (#130)', () => {
+    const css = readFileSync('src/shell.css', 'utf8')
+    const brand = /\n  \.brand \{[^}]*\}/.exec(css)?.[0] ?? ''
+    expect(brand).toContain('height: calc(var(--statusbar-h) + env(safe-area-inset-top));')
+    expect(brand).toContain('border-bottom: 1px solid var(--border);')
+    // Out to both edges of the sidebar, whose own top padding is gone.
+    expect(brand).toContain('margin: 0 calc(-1 * var(--space-2)) var(--space-1);')
+    expect(css).toContain('padding: 0 var(--space-2) max(var(--space-3), env(safe-area-inset-bottom));')
+    expect(css).toMatch(/\.status-bar \{[^}]*height: calc\(var\(--statusbar-h\) \+ env\(safe-area-inset-top\)\);[^}]*border-bottom: 1px solid var\(--border\);/)
+  })
+
   it('gives every nav item a tooltip for the icon rail', () => {
     render(<Sidebar />)
     for (const s of SECTIONS) {
@@ -333,22 +408,23 @@ describe('theme toggle', () => {
   it('starts from the system theme and cycles light → dark → system, persisting it', () => {
     render(<ThemeToggle />)
     const root = document.documentElement
-    const toggle = screen.getByRole('button', { name: 'Theme: System' })
+    const toggle = screen.getByRole('button', { name: 'Appearance: Auto' })
     expect(root.hasAttribute('data-theme')).toBe(false)
-    expect(toggle).toHaveAttribute('title', 'Switch to light theme')
+    // No screen says Theme or System for this setting (#130).
+    expect(toggle).not.toHaveAttribute('title')
 
     fireEvent.click(toggle)
-    expect(toggle).toHaveTextContent('Theme: Light')
+    expect(toggle).toHaveTextContent('Appearance: Light')
     expect(root.dataset.theme).toBe('light')
     expect(window.localStorage.getItem(THEME_KEY)).toBe('light')
 
     fireEvent.click(toggle)
-    expect(toggle).toHaveTextContent('Theme: Dark')
+    expect(toggle).toHaveTextContent('Appearance: Dark')
     expect(root.dataset.theme).toBe('dark')
     expect(window.localStorage.getItem(THEME_KEY)).toBe('dark')
 
     fireEvent.click(toggle)
-    expect(toggle).toHaveTextContent('Theme: System')
+    expect(toggle).toHaveTextContent('Appearance: Auto')
     expect(root.hasAttribute('data-theme')).toBe(false)
     expect(window.localStorage.getItem(THEME_KEY)).toBeNull()
   })
@@ -356,7 +432,7 @@ describe('theme toggle', () => {
   it('restores a saved choice on load', () => {
     window.localStorage.setItem(THEME_KEY, 'dark')
     render(<ThemeToggle />)
-    expect(screen.getByRole('button', { name: 'Theme: Dark' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Appearance: Dark' })).toBeInTheDocument()
     expect(document.documentElement.dataset.theme).toBe('dark')
   })
 
@@ -367,14 +443,14 @@ describe('theme toggle', () => {
       window.localStorage.setItem(THEME_KEY, 'light')
       window.dispatchEvent(new StorageEvent('storage', { key: 'other' }))
     })
-    expect(toggle).toHaveTextContent('Theme: System')
+    expect(toggle).toHaveTextContent('Appearance: Auto')
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: THEME_KEY })))
-    expect(toggle).toHaveTextContent('Theme: Light')
+    expect(toggle).toHaveTextContent('Appearance: Light')
     act(() => {
       window.localStorage.clear()
       window.dispatchEvent(new StorageEvent('storage', { key: null }))
     })
-    expect(toggle).toHaveTextContent('Theme: System')
+    expect(toggle).toHaveTextContent('Appearance: Auto')
   })
 
   it('still switches when storage is unavailable', () => {

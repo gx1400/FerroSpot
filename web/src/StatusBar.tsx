@@ -1,6 +1,6 @@
-import { useCallback, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { loginUrl, useAuth } from './auth/session.ts'
-import { useConnectionLost, useStatusFeed } from './connection.ts'
+import { useConnectionLost, useLink, useStatusFeed } from './connection.ts'
 import { radioName, useCurrentRadio } from './currentRadio.ts'
 import { useDeviceClass } from './deviceClass.ts'
 import { DisplaySettingsButton } from './DisplaySettings.tsx'
@@ -15,6 +15,7 @@ import {
   dmrPill,
   freqPill,
   hostPill,
+  m17Pill,
   ysfPill,
   type DetailRow,
   type ModePill,
@@ -30,6 +31,7 @@ import { useOverflowFold } from './statusBarFold.ts'
 import { barClass, foldedCount, foldOrder, useFullBar, useHiddenPills, type PillId } from './statusBarPrefs.ts'
 import Pill from './tiles/Pill.tsx'
 import LazyLinkControl from './links/LazyLinkControl.tsx'
+import { LazyProgramRadio } from './program/ProgramRadioButton.tsx'
 import StatusChip from './tiles/StatusChip.tsx'
 import ToneIcon from './ToneIcon.tsx'
 
@@ -175,7 +177,7 @@ function Rows({ rows }: { rows: readonly DetailRow[] }) {
   )
 }
 
-type Open = PillId | 'status' | undefined
+type Open = PillId | 'status' | 'program' | undefined
 
 /** Where `useOverflowFold` finds each pill it may fold (#324): only the
  * ones in the bar itself, never those behind the healthy chip (#130). */
@@ -186,15 +188,18 @@ const FOLD_SELECTORS: Record<PillId, string> = {
   modem: '.sb-slots > [data-testid="sb-modem"]',
   dmr: '.sb-slots > [data-pill="dmr"]',
   ysf: '.sb-slots > [data-pill="ysf"]',
+  m17: '.sb-slots > [data-pill="m17"]',
 }
 
 /** The full bar's one quiet chip for what is healthy (#130): *All systems
  * normal*, or how many are while others need a look. A disclosure: hovering
- * with a mouse shows the healthy pills under it, and pressing it (a tap,
- * Enter or Space) keeps them open until pressed again or Escape. */
-function NormalChip({ text, children }: { text: string; children: ReactNode }) {
+ * with a mouse shows the healthy pills under it, and pressing it (a click,
+ * also while open from a hover, a tap, Enter or Space) keeps them open until
+ * pressed again or Escape (#515). */
+function NormalChip({ text, partial, children }: { text: string; partial: boolean; children: ReactNode }) {
   const [pinned, setPinned] = useState(false)
   const [hover, setHover] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const id = useId()
   const expanded = pinned || hover
@@ -206,27 +211,34 @@ function NormalChip({ text, children }: { text: string; children: ReactNode }) {
   const hovering = (on: boolean) => (e: PointerEvent) => {
     if (e.pointerType === 'mouse') setHover(on)
   }
+  // Escape closes the open panel wherever focus is (WCAG 1.4.13), back to
+  // the chip only from inside it. On `window`, so a sheet or the palette
+  // (dialog.ts, on `document`) takes the key first and marks it handled.
+  useEffect(() => {
+    if (!expanded) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      setPinned(false)
+      setHover(false)
+      if (box.current?.contains(document.activeElement)) button.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [expanded])
   return (
-    <div
-      className="sb-normal"
-      onPointerEnter={hovering(true)}
-      onPointerLeave={hovering(false)}
-      onKeyDown={(e) => {
-        if (e.key !== 'Escape' || !expanded) return
-        collapse()
-        button.current?.focus()
-      }}
-    >
+    <div ref={box} className="sb-normal" onPointerEnter={hovering(true)} onPointerLeave={hovering(false)}>
       <button
         ref={button}
         type="button"
         className="sb-pill-button"
         aria-expanded={expanded}
         aria-controls={id}
-        onClick={() => (expanded ? collapse() : setPinned(true))}
+        onClick={() => (pinned ? collapse() : setPinned(true))}
         data-testid="sb-normal"
       >
-        <span className="pill" data-tone="ok">
+        {/* Beside a problem the tick is muted: a success colour next to a
+          * warning reads as "fine" (#130). */}
+        <span className="pill" data-tone="ok" data-partial={partial || undefined}>
           <ToneIcon tone="ok" />
           {text}
         </span>
@@ -262,7 +274,7 @@ export default function StatusBar({
   onSearch: () => void
 }) {
   const feed = useStatusFeed()
-  const model = statusBarModel(feed, useNow(), useConnectionLost())
+  const model = statusBarModel(feed, useNow(), useConnectionLost(), useLink().stale)
   const hidden = useHiddenPills()
   const device = barClass(useDeviceClass(), useFullBar())
   const radio = useCurrentRadio()
@@ -278,9 +290,11 @@ export default function StatusBar({
   const shown = (id: PillId) => !hidden.has(id)
   const host = shown('host') ? hostPill(radioName(radio, s?.host)) : undefined
   const freq = shown('freq') ? freqPill(s?.radio) : undefined
-  const modes = [shown('dmr') && dmrPill(s, WAITING), shown('ysf') && ysfPill(s, WAITING)].filter(
-    (p): p is ModePill => !!p,
-  )
+  const allModes = [dmrPill(s, WAITING), ysfPill(s, WAITING), m17Pill(s)].filter((p): p is ModePill => !!p)
+  const modes = allModes.filter((m) => shown(m.id))
+  // A hidden pill stays out of the bar, but the health pill counts its
+  // problem, so the status sheet lists it while it has one (#514).
+  const listed = (id: PillId, st: Status) => shown(id) || st.tone !== 'ok'
   // What the bar can't show at this size, counted on the health pill.
   const present: PillId[] = [
     ...(freq ? ['freq' as const] : []),
@@ -336,7 +350,10 @@ export default function StatusBar({
         ]),
   ]
   const { problems, normal } = splitHealthy(slotPills)
-  const chipText = normalChipText(normal.length, problems.length + (feedOk ? 0 : 1))
+  // Never *All systems normal* while the health pill isn't healthy: the page
+  // not live, a Stale heartbeat or a hidden pill's problem (#514).
+  const allClear = problems.length === 0 && model.health.tone === 'ok'
+  const chipText = normalChipText(normal.length, allClear)
   const customiseButton = (
     <button type="button" className="button" onClick={customise}>
       Customise status bar
@@ -364,8 +381,8 @@ export default function StatusBar({
             </div>
           ))}
           {[
-            ...(shown('modem') ? [['Modem', model.modem, []] as const] : []),
-            ...modes.map((m) => [m.label, m.status, m.values] as const),
+            ...(listed('modem', model.modem) ? [['Modem', model.modem, []] as const] : []),
+            ...allModes.filter((m) => listed(m.id, m.status)).map((m) => [m.label, m.status, m.values] as const),
             ['Live feed', model.connection, []] as const,
           ].map(([k, st, values]) => (
             <div className="status-row" key={k}>
@@ -386,6 +403,9 @@ export default function StatusBar({
         </div>
       </Sheet>
     )
+  } else if (open === 'program') {
+    // Opened from the frequency sheet, which it replaces: focus returns to the pill.
+    sheet = <LazyProgramRadio onClose={close} />
   } else if (open) {
     const pill = [host, freq, ...modes].find((p) => p?.id === open)
     if (pill) {
@@ -394,7 +414,14 @@ export default function StatusBar({
           <Rows rows={pill.rows} />
           {pill.note && <p className="detail">{pill.note}</p>}
           {(pill.id === 'ysf' || pill.id === 'dmr') && <LazyLinkControl mode={pill.id} />}
-          <div className="sheet-actions">{customiseButton}</div>
+          <div className="sheet-actions">
+            {pill.id === 'freq' && (
+              <button type="button" className="button" aria-haspopup="dialog" onClick={() => setOpen('program')}>
+                {t('program.open')}
+              </button>
+            )}
+            {customiseButton}
+          </div>
         </Sheet>
       )
     }
@@ -425,7 +452,11 @@ export default function StatusBar({
         {model.feedProblem && (
           <StatusPill label={t('statusBar.label.feed')} status={model.feedProblem} testId="sb-feed" />
         )}
-        {chipText && <NormalChip text={chipText}>{normal.map((p) => p.node)}</NormalChip>}
+        {chipText && (
+          <NormalChip text={chipText} partial={!allClear}>
+            {normal.map((p) => p.node)}
+          </NormalChip>
+        )}
         <button
           type="button"
           className="sb-customise"
@@ -464,11 +495,15 @@ export default function StatusBar({
         aria-label="Search, Ctrl K"
         aria-keyshortcuts="Control+K Meta+K"
       >
-        <Icon name="search" />
-        <span className="search-label" aria-hidden="true">
-          Search
-        </span>{' '}
-        <kbd aria-hidden="true">Ctrl K</kbd>
+        {/* The visible field (≥ 1440 px) is as tall as a pill; the button
+          * around it keeps the pointer target (#130). */}
+        <span className="search-box">
+          <Icon name="search" />
+          <span className="search-label" aria-hidden="true">
+            Search
+          </span>{' '}
+          <kbd aria-hidden="true">Ctrl K</kbd>
+        </span>
       </button>
       <SignInButton />
       {sheet}

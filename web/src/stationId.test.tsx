@@ -133,25 +133,28 @@ describe('in the app', () => {
     expect(screen.queryByText(OTHER)).toBeNull()
   })
 
-  it("warns under a network's own ID on Settings → Network logins", async () => {
+  it("warns under a network's own login ID on Settings → Network logins", async () => {
     window.history.replaceState(null, '', '/settings/networks')
     render(<App />)
-    const field = await screen.findByLabelText('Network ID')
+    const select = await screen.findByLabelText('Hotspot suffix (ESSID)')
+    act(() => {
+      fireEvent.change(select, { target: { value: 'custom' } })
+    })
+    const field = screen.getByLabelText('Login ID')
     // BM logs in with 123456701: the station's ID with ESSID 01. The server
     // checks that ID once, as the station's, and BM's field still says so.
     feed(station(check({ id: 1234567, result: 'missing' })))
-    expect(screen.getByText(MISSING)).toBeInTheDocument()
+    const warning = screen.getByText(MISSING).closest('.cfg-warn')!
+    expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(warning.id)
     feed(station(check({ id: 1234567, result: 'ok' }, { id: 7654321, network: 'BM', result: 'missing' })))
     expect(screen.queryByText(MISSING)).toBeNull()
-    // BM's ESSID 310000001 on a station ID, 3100000, that RadioID lists for
-    // another callsign: the station's result, under BM's ID (#452).
+    // A login on another DMR ID: its own warning, never RadioID's as well
+    // (fs-ux's #622 line 13).
     act(() => {
-      fireEvent.change(field, { target: { value: '310000001' } })
+      fireEvent.change(field, { target: { value: '765432101' } })
     })
-    const other = OTHER.replace('1234567', '3100000')
-    expect(screen.queryByText(other)).toBeNull()
-    feed({ dmr_id: 3100000, modem: 'serial', radioid: check({ id: 3100000, result: 'other', listed: 'N0CLL' }) })
-    const warning = screen.getByText(other).closest('.cfg-warn')!
-    expect(field.getAttribute('aria-describedby')?.split(' ')).toContain(warning.id)
+    feed(station(check({ id: 1234567, result: 'ok' }, { id: 7654321, network: 'BM', result: 'missing' })))
+    expect(screen.getByText(/doesn't start with your DMR ID 1234567/)).toBeInTheDocument()
+    expect(screen.queryByText(MISSING.replace('1234567', '7654321'))).toBeNull()
   })
 })

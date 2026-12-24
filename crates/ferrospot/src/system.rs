@@ -86,6 +86,11 @@ pub struct Service {
     pub last_exit: Option<Exit>,
     /// Restarts seen since FerroSpot started.
     pub restarts: u64,
+    /// How the last restart asked for through
+    /// `POST /api/v1/services/{name}/restart` ended (#126); absent before
+    /// the first one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_restart: Option<crate::app::restart::Last>,
 }
 
 /// Space on the filesystem that holds `/data`.
@@ -148,6 +153,9 @@ pub struct HostFileRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub services: Vec<Service>,
+    /// Restarts waiting for a call to end (#179), as in `/api/v1/services`;
+    /// a restart asked for on the System page has job `restart` (#126).
+    pub waiting: Vec<crate::apply::idle::Wait>,
     pub resources: Resources,
     pub hostfiles: Vec<HostFileRow>,
 }
@@ -266,6 +274,7 @@ pub fn services(
                 for_secs: s.for_secs,
                 last_exit: status.and_then(|st| Exit::from_wstat(st.wstat)),
                 restarts: restarts.get(s.name).copied().unwrap_or_default(),
+                last_restart: None,
             }
         })
         .collect()
@@ -289,8 +298,13 @@ pub fn report(state: &State, now_unix: u64) -> Report {
     metrics::global().sample_services(&statuses);
     let p = process::read(Path::new("/proc/self"));
     let paths = &state.paths;
+    let mut services = services(scan_dir, &paths.rendered_dir, now_unix, &statuses);
+    for s in &mut services {
+        s.last_restart = state.restarts.last(s.name);
+    }
     Report {
-        services: services(scan_dir, &paths.rendered_dir, now_unix, &statuses),
+        services,
+        waiting: state.feed.waits().list(),
         resources: Resources {
             cpu_seconds: p.cpu_seconds,
             rss_bytes: p.rss_bytes,

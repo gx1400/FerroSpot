@@ -1,0 +1,49 @@
+RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY
+3100000,XX0AA,Test,One,Town,,United States
+3100001,XX0AB,Test,Two,Town,,United States
+3100002,XX0AC,Test,Three,"Town, North",,United States
+3100003,XX0AD,Test,Four,Town,,United States
+3100004,XX0AE,Test,Five,Town,,United States
+3192576,XX0BA,Test,One,Town,,United States
+3192577,XX0BB,Test,Two,Town,,United States
+3192578,XX0BC,Test,Three,Town,,United States
+3192579,XX0BD,Test,Four,Town,,United States
+3192580,XX0BE,Test,Five,Town,,United States
+2340001,XX1AA,Test,One,Town,,United Kingdom
+2340002,XX1AB,Test,Two,Town,,United Kingdom
+2340003,XX1AC,Test,Three,Town,,United Kingdom
+2340004,XX1AD,Test,Four,Town,,United Kingdom
+2340005,XX1AE,Test,Five,Town,,United Kingdom
+234123,XX1RP,Repeater,,Town,,United Kingdom
+2620000,XX2AA,Test,One,Town,,Germany
+2620001,XX2AB,Test,Two,Town,,Germany
+2620002,XX2AC,Test,Three,Town,,Germany
+2620003,XX2AD,Test,Four,Town,,Germany
+2620004,XX2AE,Test,Five,Town,,Germany
+2130001,XX3AA,Test,One,Town,,Andorra
+2130002,XX3AB,Test,Two,Town,,Andorra
+2130003,XX3AC,Test,Three,Town,,Andorra
+2130004,XX3AD,Test,Four,Town,,Andorra
+2130005,XX3AE,Test,Five,Town,,Andorra
+2220001,XX4AA,Test,One,Town,,Italy
+2220002,XX4AB,Test,Two,Town,,Italy
+2220003,XX4AC,Test,Three,Town,,Italy
+2220004,XX4AD,Test,Four,Town,,Italy
+2220005,XX4AE,Test,Five,Town,,Italy
+5300001,XX5AA,Test,One,Town,,New Zealand
+5300002,XX5AB,Test,Two,Town,,New Zealand
+5300003,XX5AC,Test,Three,Town,,New Zealand
+5300004,XX5AD,Test,Four,Town,,New Zealand
+5300005,XX5AE,Test,Five,Town,,New Zealand
+4540001,XX6AA,Test,One,Town,,Hong Kong
+4540002,XX6AB,Test,Two,Town,,Hong Kong
+4540003,XX6AC,Test,Three,Town,,Hong Kong
+4540004,XX6AD,Test,Four,Town,,China
+4540005,XX6AE,Test,Five,Town,,China
+5050001,XX7AA,Test,One,Town,,Australia
+5050002,XX7AB,Test,Two,Town,,Australia
+5050003,XX7AC,Test,Three,Town,,Australia
+5050004,XX7AD,Test,Four,Town,,Australia
+1234567,XX8AA,Test,One,Town,,
+0123456,XX8AB,Test,Two,Town,,Germany
+12345a7,XX8AC,Test,Three,Town,,Germany

@@ -161,6 +161,25 @@ describe('the feed history', () => {
     expect(callHistory.get().knownSince).toBeUndefined()
   })
 
+  it("hands on the server's minute counters, kept across later snapshots (#130)", () => {
+    const stop = callHistory.subscribe(() => {})
+    FakeEventSource.last!.emit('open')
+    expect(callHistory.get().counts).toBeUndefined()
+    const before = Date.now()
+    FakeEventSource.last!.emit('snapshot', {
+      status: { connected: true, services: {}, last_heard: [makeCall(10)] },
+      history: { calls: [makeCall(10)], minutes: [{ t: 120, calls: 1, modes: { DMR: 1 } }] },
+    })
+    const counts = callHistory.get().counts!
+    expect(counts.minutes).toEqual([{ t: 120_000, modes: { DMR: 1 } }])
+    expect(counts.at).toBeGreaterThanOrEqual(before)
+    // A later snapshot without a history keeps them.
+    FakeEventSource.last!.emit('snapshot', { status: { connected: true, services: {}, last_heard: [makeCall(5)] } })
+    expect(callHistory.get().counts).toBe(counts)
+    stop()
+    expect(callHistory.get().counts).toBeUndefined()
+  })
+
   it('starts from the server history the stream sends (#146)', () => {
     const stop = callHistory.subscribe(() => {})
     const latest = makeCall(10)

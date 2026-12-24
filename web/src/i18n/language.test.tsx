@@ -176,8 +176,10 @@ describe('start-up and LocaleRoot', () => {
 describe('the language picker', () => {
   it('lists Automatic and every language in its own name with its coverage', () => {
     render(<LanguageSetting />)
-    const group = screen.getByRole('group', { name: 'Language' })
-    expect(group).toHaveAccessibleDescription(/at least 80% translated/)
+    expect(screen.getByRole('group', { name: 'Language' })).toBeInTheDocument()
+    // Why Automatic may stay English is behind the (i) (#572).
+    fireEvent.click(screen.getByRole('button', { name: 'About Language' }))
+    expect(screen.getByText(/at least 80% translated/)).toBeInTheDocument()
     expect(screen.getByRole('radio', { name: 'Automatic' })).toBeChecked()
     expect(screen.getByRole('radio', { name: 'English' })).not.toBeChecked()
     expect(screen.getByRole('radio', { name: 'Deutsch (12% translated)' })).toBeInTheDocument()

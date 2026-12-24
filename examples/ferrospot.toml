@@ -85,8 +85,9 @@ enabled = true
 # enabled = true
 # url = "https://radioid.net/static/user.csv"
 
-# Talkgroup names for a Nextion on screen layout 3 (groups.txt): downloaded
-# from BrandMeister once a week, only while DMR and such a screen are on.
+# Talkgroup names (groups.txt) for a Nextion on screen layout 3 and the web's
+# DMR link control: downloaded from BrandMeister once a week, only while DMR
+# is on with such a screen or a BrandMeister network.
 # These are the defaults; see docs/hostfiles.md.
 # [hostfiles.talkgroups]
 # enabled = true
@@ -112,6 +113,16 @@ enabled = true
 # min_fix = "3d"                # "2d" | "3d"
 # location_precision = "grid6"  # what visitors see: exact | grid6 | grid4 | off
 # sky_card = false              # optional Satellites card on the dashboard
+
+# APRS-IS (#236, docs/aprs.md): FerroSpot's own connection to the public,
+# archived APRS-IS network. For now it logs in receive-only and sends no
+# packets. Off by default; these are the other defaults.
+# [aprs]
+# enabled = true
+# server = "rotate.aprs2.net"   # any APRS-IS server, no proxy
+# port = 14580
+# tls = false                   # only for a server that offers TLS on port
+# filter = ""                   # server filter, e.g. "r/38.6/-90.2/50"
 
 # Update check on the About page (decision 49): asks GitHub directly, only
 # when you press "Check for updates", or once a day with check_daily. These

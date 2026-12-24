@@ -16,12 +16,12 @@
 # source while the pin is stale (an upstream bump not yet published).
 # G4KLX_FROM=source compiles the submodules here instead (local/dev builds).
 ARG G4KLX_FROM=prebuilt
-ARG G4KLX_IMAGE=ghcr.io/gx1400/ferrospot-g4klx:7147298a18660c5d65d32c43@sha256:ccf86f67cc1c07b5a29d79273208684e7d6d78214375cb76485d39130dd53590
+ARG G4KLX_IMAGE=ghcr.io/gx1400/ferrospot-g4klx:af48c10833a20e7c359a32af@sha256:b3e8c8c6ad621c36ef58e386ba5e7197721b2e306c12f2d882b822300dd95203
 
 FROM --platform=$BUILDPLATFORM docker.io/tonistiigi/xx:1.10.0@sha256:40fe21f44bb8cddf1eb1226db190d0a984118f62ee02a91b77d99448d28264a6 AS xx
 
 # --- Web UI (platform independent) ------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-fund --no-audit
@@ -33,7 +33,7 @@ RUN npm run build
 
 # --- ferrospot (Rust), cross-compiled -------------------------------------
 # Tools for the build host, before TARGETPLATFORM, so all platforms share them.
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS rust-tools
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS rust-tools
 COPY --from=xx / /
 RUN apt-get update \
  && apt-get install -y --no-install-recommends clang lld \
@@ -81,7 +81,7 @@ RUN set -e; \
 # cargo-about, pinned by version and checksum (the release binaries for both
 # build hosts; the one for this host is used), lists the crates in the
 # binaries with their licence texts (about.toml). Runs beside the compile.
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS notices
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS notices
 ARG CARGO_ABOUT_VERSION=0.9.3
 ADD --checksum=sha256:3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 \
     https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/about/
@@ -103,7 +103,7 @@ RUN cargo fetch --locked \
  && cargo about generate --locked --fail --format json -o /about.json
 
 # The notices in the format the About page reads (scripts/third-party-notices.mjs).
-FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.0-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS notices-json
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS notices-json
 ARG CARGO_ABOUT_VERSION=0.9.3
 COPY scripts/third-party-notices.mjs /src/
 COPY --from=notices /about.json /src/
@@ -112,7 +112,7 @@ RUN CARGO_ABOUT_VERSION="${CARGO_ABOUT_VERSION}" node /src/third-party-notices.m
 
 # --- Go toolchain for m17-gateway (decision 51), on the build host ---------
 # Its FROM line is an input of the artifact's tag hash too (g4klx-pin.sh).
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS go
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go
 # m17-gateway's Go modules, fetched here (this image has the CA roots; the
 # g4klx-source stage doesn't). go.sum pins every module's hash, and the build
 # below runs offline from this cache. The go.mod/go.sum are container/m17's:
@@ -126,7 +126,7 @@ RUN GOMODCACHE=/go-mod GOFLAGS=-mod=readonly GOTOOLCHAIN=local go -C /m17 mod do
 FROM --platform=$BUILDPLATFORM docker.io/library/debian:trixie-20261123-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS g4klx-source
 COPY --from=xx / /
 RUN apt-get update \
- && apt-get install -y --no-install-recommends clang lld llvm make nlohmann-json3-dev \
+ && apt-get install -y --no-install-recommends clang lld llvm make nlohmann-json3-dev patch \
  && rm -rf /var/lib/apt/lists/*
 ARG TARGETPLATFORM
 # libcurl4-openssl-dev only for DStarGateway's <curl/curl.h>: it links a stub
@@ -135,6 +135,13 @@ RUN xx-apt-get install -y --no-install-recommends libc6-dev libstdc++-14-dev lib
       libcurl4-openssl-dev libboost-dev
 COPY upstream /src
 COPY container/m17/go.mod container/m17/go.sum /src/m17/
+# FerroSpot's source patches for m17-gateway (container/m17/README.md), in
+# name order. --fuzz=0: a patch that no longer fits the pinned commit exactly
+# fails the build.
+COPY container/m17/patches /usr/local/lib/g4klx/m17-patches
+RUN for p in /usr/local/lib/g4klx/m17-patches/*.patch; do \
+      echo "m17: applying ${p##*/}" && patch -d /src/m17 -p1 --fuzz=0 < "$p" || exit 1; \
+    done
 COPY container/build-g4klx.sh /usr/local/lib/g4klx/build-g4klx.sh
 COPY container/oled /usr/local/lib/g4klx/oled
 # Submodule commits, passed in by CI (`git submodule status`).
@@ -158,20 +165,27 @@ RUN mkdir -p /out/usr/local/share/ferrospot \
 # m17-gateway (jancona/m17, Apache-2.0, decision 51, #274) from the pinned
 # submodule: pure Go, so CGO off and Go's own cross-compiler for the target.
 # -trimpath and an empty build ID keep the binary reproducible. Its voice
-# clips (link announcements, /INFO) and licence come along.
+# clips (link announcements, /INFO) and licence come along, with
+# FerroSpot's patches as the notice of changed source (Apache-2.0 §4(b)).
+# The patches' own tests (gateway commands, echo) run first, on the build
+# host: a patch that applies but no longer works fails the build.
 COPY --from=go /usr/local/go /usr/local/go
 COPY --from=go /go-mod /tmp/go-mod
 ARG TARGETARCH
 ARG TARGETVARIANT
 ARG M17_REF=unknown
-RUN PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off \
-    GOCACHE=/tmp/go-cache GOMODCACHE=/tmp/go-mod CGO_ENABLED=0 GOOS=linux \
-    GOARCH="${TARGETARCH}" GOARM="${TARGETVARIANT#v}" \
+RUN export PATH="/usr/local/go/bin:$PATH" GOTOOLCHAIN=local GOFLAGS=-mod=readonly GOPROXY=off \
+    GOCACHE=/tmp/go-cache GOMODCACHE=/tmp/go-mod CGO_ENABLED=0 \
+ && go -C /src/m17/cmd/m17-gateway test -count=1 \
+      -run '^Test(CommandFor|OpenRTXAddresses|Echo|Info(Packet)?StaysLocal)' . \
+ && GOOS=linux GOARCH="${TARGETARCH}" GOARM="${TARGETVARIANT#v}" \
     go -C /src/m17/cmd/m17-gateway build -trimpath -ldflags="-s -w -buildid=" \
       -o /out/usr/local/bin/m17-gateway . \
  && mkdir -p /out/usr/local/share/m17-gateway /out/usr/share/doc/m17-gateway \
  && cp -R /src/m17/cmd/m17-gateway/audio /out/usr/local/share/m17-gateway/audio \
  && cp /src/m17/LICENSE /out/usr/share/doc/m17-gateway/LICENSE \
+ && mkdir /out/usr/share/doc/m17-gateway/patches \
+ && cp /usr/local/lib/g4klx/m17-patches/*.patch /out/usr/share/doc/m17-gateway/patches/ \
  && printf '%s\n' "m17=${M17_REF}" >> /out/usr/local/share/ferrospot/g4klx-build-info \
  && rm -rf /tmp/go-cache /tmp/go-mod
 

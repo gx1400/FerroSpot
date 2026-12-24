@@ -1,5 +1,5 @@
 // `/activity` (#39, docs/ux.md "Page map"): every call the history holds
-// (activity/history.ts), with callsign search, mode, target, RF/Net and time
+// (activity/history.ts), with callsign search, mode, target, RF/Network and time
 // range filters, a heartbeat bar of what matches, and a detail sheet per
 // call. The list is windowed (activity/virtual.ts) and turns into cards on
 // narrow screens (CSS container query), with no sideways scroll. Noise
@@ -8,6 +8,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
 import CallDetail, { LateEntry } from '../activity/CallDetail.tsx'
+import CallsHead from '../activity/CallsHead.tsx'
 import {
   callFilter,
   filterOptions,
@@ -32,10 +33,9 @@ import { pageScroller, useDeviceClass } from '../deviceClass.ts'
 import type { Call } from '../feed.ts'
 import { t } from '../i18n/index.ts'
 import Icon from '../icons.tsx'
-import { callDuration, callKeys, callMode, callNote, callSource, isActive } from '../format.ts'
+import { callDuration, callKeys, callMode, callNote, isActive } from '../format.ts'
 import { thresholdText, useClock, useDisplayPrefs, windowMs, WINDOWS } from '../prefs/display.ts'
 import { currentPath, replace, useSearch } from '../location.ts'
-import { ROUTES } from '../routes.ts'
 import Sheet from '../Sheet.tsx'
 import { direction } from '../statusBar.ts'
 import { useMinute, useNow } from '../ticker.ts'
@@ -44,6 +44,7 @@ import Callsign from '../tiles/Callsign.tsx'
 import LookupLink from '../tiles/LookupLink.tsx'
 import ModeTag from '../tiles/ModeTag.tsx'
 import Skeleton from '../tiles/Skeleton.tsx'
+import Source from '../tiles/Source.tsx'
 import StatusChip from '../tiles/StatusChip.tsx'
 import './activity.css'
 
@@ -54,10 +55,8 @@ interface Row {
   count?: number
 }
 
-const SUMMARY = ROUTES.find((r) => r.id === 'activity')!.summary
-
 /** Row height until the first row is measured (CSS sets the real one). */
-const DEFAULT_ROW_PX = 48
+const DEFAULT_ROW_PX = 44
 
 export default function Activity() {
   // The dashboard's stream carries only the latest calls; this page asks
@@ -117,7 +116,7 @@ export default function Activity() {
         </h1>
         {stale && <StatusChip tone="warn" text="Not live: last known values" testId="not-live" />}
       </div>
-      <p className="page-summary">{SUMMARY}</p>
+      {/* No line under the h1 (#575). */}
       <FilterBar filters={filters} calls={history.calls} kerchunkS={prefs.kerchunkS} onChange={setFilters} />
       {!history.ready && history.stream !== 'error' ? (
         <div aria-busy="true">
@@ -127,11 +126,14 @@ export default function Activity() {
         <p className="empty">Calls show here once the live feed reconnects.</p>
       ) : (
         <>
-          <HeartbeatBar calls={matchedCalls} knownSince={history.knownSince} />
+          {/* One count line (#575): the bar's own count is its text for
+              screen readers only. */}
+          <HeartbeatBar calls={matchedCalls} knownSince={history.knownSince} quiet />
           <p className="activity-count" role="status" data-testid="activity-count">
             {resultSummary(kept.length, rows.length, isNarrowed(filters), {
               hidden: matched.length - kept.length,
               stations: filters.stations ? shown.length : undefined,
+              window: prefs.window,
             })}
           </p>
           {rows.length === 0 ? (
@@ -335,6 +337,7 @@ function CallList({
   // tablets, <main> on a desktop (decision 76).
   const device = useDeviceClass()
   const hint = useId()
+  const head = useId()
   const [view, setView] = useState({ top: 0, height: window.innerHeight })
   const [rowH, setRowH] = useState(DEFAULT_ROW_PX)
   // The focused row by its call's key, and where it was: calls arriving at
@@ -421,19 +424,12 @@ function CallList({
       <p id={hint} className="visually-hidden">
         Use the arrow keys, Page Up, Page Down, Home and End to move between calls, and Enter to open one.
       </p>
-      <div className="activity-head" aria-hidden="true">
-        <span>Time</span>
-        <span>Callsign</span>
-        <span>Mode</span>
-        <span>Target</span>
-        <span>Source</span>
-        <span className="activity-head-dur">Duration</span>
-      </div>
+      <CallsHead id={head} className="activity-head" />
       <ul
         ref={list}
         className="activity-list"
         aria-label="Calls, newest first"
-        aria-describedby={hint}
+        aria-describedby={`${head} ${hint}`}
         data-testid="activity-list"
         style={{ height: win.height }}
         onKeyDown={onKeyDown}
@@ -515,9 +511,12 @@ const ActivityRow = memo(function ActivityRow({
         <span className="arow-who">
           <Callsign callsign={call.from} id={call.from_id} name={call.name} />
           {row.count !== undefined && row.count > 1 && <StationCount count={row.count} />}
+        </span>
+        {/* A column of its own, so a long callsign never runs into them (#130). */}
+        <span className="arow-badges">
           {call.late_entry && <LateEntry />}
           {note && (
-            <span className="badge call-note" data-tone="warn">
+            <span className="badge call-note" data-tone="warn" title={note}>
               <ToneIcon tone="warn" />
               <span className="arow-note-text">{note}</span>
             </span>
@@ -531,7 +530,7 @@ const ActivityRow = memo(function ActivityRow({
           <bdi className="mono">{call.to}</bdi>
         </span>
         <span className="arow-src">
-          <span className="src-chip">{callSource(call)}</span>
+          <Source call={call} />
         </span>
         <span className="arow-dur">
           {onAir ? (

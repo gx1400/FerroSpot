@@ -110,7 +110,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect((await card.boundingBox())!.height).toBeLessThan(FOLDED_MAX)
         await expect(card.locator('.tile-body')).toHaveAttribute('inert', '')
       }
-      await expect(page.getByRole('region', { name: 'Radio' }).getByTestId('radio-pills')).toContainText('MHz')
+      const radio = page.getByRole('region', { name: 'Radio', exact: true })
+      await expect(radio.getByTestId('radio-pills')).toContainText('MHz')
       await expect.poll(() => worstGap(page)).toBeLessThanOrEqual(20)
     })
 
@@ -149,7 +150,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await tabs.nth(index).click()
         await expect(tabs.nth(index)).toHaveAttribute('aria-selected', 'true')
         const pageEl = page.locator(`#dash-page-${index}`)
-        const radio = pageEl.getByRole('region', { name: 'Radio' })
+        const radio = pageEl.getByRole('region', { name: 'Radio', exact: true })
         // Let the page finish snapping into place before clicking in it.
         await expect(radio).toBeInViewport({ ratio: 1 })
         await expect(pageEl).not.toHaveAttribute('inert')

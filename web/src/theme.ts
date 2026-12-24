@@ -4,6 +4,7 @@
 // `light-dark()` token follows. `public/theme-init.js` applies the stored
 // choice before the first paint; keep its key and values in step with this file.
 import { useEffect, useState } from 'react'
+import { t, type MessageKey } from './i18n/index.ts'
 import { createPref, usePref } from './prefs/store.ts'
 
 export type ThemePref = 'system' | 'light' | 'dark'
@@ -12,11 +13,11 @@ export const THEME_KEY = 'ferrospot.theme'
 
 const NEXT: Record<ThemePref, ThemePref> = { system: 'light', light: 'dark', dark: 'system' }
 
-const LABEL: Record<ThemePref, string> = {
-  system: 'System',
-  light: 'Light',
-  dark: 'Dark',
-}
+const LABEL = {
+  system: 'display.theme.system',
+  light: 'display.theme.light',
+  dark: 'display.theme.dark',
+} as const satisfies Record<ThemePref, MessageKey>
 
 /** A stored value, or `system` for anything missing or unknown. */
 export function parseThemePref(stored: string | null | undefined): ThemePref {
@@ -29,7 +30,7 @@ export function nextThemePref(pref: ThemePref): ThemePref {
 }
 
 export function themeLabel(pref: ThemePref): string {
-  return LABEL[pref]
+  return t(LABEL[pref])
 }
 
 /** Set or clear `data-theme`; `system` leaves it to `prefers-color-scheme`. */

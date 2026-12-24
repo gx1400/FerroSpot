@@ -32,6 +32,10 @@ region = "itu2"
 [m17]
 enabled = true
 # callsign = "N0CALL H"                  # default: station.callsign
-reflector = "M17-M17"                    # a name from M17Hosts.txt; leave out for RF only
-module = "C"
-announce_links = true
+# Receive only for now: transmitting on this shield is still untested (#278),
+# and FerroSpot can't yet switch m17-gateway's transmitter off (#279). So this
+# example links no reflector and announces nothing. Check the "M17 Project
+# SX1255 shield" section of docs/host-prep.md before you add these:
+# reflector = "M17-M17"                  # a name from M17Hosts.txt
+# module = "C"
+announce_links = false

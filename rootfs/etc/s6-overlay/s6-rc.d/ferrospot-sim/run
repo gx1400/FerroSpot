@@ -2,8 +2,11 @@
 # Simulated hotspot traffic on the embedded broker (dev/test only).
 # FSP_SIMULATOR=1 enables it; FSP_SIM_SEED picks the traffic pattern,
 # FSP_SIM_SPEED speeds it up (screenshots use 4), FSP_SIM_SCENARIO
-# (read by ferrospot-sim itself) adds network-auth-failure or modem-fault.
-# Pair it with a null-modem config (examples/simulator.toml).
+# (read by ferrospot-sim itself) adds network-auth-failure or modem-fault,
+# or picks m17 (an M17 SX1255 hotspot through m17-gateway).
+# Pair it with a null-modem config (examples/simulator.toml); for m17, with a
+# station whose modem.kind is sx1255 (examples/sx1255.toml), or the feed
+# ignores m17-gateway's traffic.
 if [ "${FSP_SIMULATOR:-0}" != 1 ]; then
 	exec sleep infinity
 fi

@@ -147,9 +147,17 @@ export async function waitForLoaded(page: Page, timeout = 60_000) {
  * see the page as people do, not its skeleton. */
 export async function waitForRouteData(page: Page, route: Route) {
   if (route.path === '/') await waitForCalls(page, 3)
+  else if (route.path === '/setup') await expect(page.locator('#setup-step-title')).toBeVisible({ timeout: 15_000 })
   else if (route.path === '/activity') await waitForActivity(page, 3)
   else if (route.path === '/system/logs') await waitForLogs(page, 1)
   else if (route.path.startsWith('/about')) await waitForLoaded(page)
+}
+
+/** Keep a signed-in tab on the dashboard of an instance with no config or
+ * a broken one: the dashboard sends each tab to the setup once (#127,
+ * setup.e2e.ts), and this marks the trip as made. Call before `goto`. */
+export async function stayOnDashboard(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem('ferrospot.setup.redirected', '1'))
 }
 
 /** Record a number on the test so it shows in the HTML and JSON reports. */

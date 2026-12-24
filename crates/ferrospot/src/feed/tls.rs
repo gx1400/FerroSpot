@@ -84,6 +84,13 @@ impl Tunnel {
     pub fn take_error(&self) -> Option<String> {
         self.last_error.lock().ok()?.take()
     }
+
+    /// Whether a connection has failed, without taking the error: a test
+    /// waits for it before checking what takes precedence (#590).
+    #[cfg(test)]
+    pub fn has_error(&self) -> bool {
+        self.last_error.lock().is_ok_and(|e| e.is_some())
+    }
 }
 
 impl Drop for Tunnel {

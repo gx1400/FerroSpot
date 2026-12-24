@@ -78,13 +78,13 @@
 }
 
 .auth-field label {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   font-size: var(--text-sm);
 }
 
 .auth-field input {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   padding: 0 var(--space-3);
   box-sizing: border-box;
   border: 1px solid var(--border-control);
@@ -128,8 +128,8 @@
  * screens, 24 px with a mouse (#339; they were one 18 px line). */
 .auth-help summary {
   box-sizing: border-box;
-  min-height: 2.75rem;
-  padding-block: 0.75rem;
+  min-height: var(--target-touch);
+  padding-block: var(--space-3);
   cursor: pointer;
   color: var(--accent);
   font-size: var(--text-sm);
@@ -138,7 +138,7 @@
 
 @media (pointer: fine) {
   .auth-help summary {
-    min-height: 1.5rem;
+    min-height: var(--target-min);
     padding-block: 0.15rem;
   }
 }
@@ -164,7 +164,7 @@
   align-items: center;
   gap: var(--space-1);
   /* A 44 px touch target (NFR-11). */
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   color: var(--accent);
   font-size: var(--text-sm);
   font-weight: 500;

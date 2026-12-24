@@ -256,6 +256,7 @@ mod tests {
             rssi_dbm: None,
             state: "start".into(),
             late_entry: false,
+            position: None,
         }
     }
 

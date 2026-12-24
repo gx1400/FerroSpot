@@ -332,3 +332,91 @@ async fn wait_idle_follows_the_server_over_http() {
     );
     assert!(out.ends_with("the call ended\n"), "{out}");
 }
+
+const MODEM_OPEN: &[u8] = br#"{"Modem":{"timestamp":"t1","open":true,"protocol":2}}"#;
+const MODEM_CLOSED: &[u8] = br#"{"Modem":{"timestamp":"t2","open":false}}"#;
+
+/// `modem_open` (#190): to loopback, with the serial modem of FULL.
+#[tokio::test]
+async fn health_reports_the_modem_to_loopback() {
+    let rig = Rig::new("idle-modem", Duration::from_secs(30), |s| {
+        s.auth.set_anonymous_view(false);
+    });
+    let local = || health_from(&rig, [127, 0, 0, 1]);
+    assert_eq!(local().await["modem_open"], serde_json::Value::Null);
+    assert!(local().await.get("modem_open").is_some());
+    rig.feed.apply("mmdvm-host", MODEM_OPEN, "t1");
+    assert_eq!(local().await["modem_open"], true);
+    rig.feed.apply("mmdvm-host", MODEM_CLOSED, "t2");
+    assert_eq!(local().await["modem_open"], false);
+    let remote = health_from(&rig, [192, 168, 1, 9]).await;
+    assert!(remote.get("modem_open").is_none(), "{remote}");
+    // No serial modem configured: nothing to check.
+    rig.feed.set_config(None);
+    assert!(local().await.get("modem_open").is_none());
+}
+
+/// No `modem_open` with an external broker (#190): the feed can't ask
+/// MMDVM-Host for the modem there, so a missed report would stay `null`.
+#[tokio::test]
+async fn health_leaves_the_modem_out_with_an_external_broker() {
+    let rig = Rig::new("idle-modem-ext", Duration::from_secs(30), |s| {
+        s.auth.set_anonymous_view(false);
+        let external = ferrospot_config::model::Mqtt::External {
+            host: "broker.lan".into(),
+            port: 1883,
+            username: None,
+            password: None,
+            topic_prefix: None,
+            tls: false,
+            tls_port: None,
+            ca_file: None,
+        };
+        s.broker
+            .send_replace(Some(BrokerTarget::from_config(&external, 1883, None)));
+    });
+    let local = || health_from(&rig, [127, 0, 0, 1]);
+    // FULL's serial modem is configured, yet nothing to wait for.
+    assert!(
+        rig.feed
+            .snapshot()
+            .station
+            .is_some_and(|s| s.modem == "serial")
+    );
+    let answer = local().await;
+    assert!(answer.get("modem_open").is_none(), "{answer}");
+    assert!(answer.get("busy").is_some(), "{answer}");
+    rig.feed.apply("mmdvm-host", MODEM_OPEN, "t1");
+    assert!(local().await.get("modem_open").is_none());
+}
+
+/// `ferrospot --health-check` against the real server over TCP.
+#[tokio::test]
+async fn health_check_follows_the_modem_over_http() {
+    let rig = Rig::new("idle-hc", Duration::from_secs(30), |s| {
+        s.auth.set_anonymous_view(false);
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = rig.app.clone();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    // Not open yet: the check waits for it.
+    let waiting = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        let rc = crate::healthcheck::run(addr, &mut out);
+        (rc, String::from_utf8(out).unwrap())
+    });
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    rig.feed.apply("mmdvm-host", MODEM_OPEN, "t1");
+    assert_eq!(
+        waiting.await.unwrap(),
+        (0, "healthy, the modem is open\n".to_owned())
+    );
+}

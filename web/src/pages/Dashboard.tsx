@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react'
+import { useAvailableCards } from '../dashboard/availability.ts'
+import FirstStart from '../dashboard/FirstStart.tsx'
 import { LiveCard } from '../dashboard/live.tsx'
-import SatellitesSlot from '../gps/SatellitesSlot.tsx'
-import { useSatellitesShown } from '../gps/shown.ts'
+import { migrateSatellitesPref } from '../dashboard/migrate.ts'
 import { t } from '../i18n/index.ts'
-import { focusAfterHide } from '../dashboard/editFocus.ts'
+import { focusAfterHide, focusAfterShow } from '../dashboard/editFocus.ts'
 import { useMasonry } from '../dashboard/masonry.ts'
 import { applyTileBounds, clearTileBounds, measureSlot, onTileScroll, tileBounds, type SlotSize } from '../dashboard/tileScroll.ts'
 import {
+  CARD_IDS,
   CARDS,
   defaultLayout,
   defaultPaged,
@@ -20,6 +22,7 @@ import {
   moveToPage,
   packHeight,
   packPages,
+  pageLabel,
   saveLayout,
   savePage,
   savePaged,
@@ -32,8 +35,10 @@ import {
   type Variant,
 } from '../dashboard/layout.ts'
 import { layoutChanged, useLayoutSync } from '../dashboard/layoutSync.ts'
-import { reducedMotion, useDeviceClass, useTallWide } from '../deviceClass.ts'
+import { reducedMotion, useDeviceClass, useTallWide, type DeviceClass } from '../deviceClass.ts'
+import { list } from '../format.ts'
 import Icon, { type IconName } from '../icons.tsx'
+import SetupEntry from '../setup/entry.tsx'
 
 /** Draws one card, each inside its own error boundary (TileBoundary): a fault
  * in one card leaves the others up; the page's ErrorBoundary (App.tsx) is the
@@ -67,11 +72,14 @@ interface Said {
   text: string
 }
 
-/** Hiding a card in edit mode takes its *Hide* button with it: once the new
- * layout is drawn, the keyboard focus it had moves on (`focusAfterHide`), and
- * the status line says where the card went, until edit mode ends. `toolbar` is
- * the Toolbar's root. */
-function useHide(toolbar: RefObject<HTMLDivElement | null>, editing: boolean) {
+/** Where the focus goes once the new layout is drawn. */
+type Refocus = { hid: CardId; order: readonly CardId[] } | { shown: CardId; chips: readonly CardId[] }
+
+/** Hiding a card in edit mode takes its *Hide* button with it, and showing one
+ * takes its *Show* chip: once the new layout is drawn, the keyboard focus it
+ * had moves on (`focusAfterHide`, `focusAfterShow`), and the status line says
+ * what happened, until edit mode ends. `toolbar` is the Toolbar's root. */
+function useEditFocus(toolbar: RefObject<HTMLDivElement | null>, editing: boolean) {
   const [said, setSaid] = useState<Said>({ n: 0, text: '' })
   // Each edit session starts silent: the last one's message isn't new news.
   const [was, setWas] = useState(editing)
@@ -79,28 +87,42 @@ function useHide(toolbar: RefObject<HTMLDivElement | null>, editing: boolean) {
     setWas(editing)
     if (!editing && said.text !== '') setSaid({ n: said.n, text: '' })
   }
-  const refocus = useRef<{ card: CardId; order: readonly CardId[] } | null>(null)
+  const refocus = useRef<Refocus | null>(null)
   useLayoutEffect(() => {
     const want = refocus.current
     refocus.current = null
     // Only focus that fell to the page: a click elsewhere keeps its place.
-    if (want && document.activeElement === document.body) focusAfterHide(toolbar.current?.parentElement, want.card, want.order)
+    if (!want || document.activeElement !== document.body) return
+    const scope = toolbar.current?.parentElement
+    if ('hid' in want) focusAfterHide(scope, want.hid, want.order)
+    else focusAfterShow(scope, want.shown, want.chips)
   })
+  // Hides and adds are counted apart, so every other one of each kind gets
+  // the no-break space: the same words twice are a change either way.
+  const counts = useRef({ hid: 0, shown: 0 })
+  const say = (kind: 'hid' | 'shown', text: string) => setSaid({ n: ++counts.current[kind], text })
   /** `order`: the cards as drawn before `card` was hidden. */
   const hid = (card: CardId, order: readonly CardId[]) => {
-    refocus.current = { card, order }
-    const text = t('dashboard.edit.hidden', { card: CARDS[card].title })
-    setSaid((s) => ({ n: s.n + 1, text }))
+    refocus.current = { hid: card, order }
+    say('hid', t('dashboard.edit.hidden', { card: CARDS[card].title }))
   }
-  return { said, hid }
+  /** `chips`: the *Show* chips as drawn before `card`'s was used. */
+  const shown = (card: CardId, chips: readonly CardId[]) => {
+    const i = chips.indexOf(card)
+    refocus.current = { shown: card, chips: [chips[i + 1], chips[i - 1]].filter((c) => c !== undefined) }
+    say('shown', t('dashboard.addCard.shown', { card: CARDS[card].title }))
+  }
+  return { said, hid, shown }
 }
 
-/** Edit layout, Reset and the hidden cards to restore. */
+/** Edit layout, Reset, and Add card: the hidden cards to restore, and the
+ * optional cards this hotspot can't show yet, with what each needs. */
 function Toolbar({
   root,
   editing,
   setEditing,
   hidden,
+  unavailable,
   said,
   onShow,
   onReset,
@@ -108,7 +130,10 @@ function Toolbar({
   root: RefObject<HTMLDivElement | null>
   editing: boolean
   setEditing: (on: boolean) => void
+  /** Hidden cards that can be shown now. */
   hidden: CardId[]
+  /** Optional cards this device class shows, but the hotspot can't now. */
+  unavailable: CardId[]
   said: Said
   onShow: (id: CardId) => void
   onReset: () => void
@@ -120,14 +145,26 @@ function Toolbar({
         {t('dashboard.title')}
       </h1>
       {editing && hidden.length > 0 && (
-        <div className="chips" role="group" aria-label="Hidden cards">
+        <div className="chips" role="group" aria-label={t('dashboard.addCard.group')}>
           {hidden.map((id) => (
             <button key={id} type="button" className="chip" data-show={id} onClick={() => onShow(id)}>
               <Icon name="show" />
-              Show {CARDS[id].title}
+              {t('dashboard.addCard.show', { card: CARDS[id].title })}
             </button>
           ))}
         </div>
+      )}
+      {editing && unavailable.length > 0 && (
+        <p className="cards-unavailable" data-testid="cards-unavailable">
+          {t('dashboard.addCard.unavailable', {
+            cards: list(
+              unavailable.flatMap((id) => {
+                const optional = CARDS[id].optional
+                return optional ? [t('dashboard.addCard.unavailableCard', { card: CARDS[id].title, needs: t(optional.hint) })] : []
+              }),
+            ),
+          })}
+        </p>
       )}
       {/* One region, always there (one just inserted is often not read).
           Every other message ends in a no-break space, so the same words are
@@ -175,14 +212,17 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
   const [dragging, setDragging] = useState<CardId | null>(null)
   const grid = useRef<HTMLDivElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
-  const { said, hid } = useHide(toolbar, editing)
+  const { said, hid, shown } = useEditFocus(toolbar, editing)
+  const available = useAvailableCards()
   useMasonry(grid)
   const setLayout = (next: Layout) => {
     saveLayout(window.localStorage, next)
     setLayoutState(next)
     layoutChanged()
   }
-  const visible = layout.order.filter((id) => !layout.hidden.includes(id))
+  // A card the hotspot can't show now keeps its slot, drawn nowhere.
+  const visible = layout.order.filter((id) => !layout.hidden.includes(id) && available.includes(id))
+  const showable = layout.hidden.filter((id) => available.includes(id))
 
   const onPointerDown = (id: CardId) => (e: PointerEvent<HTMLElement>) => {
     e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -204,11 +244,16 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
         root={toolbar}
         editing={editing}
         setEditing={setEditing}
-        hidden={layout.hidden}
+        hidden={showable}
+        unavailable={unavailableOn('desktop', available)}
         said={said}
-        onShow={(id) => setLayout({ ...layout, hidden: layout.hidden.filter((c) => c !== id) })}
+        onShow={(id) => {
+          setLayout({ ...layout, hidden: layout.hidden.filter((c) => c !== id) })
+          shown(id, showable)
+        }}
         onReset={() => setLayout(defaultLayout())}
       />
+      <FirstStart />
       <div className="grid" ref={grid} data-editing={editing || undefined}>
         {visible.map((id, i) => (
           <div
@@ -233,12 +278,12 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
                   <Icon name="grip" />
                 </button>
                 <span className="edit-title">{CARDS[id].title}</span>
-                <IconButton icon="up" label={`Move ${CARDS[id].title} up`} disabled={i === 0} onClick={() => setLayout({ ...layout, order: moveBy(layout, id, -1) })} />
+                <IconButton icon="up" label={`Move ${CARDS[id].title} up`} disabled={i === 0} onClick={() => setLayout({ ...layout, order: moveBy(layout, id, -1, available) })} />
                 <IconButton
                   icon="down"
                   label={`Move ${CARDS[id].title} down`}
                   disabled={i === visible.length - 1}
-                  onClick={() => setLayout({ ...layout, order: moveBy(layout, id, 1) })}
+                  onClick={() => setLayout({ ...layout, order: moveBy(layout, id, 1, available) })}
                 />
                 <IconButton
                   icon="hide"
@@ -254,21 +299,12 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
             {render(id, 'full')}
           </div>
         ))}
-        {/* Not a layout card until the card catalogue (#296): shown last,
-            while the hotspot offers it and the display settings keep it. */}
-        {!editing && <SatellitesSlot />}
       </div>
     </>
   )
 }
 
 // --- Phone and tablet: swipeable pages ----------------------------------------
-
-/** A pager item: a layout card, or the Satellites card (not a layout card
- * until the card catalogue, #296), which goes last. */
-type Item = CardId | 'satellites'
-
-const itemTitle = (item: Item) => (item === 'satellites' ? t('gps.card.title') : CARDS[item].title)
 
 /** The heights a pager's pages were packed by, and for which size. */
 interface Packing {
@@ -284,11 +320,11 @@ interface Packing {
  * which keeps the stored pages. */
 function usePackedPages(
   pager: RefObject<HTMLDivElement | null>,
-  items: readonly Item[],
+  items: readonly CardId[],
   columns: number,
   enabled: boolean,
-): Item[][] | null {
-  const [packed, setPacked] = useState<Item[][] | null>(null)
+): CardId[][] | null {
+  const [packed, setPacked] = useState<CardId[][] | null>(null)
   const nav = useRef(52)
   const open = useRef(new Map<string, number>())
   // Once the user touches the pager, growth no longer repacks the pages
@@ -318,13 +354,13 @@ function usePackedPages(
       })
       // Three px: the page's 1 px padding, which keeps focus rings inside it,
       // and a pixel so rounding never wraps a card into a column off the page.
-      const height = (item: Item) => heights.get(item) ?? 0
+      const height = (id: CardId) => heights.get(id) ?? 0
       const all = packPages(items, height, room - 3, columns, gap)
       const fits = all.length === 1 ? room - 3 : room - nav.current - 3
       const next = all.length === 1 ? all : packPages(items, height, fits, columns, gap)
       if (frozen.current) frozen.current.heights = heights
       else latest = { room, columns, heights }
-      const natural = (item: Item) => sizes.get(item)?.natural ?? 0
+      const natural = (id: CardId) => sizes.get(id)?.natural ?? 0
       applyTileBounds(slots(), tileBounds(next, height, natural, fits, gap), sizes)
       watch()
       setPacked((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next))
@@ -335,12 +371,25 @@ function usePackedPages(
     }
     const sizes = new ResizeObserver(measure)
     // A card that arrives later (the lazy Satellites card) is watched too, and
-    // so is what a tile's body holds, which grows past a bounded card.
+    // so is what a tile's body holds, which grows past a bounded card. A lazy
+    // card draws into a slot that is already there and already bounded to its
+    // empty height, so the slot's size can't tell: its children arriving can.
     const watch = () => {
-      slots().forEach((slot) => sizes.observe(slot))
+      slots().forEach((slot) => {
+        sizes.observe(slot)
+        arrivals.observe(slot, { childList: true })
+      })
       el.querySelectorAll('.pager-page > [data-card] .tile-body-inner > *').forEach((part) => sizes.observe(part))
     }
-    const arrivals = new MutationObserver(() => {
+    // A card whose content changed is measured afresh, also on a touched
+    // pager: the height it was frozen with is its empty slot's (a lazy card
+    // packed while its chunk loaded). Measured once with its content, it
+    // stays frozen from then on, like every other card.
+    const arrivals = new MutationObserver((records) => {
+      records.forEach(({ target }) => {
+        const card = target instanceof HTMLElement ? target.dataset.card : undefined
+        if (card) frozen.current?.heights.delete(card)
+      })
       watch()
       measure()
     })
@@ -377,6 +426,7 @@ function usePackedPages(
 function Pager({
   device,
   layout,
+  available,
   editing,
   render,
   edit,
@@ -384,13 +434,14 @@ function Pager({
 }: {
   device: PagedDevice
   layout: PagedLayout
+  /** Cards the hotspot can show now: the others keep their place, unshown. */
+  available: readonly CardId[]
   editing: boolean
   render: RenderCard
   edit: (next: PagedLayout) => void
   hid: (card: CardId, order: readonly CardId[]) => void
 }) {
-  const sky = useSatellitesShown() && !editing
-  const stored: Item[][] = sky ? [...layout.pages, ['satellites']] : layout.pages
+  const stored = layout.pages.map((page) => page.filter((id) => available.includes(id))).filter((page) => page.length > 0)
   const pagerEl = useRef<HTMLDivElement>(null)
   // While editing, the stored pages, which the edit controls move cards between.
   const packed = usePackedPages(pagerEl, stored.flat(), device === 'tablet' ? 2 : 1, !editing)
@@ -404,10 +455,16 @@ function Pager({
     setCurrent(i)
     savePage(window.localStorage, device, i)
   }
+  // The page the pager is scrolling to itself (buttons, tabs, arrow keys).
+  // Its smooth scroll passes the pages between, which mustn't become the shown
+  // page on the way: the page turned to would go inert under the keyboard
+  // focus. A touch, wheel or pointer on the track hands the scroll back.
+  const heading = useRef<number | null>(null)
   const go = (i: number, focusTab = false) => {
     const to = Math.max(0, Math.min(pages.length - 1, i))
     show(to)
     const el = track.current
+    if (el?.scrollTo && el.clientWidth > 0 && Math.round(el.scrollLeft / el.clientWidth) !== to) heading.current = to
     el?.scrollTo?.({ left: to * el.clientWidth, behavior: reducedMotion() ? 'auto' : 'smooth' })
     if (focusTab) tabs.current[to]?.focus()
   }
@@ -422,7 +479,14 @@ function Pager({
     const el = track.current
     if (!el || el.clientWidth === 0) return
     const i = Math.round(el.scrollLeft / el.clientWidth)
+    if (heading.current !== null) {
+      if (i !== heading.current) return
+      heading.current = null
+    }
     if (i !== cur) show(i)
+  }
+  const handBack = () => {
+    heading.current = null
   }
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -430,11 +494,18 @@ function Pager({
       go(cur + (e.key === 'ArrowRight' ? 1 : -1), true)
     }
   }
-  const label = (page: readonly Item[]) => page.map(itemTitle).join(' & ')
 
   return (
     <div className="pager" data-device={device} data-packed={packed ? '' : undefined} ref={pagerEl}>
-      <div className="pager-track" ref={track} onScroll={onScroll} data-testid="pager">
+      <div
+        className="pager-track"
+        ref={track}
+        onScroll={onScroll}
+        onTouchStart={handBack}
+        onWheel={handBack}
+        onPointerDown={handBack}
+        data-testid="pager"
+      >
         {pages.map((page, p) => (
           <div
             key={page.join('-')}
@@ -444,11 +515,7 @@ function Pager({
             aria-labelledby={pages.length > 1 ? `dash-tab-${p}` : undefined}
             inert={p !== cur}
           >
-            {page.map((id, i) =>
-              id === 'satellites' ? (
-                // Brings its own card slot once its chunk has loaded.
-                <SatellitesSlot key={id} />
-              ) : (
+            {page.map((id, i) => (
                 <div key={id} className={`card-slot slot-${id}`} data-card={id}>
                   {editing && (
                     <div className="edit-bar">
@@ -470,8 +537,7 @@ function Pager({
                   )}
                   {render(id, variantOf(id, device) ?? 'compact')}
                 </div>
-              ),
-            )}
+            ))}
           </div>
         ))}
       </div>
@@ -491,7 +557,7 @@ function Pager({
                 role="tab"
                 aria-selected={p === cur}
                 aria-controls={`dash-page-${p}`}
-                aria-label={`Page ${p + 1} of ${pages.length}: ${label(page)}`}
+                aria-label={`Page ${p + 1} of ${pages.length}: ${pageLabel(page)}`}
                 tabIndex={p === cur ? 0 : -1}
                 onClick={() => go(p)}
               />
@@ -513,27 +579,38 @@ function PagedDashboard({ device, render, revision }: { device: PagedDevice; ren
   }
   const [editing, setEditing] = useState(false)
   const toolbar = useRef<HTMLDivElement>(null)
-  const { said, hid } = useHide(toolbar, editing)
+  const { said, hid, shown } = useEditFocus(toolbar, editing)
+  const available = useAvailableCards()
   const edit = (next: PagedLayout) => {
     savePaged(window.localStorage, device, next)
     setLayoutState(next)
     layoutChanged()
   }
+  const showable = layout.hidden.filter((id) => available.includes(id))
   return (
     <>
       <Toolbar
         root={toolbar}
         editing={editing}
         setEditing={setEditing}
-        hidden={layout.hidden}
+        hidden={showable}
+        unavailable={unavailableOn(device, available)}
         said={said}
-        onShow={(id) => edit(showPaged(layout, id, device))}
+        onShow={(id) => {
+          edit(showPaged(layout, id, device))
+          shown(id, showable)
+        }}
         onReset={() => edit(defaultPaged(device))}
       />
-      <Pager device={device} layout={layout} editing={editing} render={render} edit={edit} hid={hid} />
+      <FirstStart />
+      <Pager device={device} layout={layout} available={available} editing={editing} render={render} edit={edit} hid={hid} />
     </>
   )
 }
+
+/** Optional cards `device` shows that the hotspot can't show now. */
+const unavailableOn = (device: DeviceClass, available: readonly CardId[]): CardId[] =>
+  CARD_IDS.filter((id) => CARDS[id].optional !== undefined && variantOf(id, device) !== null && !available.includes(id))
 
 /** Draws a card with its data (dashboard/live.tsx). */
 const render: RenderCard = (id, variant) => <LiveCard id={id} variant={variant} />
@@ -542,6 +619,9 @@ const render: RenderCard = (id, variant) => <LiveCard id={id} variant={variant} 
  * data itself: each card subscribes to its own slice (#35), so a feed frame
  * never re-renders the page or the layout around the cards. */
 export default function Dashboard() {
+  // Before the layout is first read: the old Satellites display setting
+  // becomes the card's place in the layout (#296 part B), once.
+  useState(migrateSatellitesPref)
   // A tall, wide tablet viewport (a phone's desktop mode, a large portrait
   // tablet) has room for the grid: no pages to swipe (decision 81).
   const tallWide = useTallWide()
@@ -552,6 +632,7 @@ export default function Dashboard() {
   const revision = useLayoutSync()
   return (
     <div className="dashboard" data-device={device}>
+      <SetupEntry />
       {device === 'desktop' ? (
         <DesktopGrid render={render} revision={revision} />
       ) : (

@@ -93,6 +93,22 @@ const ROWS: Row[] = [
     gap: WORDING,
   },
   {
+    name: 'first start card, signed in (#109)',
+    message: () => ({
+      text: t('dashboard.firstStart.chip'),
+      detail: t('dashboard.firstStart.owner'),
+    }),
+    problem: true,
+  },
+  {
+    name: 'first start card, anonymous viewer (#109)',
+    message: () => ({
+      text: t('dashboard.firstStart.chip'),
+      detail: t('dashboard.firstStart.viewer'),
+    }),
+    problem: false,
+  },
+  {
     name: 'config breaks a rule',
     message: () =>
       configStatus({
@@ -316,6 +332,10 @@ const ROWS: Row[] = [
     message: () => ({ text: t('settings.ysfPick.loadFailed', { error: noAnswer() }) }),
     problem: true,
   },
+  // A DMR network's own login ID (#622): the warning under it.
+  { name: 'settings: login on another DMR ID', message: () => ({ text: t('settings.networks.idOtherBase', { id: '1234567' }) }), problem: true },
+  { name: 'settings: BrandMeister suffix 00', message: () => ({ text: t('settings.networks.idSuffix00') }), problem: true },
+  { name: 'settings: repeater ID takes no suffix', message: () => ({ text: t('settings.networks.repeaterNoSuffix') }), problem: false },
   // GPS (System health): every gpsd connection problem (#284).
   ...(['silent', 'unreachable', 'closed', 'not_gpsd', 'refused'] as const).map(
     (state): Row => ({

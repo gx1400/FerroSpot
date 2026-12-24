@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { displayPref, DISPLAY_DEFAULTS } from '../prefs/display.ts'
+import { CARD_DEFAULTS, cardPref } from '../dashboard/collapse.ts'
 import { decodeGps, gpsStore } from './gps.ts'
 import { WIRE } from './fixture.ts'
 import LiveSatellites, { SatellitesCard } from './SatellitesCard.tsx'
@@ -9,7 +9,7 @@ const gps = (patch: Record<string, unknown> = {}) => decodeGps({ ...WIRE, ...pat
 
 afterEach(() => {
   act(() => gpsStore.set(undefined))
-  displayPref.set({ ...DISPLAY_DEFAULTS })
+  cardPref.set({ collapsed: [...CARD_DEFAULTS.collapsed], openOnProblems: [...CARD_DEFAULTS.openOnProblems] })
   window.localStorage.clear()
 })
 
@@ -62,22 +62,18 @@ describe('SatellitesCard', () => {
 })
 
 describe('LiveSatellites', () => {
-  it('shows only while the hotspot offers it and this browser keeps it', () => {
-    const { container } = render(<LiveSatellites />)
-    expect(container).toBeEmptyDOMElement()
-    act(() => gpsStore.set(gps({ sky_card: false })))
-    expect(container).toBeEmptyDOMElement()
+  it('waits for the first gps data with its header shown, then folds like the other cards', () => {
+    render(<LiveSatellites />)
+    expect(screen.getByRole('region', { name: 'Satellites' })).toHaveTextContent('Waiting for gpsd.')
+    expect(screen.getByTestId('satellites-fix')).toHaveTextContent('No fix')
     act(() => gpsStore.set(gps()))
     expect(screen.getByRole('region', { name: 'Satellites' })).toBeInTheDocument()
 
-    // The chevron folds it, remembered in the display settings.
+    // The chevron folds it, remembered with the other cards' folds.
     fireEvent.click(screen.getByRole('button', { name: /Satellites/ }))
-    expect(displayPref.get().satellites).toBe('folded')
+    expect(cardPref.get().collapsed).toContain('satellites')
     expect(screen.getByTestId('satellites-pill')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Satellites/ }))
-    expect(displayPref.get().satellites).toBe('shown')
-
-    act(() => displayPref.set({ ...displayPref.get(), satellites: 'hidden' }))
-    expect(container).toBeEmptyDOMElement()
+    expect(cardPref.get().collapsed).not.toContain('satellites')
   })
 })

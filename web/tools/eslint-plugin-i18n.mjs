@@ -25,8 +25,13 @@ export const ATTRIBUTES = new Set([
   'aria-placeholder',
   'aria-roledescription',
   'aria-valuetext',
+  'hint',
   'label',
+  // Text props of the setting components (DisplaySettings.tsx): a legend,
+  // the line under a setting and the text behind its (i) (#572).
+  'legend',
   'placeholder',
+  'tip',
   'title',
 ])
 const VERBATIM_TAGS = new Set(['code', 'pre', 'samp'])
