@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { authState, resetAuth } from '../auth/session.ts'
 import { decodeSecurity, saveSecurity } from '../auth/settings.ts'
+import { demoHttps, type DemoHttpsState } from '../demo/https.ts'
 import { clearQueries } from '../query.ts'
 import Security from './Security.tsx'
 
@@ -73,21 +74,103 @@ describe('Security settings', () => {
     expect(stored).toBe(true)
   })
 
-  it('shows a load error', async () => {
-    fetchMock.mockImplementationOnce(async () => reply({}, 500))
+  it('shows a load error in its own section, with Try again', async () => {
+    const answer = fetchMock.getMockImplementation() as (path: string, init?: RequestInit) => Promise<Response>
+    let failed = false
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === '/api/v1/auth/settings' && !failed) {
+        failed = true
+        return reply({}, 500)
+      }
+      return answer(path, init)
+    })
     render(<Security />)
-    expect(await screen.findByRole('alert')).toHaveTextContent('ran into a problem')
+    const signIn = screen.getByRole('region', { name: 'Sign-in' })
+    expect(await within(signIn).findByRole('alert')).toHaveTextContent('ran into a problem')
+    expect(within(screen.getByRole('region', { name: 'HTTPS' })).queryByRole('alert')).toBeNull()
+    fireEvent.click(within(signIn).getByRole('button', { name: 'Try again' }))
+    expect(await within(signIn).findByRole('checkbox')).toBeChecked()
   })
 
   it('opens in the Settings shell, beside the list (#429)', async () => {
     window.history.replaceState(null, '', '/settings/security')
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Security' })).toBeInTheDocument()
-    expect(screen.getByTestId('page-settings-security')).toHaveTextContent('Who may look at the dashboard')
+    expect(screen.getByTestId('page-settings-security')).toHaveTextContent('Sign-in and HTTPS.')
     expect(screen.getByRole('link', { name: 'Settings' , current: false })).toBeInTheDocument()
     const list = screen.getByRole('navigation', { name: 'Settings pages' })
     expect(within(list).getByRole('link', { current: 'page' })).toHaveAttribute('href', '/settings/security')
     expect(await screen.findByTestId('anonymous-view')).toBeChecked()
+  })
+})
+
+describe('HTTPS section (#100 part C1)', () => {
+  const NOW = Date.UTC(2026, 11, 21, 15, 0)
+  const serve = (state: DemoHttpsState | 'fail') => {
+    fetchMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/auth/settings') return reply({ anonymous_view: true })
+      if (path !== '/api/v1/https') return new Promise<Response>(() => {})
+      return state === 'fail' ? reply({}, 500) : reply(demoHttps(state, NOW))
+    })
+  }
+  const section = () => screen.getByRole('region', { name: 'HTTPS' })
+
+  it('comes after Sign-in, each under its own heading, with Save only in Sign-in', async () => {
+    serve('on')
+    render(<Security />)
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(headings).toEqual(['Sign-in', 'HTTPS'])
+    expect(await within(section()).findByTestId('https-state')).toHaveTextContent('On, port 8443. Own certificate files.')
+    expect(within(section()).queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(within(screen.getByRole('region', { name: 'Sign-in' })).getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+
+  it('shows only the state line when off', async () => {
+    serve('off')
+    render(<Security />)
+    const line = await within(section()).findByTestId('https-state')
+    expect(line).toHaveTextContent('Off. The dashboard is served over plain HTTP.')
+    expect(section().querySelectorAll('p')).toHaveLength(1)
+  })
+
+  it('shows a degraded state with the problem, its next step and since when', async () => {
+    serve('degraded')
+    render(<Security now={() => NOW} />)
+    const line = await within(section()).findByTestId('https-state')
+    expect(line).toHaveAttribute('data-tone', 'warn')
+    expect(line).toHaveTextContent('On, with a problem. Still serving the certificate it had.')
+    expect(line.querySelector('svg')).toHaveAttribute('aria-hidden', 'true')
+    const lines = [...within(section()).getByTestId('https-problem').querySelectorAll('p')].map((p) => p.textContent)
+    expect(lines[0]).toBe("The private key doesn't belong to the certificate.")
+    expect(lines[1]).toBe('Choose the key file that was created together with this certificate.')
+    expect(lines[2]).toMatch(/^Since \d/)
+    expect(within(section()).queryByRole('link', { name: 'Open over HTTPS' })).toBeNull()
+  })
+
+  it('shows Not serving with the problem in the reader’s words', async () => {
+    serve('error')
+    render(<Security />)
+    expect(await within(section()).findByTestId('https-state')).toHaveTextContent(/^Not serving\.$/)
+    expect(within(section()).getByTestId('https-problem')).toHaveTextContent('Port 8443 is already used by another program.')
+  })
+
+  it('offers Open over HTTPS while on, from a plain-HTTP page', async () => {
+    serve('on')
+    window.history.replaceState(null, '', '/settings/security')
+    render(<Security />)
+    const link = await within(section()).findByRole('link', { name: 'Open over HTTPS' })
+    // jsdom's page is http://localhost:3000, which the certificate doesn't name.
+    expect(link).toHaveAttribute('href', 'https://hotspot.example.net:8443/settings/security')
+  })
+
+  it('keeps a failed HTTPS read to its own section, with Try again', async () => {
+    serve('fail')
+    render(<Security />)
+    expect(await within(section()).findByRole('alert')).toHaveTextContent('ran into a problem')
+    expect(await screen.findByRole('checkbox', { name: 'Show the dashboard without signing in' })).toBeChecked()
+    serve('starting')
+    fireEvent.click(within(section()).getByRole('button', { name: 'Try again' }))
+    expect(await within(section()).findByTestId('https-state')).toHaveTextContent('Starting…')
   })
 })
 

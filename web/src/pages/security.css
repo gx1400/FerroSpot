@@ -45,6 +45,69 @@
   color: var(--error-fg);
 }
 
+/* Sign-in, then HTTPS (#100 part C1), each loading on its own. */
+.security-page {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.security-section p {
+  margin: 0;
+}
+
+.security-page .section-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The state line: an icon and words; the tone colours both, the icon's
+ * shape and the words carry the state (WCAG 1.4.1). */
+.https-state {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 40rem;
+}
+
+.https-state > .badge-icon {
+  flex: none;
+  align-self: center;
+  width: 1em;
+  height: 1em;
+  color: var(--muted);
+}
+
+.https-state[data-tone='ok'] > .badge-icon {
+  color: var(--ok-fg);
+}
+
+.https-state[data-tone='warn'],
+.https-state[data-tone='warn'] > .badge-icon {
+  color: var(--warn-fg);
+}
+
+.https-state[data-tone='error'],
+.https-state[data-tone='error'] > .badge-icon {
+  color: var(--error-fg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .https-state[data-tone='pending'] > .badge-icon {
+    /* The live dot's pulse (shell.css), as the wait. */
+    animation: live-pulse var(--motion-loop) ease-in-out infinite;
+  }
+}
+
+/* The problem, its next step and since when: each on its own line. */
+.https-problem {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 40rem;
+  overflow-wrap: anywhere;
+}
+
 .security-form .form-ok:empty,
 .security-form .form-error:empty {
   display: none;
