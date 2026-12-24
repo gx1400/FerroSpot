@@ -103,7 +103,8 @@ missing file leaves its fields empty):
   MMDVM-Host's own lookup file; the DMR ID database (#184) writes it.
 - `groups.txt`: talkgroup names, BrandMeister's JSON (`{"91": "Worldwide",
   ...}`) or one `91 Worldwide` line each. FerroSpot downloads BrandMeister's
-  list once a week while DMR and a layout-3 Nextion are on (#219,
+  list once a week while DMR is on with a layout-3 Nextion or a BrandMeister
+  network (#219, decision 109,
   `[hostfiles.talkgroups]`, docs/hostfiles.md); MMDVM-Display logs `Read <n>
   talkgroup names`. Only registered talkgroups have a name (TG 313136 has
   none). With `enabled = false` you can put your own file there.
@@ -114,7 +115,8 @@ time zone in (`Timezone=local`) and `compose.example.yaml` mounts the host's
 UTC; download it again (quick start, "To update the quadlet itself"). To show
 another zone than the host's, set `TZ` (`Environment=TZ=Europe/Berlin` in the
 quadlet's drop-in, `TZ` under `environment:` in compose); `utc = true` shows
-UTC. The services' log timestamps stay UTC either way.
+UTC. The services' log timestamps stay UTC either way (m17-gateway, which
+stamps in the local zone, is started with `TZ=UTC` for this, #694).
 
 ## Field map
 

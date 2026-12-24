@@ -32,6 +32,7 @@ pub mod redirect;
 mod self_signed;
 pub mod settings;
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -51,19 +52,93 @@ use listener::{Resolver, Server};
 const IDLE_RECHECK: Duration = Duration::from_secs(3600);
 
 /// Something that went wrong, in plain words, and what to do about it.
+///
+/// `code` and `params` let a client show it in the user's language
+/// (decision 57, docs/i18n.md rule 5): the web UI reads
+/// `settings.https.problem.<code>` and `…<code>Next`, with `params` as
+/// their parameters, and falls back to the English `message` and
+/// `next_step`, which the log keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Problem {
+    pub code: Code,
+    pub params: BTreeMap<&'static str, String>,
     pub message: String,
     pub next_step: String,
 }
 
 impl Problem {
-    pub fn new(message: impl Into<String>, next_step: impl Into<String>) -> Self {
+    pub fn new(code: Code, message: impl Into<String>, next_step: impl Into<String>) -> Self {
         Self {
+            code,
+            params: BTreeMap::new(),
             message: message.into(),
             next_step: next_step.into(),
         }
     }
+
+    /// Add a parameter the message's translations can use.
+    #[must_use]
+    pub fn with(mut self, name: &'static str, value: &dyn std::fmt::Display) -> Self {
+        self.params.insert(name, value.to_string());
+        self
+    }
+}
+
+macro_rules! codes {
+    ($($(#[$doc:meta])* $variant:ident),+ $(,)?) => {
+        /// The stable code of a [`Problem`]. Part of the API: rename one
+        /// only together with the web catalogue and other clients.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+        #[serde(rename_all = "camelCase")]
+        pub enum Code {
+            $($(#[$doc])* $variant),+
+        }
+
+        #[cfg(test)]
+        impl Code {
+            /// Every code, for the catalogue check.
+            pub const ALL: &[Self] = &[$(Self::$variant),+];
+        }
+    };
+}
+
+codes! {
+    /// `[web.tls]` or `FSP_TLS_*` fails validation (`path`, `detail`).
+    SettingsInvalid,
+    /// The HTTPS port is the HTTP port (`port`).
+    PortIsHttp,
+    /// rustls refused its own configuration (`detail`).
+    TlsConfig,
+    /// The certificate being served has expired.
+    CertExpired,
+    /// The certificate being served isn't valid yet.
+    CertNotYetValid,
+    /// Another program holds the port (`port`).
+    PortInUse,
+    /// The port needs a privilege the container doesn't have (`port`).
+    PortDenied,
+    /// Binding failed for another reason (`port`, `detail`).
+    ListenFailed,
+    /// The key file holds no PEM private key.
+    KeyNotPem,
+    /// The key isn't the certificate's.
+    KeyMismatch,
+    /// The key's type isn't supported.
+    KeyUnsupported,
+    /// The certificate file holds no PEM certificate.
+    CertNotPem,
+    /// The certificate can't be parsed.
+    CertUnreadable,
+    /// The certificate file can't be read (missing, too big, not a file).
+    CertFileUnusable,
+    /// The key file can't be read.
+    KeyFileUnusable,
+    /// The certificate in the user's files has expired.
+    FilesExpired,
+    /// The self-signed pair can't be written (`folder`, `detail`).
+    SelfSignedSave,
+    /// The self-signed certificate can't be made.
+    SelfSignedMake,
 }
 
 /// Fixed for the life of the process.
@@ -299,13 +374,18 @@ impl Run {
         if let Some(e) = eff.errors.first() {
             self.stop_server(inner).await;
             status.state = State::Error;
-            status.last_error = Some(Problem::new(
-                format!(
-                    "The HTTPS settings can't be used: {}: {}.",
-                    e.path, e.message
-                ),
-                "Fix this in [web.tls] in the config (or the FSP_TLS_* environment variable).",
-            ));
+            status.last_error = Some(
+                Problem::new(
+                    Code::SettingsInvalid,
+                    format!(
+                        "The HTTPS settings can't be used: {}: {}.",
+                        e.path, e.message
+                    ),
+                    "Fix this in [web.tls] in the config (or the FSP_TLS_* environment variable).",
+                )
+                .with("path", &e.path)
+                .with("detail", &e.message),
+            );
             return Self::publish(inner, status, IDLE_RECHECK);
         }
         if !https.enabled() {
@@ -428,12 +508,14 @@ impl Run {
         self.stop_server(inner).await;
         if port == inner.opts.listen.port() {
             return Err(Problem::new(
+                Code::PortIsHttp,
                 format!("Port {port} is already the HTTP port."),
                 "Choose a different HTTPS port, for example 8443.",
-            ));
+            )
+            .with("port", &port));
         }
-        let config = listener::server_config(Arc::clone(&inner.resolver))
-            .map_err(|e| Problem::new(format!("TLS can't start: {e}."), "Report this as a bug."))?; // coverage: ignore rustls' safe defaults with ring always build
+        let config =
+            listener::server_config(Arc::clone(&inner.resolver)).map_err(|e| tls_config(&e))?; // coverage: ignore rustls' safe defaults with ring always build
         let router = inner.router.get().cloned().unwrap_or_default();
         match Server::start(addr, config, router).await {
             Ok(server) => {
@@ -460,12 +542,14 @@ impl Run {
 fn validity_problem(info: &CertInfo, now: i64) -> Option<Problem> {
     if info.not_after < now {
         return Some(Problem::new(
+            Code::CertExpired,
             "The certificate has expired, so browsers will refuse it.",
             "Renew it: FerroSpot picks up the renewed files without a restart.",
         ));
     }
     (info.not_before > now).then(|| {
         Problem::new(
+            Code::CertNotYetValid,
             "The certificate isn't valid yet, so browsers will refuse it.",
             "Check the date and time on the hotspot and on the machine that made the \
              certificate: one of the clocks is probably wrong.",
@@ -473,22 +557,37 @@ fn validity_problem(info: &CertInfo, now: i64) -> Option<Problem> {
     })
 }
 
+// coverage: ignore-start rustls' safe defaults with ring always build
+fn tls_config(e: &str) -> Problem {
+    Problem::new(
+        Code::TlsConfig,
+        format!("TLS can't start: {e}."),
+        "Report this as a bug.",
+    )
+}
+// coverage: ignore-end
+
 fn bind_problem(port: u16, e: &std::io::Error) -> Problem {
-    match e.kind() {
+    let problem = match e.kind() {
         std::io::ErrorKind::AddrInUse => Problem::new(
+            Code::PortInUse,
             format!("Port {port} is already used by another program."),
             "Choose a different HTTPS port, or stop the program using it.",
         ),
         std::io::ErrorKind::PermissionDenied => Problem::new(
+            Code::PortDenied,
             format!("FerroSpot isn't allowed to use port {port}."),
             "Ports below 1024 need a change on the host. Use 8443 instead, and forward 443 to it \
              on your router if you need it.",
         ),
         _ => Problem::new(
+            Code::ListenFailed,
             format!("HTTPS can't listen on port {port} ({}).", e.kind()),
             "Check the FSP_LISTEN address and the HTTPS port.",
-        ),
-    }
+        )
+        .with("detail", &e.kind()),
+    };
+    problem.with("port", &port)
 }
 
 /// `Host` names to accept while HTTPS is on: loopback names on the HTTPS

@@ -78,7 +78,7 @@
 
 .about .detail code {
   padding: 0 0.25em;
-  border-radius: 0.25rem;
+  border-radius: var(--radius-sm);
   background: var(--sunken);
 }
 
@@ -95,8 +95,8 @@
 .about-text summary,
 .licence-text summary {
   box-sizing: border-box;
-  min-height: 2.75rem;
-  padding-block: 0.75rem;
+  min-height: var(--target-touch);
+  padding-block: var(--space-3);
   cursor: pointer;
   color: var(--accent);
   font-size: var(--text-sm);
@@ -106,7 +106,7 @@
 @media (pointer: fine) {
   .about-text summary,
   .licence-text summary {
-    min-height: 1.5rem;
+    min-height: var(--target-min);
     padding-block: 0.15rem;
   }
 }
@@ -237,7 +237,7 @@
   background: var(--sunken);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: var(--text-xs, 0.75rem);
+  font-size: var(--text-xs);
 }
 
 .package-list {
@@ -260,16 +260,6 @@
   max-height: 24rem;
   overflow-y: auto;
   font-size: 0.8rem;
-}
-
-/* The copy fallback's text (copyText): in the page, out of sight. */
-.copy-buffer {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
 }
 
 @media (max-width: 599px) {

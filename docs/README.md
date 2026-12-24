@@ -3,18 +3,22 @@
 | Document | What it covers |
 |---|---|
 | [Quick start](quick-start.md) | **Start here:** a Raspberry Pi + MMDVM hat from a blank SD card to a first call on the air, commissioning checklist, troubleshooting, updates and backups |
+| [SX1255 quick start](quick-start-sx1255.md) | M17 on the M17 Project SX1255 shield: host prep, receive-only config and the first receive check (TX untested) |
+| [Upgrade notes](upgrade-notes.md) | Changes an update makes to how an existing install behaves, and how to keep the old behaviour |
 | [Requirements](requirements.md) | Goal, functional and non-functional requirements (with IDs and status), out of scope |
 | [Architecture](architecture.md) | Components, API, data flows, storage, hardware interfaces, build and delivery |
 | [UX](ux.md) | Page map, navigation, status bar, dashboard cards and visual language (decisions 25 and 27) |
 | [Internationalization](i18n.md) | Translatable text, message codes in the API, locale formatting, right-to-left, translation workflow (decision 57, NFR-14) |
 | [One radio or many](fleet.md) | Where FerroSpot runs (SBC, VM, Docker, Kubernetes), hubs and nodes, and the fleet UI (decision 32) |
 | [Authentication](auth.md) | Logins, the setup code, API keys and scopes for radios and hubs, hub links, audit (decision 33) |
+| [Security model](security.md) | What is protected and from whom, the security requirements SR-1 to SR-19, how findings are tracked and what each review checks (NFR-15) |
 | [Decisions](decisions.md) | Design decisions and their reasons |
 | [Methodology](methodology.md) | Issue tracking, branches and reviews, quality gates, testing strategy, UI screenshots |
 | [Style guide](style-guide.md) | Coding, scripting, container, CI, commit, and documentation conventions |
 | [Host preparation](host-prep.md) | One-time host setup per hardware platform |
 | [Nextion displays](nextion.md) | Nextion wiring and settings, screen layouts, and which screen field shows what (decision 43) |
 | [D-Star](dstar.md) | D-Star settings, DStarGateway's host files, link control and which network logins need a registration (decision 79) |
+| [APRS-IS](aprs.md) | FerroSpot's own APRS-IS client: settings, login, keepalive and reconnect, the device ID, and the gateways' APRS left off (decision 110, #236) |
 | [Reverse proxies](reverse-proxy.md) | Running behind Caddy, nginx or Traefik: trusted proxies, forwarded headers, the public URL, stream timeouts and security notes (decision 68, #205) |
 | [Observability](observability.md) | Prometheus metrics at `/metrics`: turning it on, who may scrape, every metric, scrape configs and alert examples (decision 61, #299) |
 | [Host files](hostfiles.md) | The verified upstream source of each host file (DMR IDs, reflectors, talkgroups), its format, terms and checks (FR-10, #11) |

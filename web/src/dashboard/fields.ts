@@ -8,7 +8,7 @@ export const NOW_FIELDS = ['last_heard'] as const
 export const ACTIVITY_FIELDS = ['last_heard'] as const
 export const MODES_FIELDS = ['modes', 'mode'] as const
 export const RADIO_FIELDS = ['modem_open', 'modem_problem', 'mode', 'last_heard', 'radio', 'modem', 'station'] as const
-export const NETWORKS_FIELDS = ['services', 'dmr_networks', 'ysf_link', 'ysf_gateway', 'station', 'modes'] as const
+export const NETWORKS_FIELDS = ['services', 'dmr_networks', 'ysf_link', 'ysf_gateway', 'm17_gateway', 'station', 'modes'] as const
 export const SERVICES_FIELDS = ['services'] as const
 export const HEALTH_FIELDS = ['connected'] as const
 

@@ -10,7 +10,7 @@ import { invalidate } from '../query.ts'
 import { CONFIG_STATUS_KEY, SERVICES_KEY } from '../queries.ts'
 import { createStore } from '../store.ts'
 import { apply as applyDraft, ApiError, getConfig, getSchema, preview, validate, type Preview } from './api.ts'
-import { deepEqual, setIn } from './model.ts'
+import { changedPaths, deepEqual, setIn } from './model.ts'
 import { floatPaths, pathText, type Path, type Schema } from './schema.ts'
 import { parseToml, stringifyToml, type Doc, type Value } from './toml.ts'
 
@@ -43,6 +43,9 @@ export interface Editor {
   preview?: Preview
   previewError?: string
   apply: ApplyState
+  /** The draft *Discard changes* dropped, for *Undo*, and how many changes
+   * it had: kept until the next edit or until Settings is left (#337). */
+  discarded?: { draft: Doc; count: number }
 }
 
 const EMPTY: Editor = {
@@ -68,6 +71,8 @@ export const CHECK_DELAY_MS = 400
 let timer: ReturnType<typeof setTimeout> | undefined
 let inFlight: AbortController | undefined
 let applying: AbortController | undefined
+/** What the apply that waits for a call was sent. */
+let pending: { draft: Doc; toml: string } | undefined
 
 export const isDirty = (e: Editor) => !deepEqual(e.saved, e.draft)
 
@@ -95,7 +100,14 @@ export function setValue(path: Path, value: Value | undefined): void {
   const e = editor.get()
   const local = { ...e.local }
   delete local[pathText(path)]
-  editor.set({ ...e, draft: setIn(e.draft, path, value), local, apply: idleAfterDone(e.apply) })
+  editor.set({ ...e, draft: setIn(e.draft, path, value), local, apply: idleAfterDone(e.apply), discarded: undefined })
+  scheduleCheck()
+}
+
+/** Replace the whole draft (the setup's saved progress, #127), then ask
+ * the hotspot about it. */
+export function setDraft(draft: Doc): void {
+  editor.set({ ...editor.get(), draft, local: {}, apply: { state: 'idle' } })
   scheduleCheck()
 }
 
@@ -108,16 +120,42 @@ export function setLocalError(path: Path, message: string | undefined): void {
   const local = { ...e.local }
   if (message === undefined) delete local[key]
   else local[key] = message
-  update({ local })
+  update(message === undefined ? { local } : { local, discarded: undefined })
 }
 
-/** Back to the config on the hotspot. */
+/** How many settings the draft changes: the hotspot's count once it has
+ * answered about this draft, the browser's own while it is still checking
+ * (the preview is then the previous draft's) or when there is no preview
+ * (mistakes in the draft). */
+export const changeCount = (e: Editor): number =>
+  e.preview && !e.checking ? e.preview.changes.length + e.preview.more : changedPaths(e.saved, e.draft).length
+
+/** Back to the config on the hotspot. The dropped draft is kept for
+ * `undoDiscard`. Not while an apply runs or waits. */
 export function discard(): void {
   const e = editor.get()
+  if (isWorking(e)) return
   clearTimeout(timer)
   inFlight?.abort()
-  editor.set({ ...e, draft: e.saved, local: {}, errors: [], more: 0, warnings: [], checking: false, preview: undefined, previewError: undefined, apply: { state: 'idle' } })
+  const discarded = isDirty(e) ? { draft: e.draft, count: changeCount(e) } : undefined
+  editor.set({ ...e, draft: e.saved, local: {}, errors: [], more: 0, warnings: [], checking: false, preview: undefined, previewError: undefined, apply: { state: 'idle' }, discarded })
 }
+
+/** Bring the discarded draft back, whole. */
+export function undoDiscard(): void {
+  const e = editor.get()
+  if (!e.discarded) return
+  editor.set({ ...e, draft: e.discarded.draft, discarded: undefined })
+  scheduleCheck()
+}
+
+/** Leaving Settings: the discarded draft can't come back any more. */
+export function forgetDiscarded(): void {
+  if (editor.get().discarded) update({ discarded: undefined })
+}
+
+/** Whether an apply is under way or waiting for a call to end. */
+export const isWorking = (e: Editor) => e.apply.state === 'applying' || e.apply.state === 'waiting'
 
 const idleAfterDone = (a: ApplyState): ApplyState => (a.state === 'done' || a.state === 'error' || a.state === 'busy' ? { state: 'idle' } : a)
 
@@ -155,21 +193,29 @@ export async function check(): Promise<void> {
 }
 
 /** Apply the draft. `idle`: once no call is on air on a mode the restarts
- * would interrupt; `cancelApply` stops the wait, and nothing changes. */
+ * would interrupt; `cancelApply` stops the wait, and nothing changes. The
+ * wait goes on whatever the page shows (#337): an edit made meanwhile is
+ * not part of it, nor of an *Apply now instead*, and is a new change once
+ * the apply has landed. */
 export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
   const e = editor.get()
   if (!e.base) return
+  const sent = e.apply.state === 'waiting' && pending ? pending : { draft: e.draft, toml: draftToml(e) }
   applying?.abort()
   const ctrl = (applying = new AbortController())
+  pending = when === 'idle' ? sent : undefined
   update({ apply: when === 'idle' ? { state: 'waiting', busy: e.preview?.busy ?? [] } : { state: 'applying' } })
   try {
-    const r = await applyDraft(e.base, draftToml(e), when, ctrl.signal)
+    const r = await applyDraft(e.base, sent.toml, when, ctrl.signal)
     if (ctrl.signal.aborted) return
     if (r.applied) {
       invalidate(CONFIG_STATUS_KEY)
       invalidate(SERVICES_KEY)
-      const applied = editor.get().draft
+      // What was sent is what is saved now.
+      const applied = sent.draft
+      const edited = editor.get().draft !== applied
       update({ saved: applied, missing: false, preview: undefined, apply: { state: 'done', restarted: r.restarted, restartFailed: r.restartFailed } })
+      if (edited) scheduleCheck()
       // The hotspot's own copy (secrets as placeholders again), quietly.
       void getConfig(e.base).then(
         (text) => {
@@ -188,7 +234,10 @@ export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
     if (ctrl.signal.aborted) return
     update({ apply: { state: 'error', message: err instanceof Error ? err.message : String(err) } })
   } finally {
-    if (applying === ctrl) applying = undefined
+    if (applying === ctrl) {
+      applying = undefined
+      pending = undefined
+    }
   }
 }
 
@@ -196,6 +245,7 @@ export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
 export function cancelApply(): void {
   applying?.abort()
   applying = undefined
+  pending = undefined
   update({ apply: { state: 'idle' } })
 }
 
@@ -204,5 +254,6 @@ export function resetEditor(): void {
   clearTimeout(timer)
   inFlight?.abort()
   applying?.abort()
+  pending = undefined
   editor.set(EMPTY)
 }

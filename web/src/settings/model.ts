@@ -10,6 +10,23 @@ import { isTable, type Doc, type Value } from './toml.ts'
  * the stored value (decision 36, `secrets.rs`). */
 export const PLACEHOLDER = '********'
 
+/** `doc` without the secrets `isSecret` names, but for the placeholder,
+ * which only points at the stored one: what the hotspot keeps of a setup
+ * draft (`drop_secrets` in secrets.rs, decision 96), and what the page
+ * sends it. A copy: `doc` is left as it is. */
+export function dropSecrets(doc: Doc, isSecret: (path: Path) => boolean, at: Path = []): Doc {
+  const out: Doc = {}
+  for (const [k, v] of Object.entries(doc)) {
+    const p = [...at, k]
+    if (isSecret(p)) {
+      if (v === PLACEHOLDER) out[k] = v
+    } else if (isTable(v)) out[k] = dropSecrets(v, isSecret, p)
+    else if (Array.isArray(v)) out[k] = v.map((x, i) => (isTable(x) ? dropSecrets(x, isSecret, [...p, i]) : x))
+    else out[k] = v
+  }
+  return out
+}
+
 export function getIn(doc: Doc, path: Path): Value | undefined {
   let cur: unknown = doc
   for (const seg of path) {
@@ -48,6 +65,32 @@ export function deepEqual(a: unknown, b: unknown): boolean {
     return ka.length === kb.length && ka.every((k) => deepEqual(a[k], b[k]))
   }
   return false
+}
+
+/** What a variant switch keeps (`modem.kind`, `display.type`): the settings
+ * of the saved table and of the draft, the draft winning. Settings in
+ * `perVariant` mean something else in each variant (`display.brightness`
+ * is OLED contrast 0–255 but Nextion backlight %), so they come only from a
+ * table of the variant switched to; otherwise its default applies. */
+export function switchKeep(saved: Value | undefined, draft: Value | undefined, tag: string, to: string, perVariant: readonly string[] = []): Doc {
+  const own = (v: Value | undefined): Doc => {
+    if (!isTable(v)) return {}
+    if (v[tag] === to) return v
+    return Object.fromEntries(Object.entries(v).filter(([k]) => !perVariant.includes(k)))
+  }
+  return { ...own(saved), ...own(draft) }
+}
+
+/** The settings that differ between two documents, as path text: each
+ * table's keys in turn, a list (`dmr.networks`) as one setting. */
+export function changedPaths(a: unknown, b: unknown, path: Path = []): string[] {
+  if (deepEqual(a, b)) return []
+  if (isTable(a) || isTable(b)) {
+    const ta = isTable(a) ? a : {}
+    const tb = isTable(b) ? b : {}
+    return [...new Set([...Object.keys(ta), ...Object.keys(tb)])].flatMap((k) => changedPaths(ta[k], tb[k], [...path, k]))
+  }
+  return [pathText(path)]
 }
 
 /** How a number is shown and typed: hertz as megahertz (`438.8`). */

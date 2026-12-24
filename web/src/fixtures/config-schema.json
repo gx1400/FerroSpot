@@ -1,5 +1,40 @@
 {
   "$defs": {
+    "Aprs": {
+      "additionalProperties": false,
+      "description": "The APRS-IS connection (`[aprs]`, #236). **Off by default.**\n\nAPRS-IS is public and archived (aprs.fi and others keep what it carries).\nFor now FerroSpot logs in receive-only and sends nothing but its login\nline and keepalive comments; the station beacon and the position relay\ncome with their own settings.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Connect to APRS-IS. Off by default.",
+          "type": "boolean"
+        },
+        "filter": {
+          "default": "",
+          "description": "The APRS-IS server filter sent at login, e.g. `r/38.6/-90.2/50`\n(what the server sends back). Empty (the default): none. Printable\nASCII, at most 256 bytes.",
+          "type": "string"
+        },
+        "port": {
+          "default": 14580,
+          "description": "The server's TCP port: 14580 (the filter port) by default.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "server": {
+          "default": "rotate.aprs2.net",
+          "description": "The APRS-IS server's host name or IP address, without a port.\n`rotate.aprs2.net` (the Tier 2 pool) by default.",
+          "type": "string"
+        },
+        "tls": {
+          "default": false,
+          "description": "Connect with TLS, checked against the system's CA certificates. Only\nfor a server that offers TLS on `port`; the public pool's 14580 is\nplain TCP. Off by default.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "AuthSettings": {
       "additionalProperties": false,
       "description": "Sign-in settings (`[auth]`, decision 53). Signing in is always needed for\nsettings and for every change; this section only decides who may look.",
@@ -229,14 +264,14 @@
         },
         "brandmeister_api": {
           "default": "https://api.brandmeister.network/v2",
-          "description": "`BrandMeister`'s public API, where the hotspot reads its static\ntalkgroups for the link control (`<url>/device/<id>/talkgroup`, no\nkey needed). An `http://` or `https://` URL, at most 512 bytes.",
+          "description": "`BrandMeister`'s public API, where the hotspot reads its device\nprofile for the link control: what `BrandMeister` has linked on each\nslot (`<url>/device/<id>/profile`, no key needed). An `http://` or\n`https://` URL, at most 512 bytes.",
           "type": "string"
         },
         "color_code": {
           "default": 1,
           "description": "DMR colour code (0..=15).",
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 15,
           "minimum": 0,
           "type": "integer"
         },
@@ -306,9 +341,29 @@
           "description": "Master server hostname (RFC 1123 plus `_`, optionally with a trailing dot) or IP\naddress, without a port.",
           "type": "string"
         },
+        "api_key": {
+          "default": null,
+          "description": "`BrandMeister` API key (a `SelfCare` v2 token), 1 to 2048 visible\nASCII characters; `BrandMeister` networks only. It reaches the whole\n`SelfCare` account, so the hotspot sends it only to\n`dmr.brandmeister_api` over HTTPS, and only for the calls this\ndevice's login ID allows (decision 116). Never sent back or logged.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "writeOnly": true
+        },
         "enabled": {
           "default": true,
           "type": "boolean"
+        },
+        "essid": {
+          "default": null,
+          "description": "Hotspot suffix (ESSID), 1 to 99: the network logs in with\n`station.dmr_id` followed by these two digits (`essid = 3` on DMR ID\n`1234567` logs in as `123456703`), worked out when the INI is\nrendered, so it follows the station ID (#622). Needs a 7-digit\n`station.dmr_id`, and not together with `id`; unset, the network logs\nin with `id` or the station ID.",
+          "format": "uint8",
+          "maximum": 99,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "id": {
           "default": null,
@@ -1221,7 +1276,7 @@
     },
     "Talkgroups": {
       "additionalProperties": false,
-      "description": "Talkgroup names for a Nextion screen with layout 3 (#219), written as\n`groups.txt` for MMDVM-Display. Downloaded from `BrandMeister`'s public\nAPI once a week, at a time fixed per hotspot, and only while DMR and a\nlayout-3 Nextion are on; the last good copy is kept in `/data/hostfiles`.",
+      "description": "Talkgroup names (#219), written as `groups.txt` for MMDVM-Display (Nextion\nlayout 3) and shown by the web's DMR link control. Downloaded from\n`BrandMeister`'s public API once a week, at a time fixed per hotspot, and\nonly while DMR is on with a layout-3 Nextion or a `BrandMeister` network\n(decision 109); the last good copy is kept in `/data/hostfiles`.",
       "properties": {
         "enabled": {
           "default": true,
@@ -1359,6 +1414,17 @@
   "additionalProperties": false,
   "description": "Top-level FerroSpot configuration.\n\nText values must not hold control characters. A value with `#`, a quote at\neither end or a trailing space is put in double quotes in the rendered INI\nfiles, because the G4KLX programs would otherwise cut it short.",
   "properties": {
+    "aprs": {
+      "$ref": "#/$defs/Aprs",
+      "default": {
+        "enabled": false,
+        "filter": "",
+        "port": 14580,
+        "server": "rotate.aprs2.net",
+        "tls": false
+      },
+      "description": "FerroSpot's own APRS-IS client (`[aprs]`, #236), off by default."
+    },
     "auth": {
       "$ref": "#/$defs/AuthSettings",
       "default": {

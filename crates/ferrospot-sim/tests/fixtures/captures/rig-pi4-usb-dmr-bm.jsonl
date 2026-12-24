@@ -1,0 +1,103 @@
+{"t":0.043198,"kind":"mqtt","topic":"dmr-gateway/json","payload":{"link":{"action":"linking","network":"BM","reason":"network","timestamp":"2026-12-22T15:28:22.287Z"}}}
+{"t":0.704631,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:26.107 MMDVM-Host is stopping"}
+{"t":0.705127,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"MMDVM-Host is stopping","timestamp":"2026-12-22T15:29:26.107Z"}}}
+{"t":0.705367,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:29:26.107Z"}}}
+{"t":0.790714,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:26.192 Stopped the DMR Id lookup reload thread"}
+{"t":0.791301,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:26.193 Closing network connections"}
+{"t":0.791623,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Closing network connections","timestamp":"2026-12-22T15:29:26.193Z"}}}
+{"t":0.791899,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:29:26.193 DMR, Closing DMR Network"}
+{"t":0.792106,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:26.193 Stopping protocol handlers"}
+{"t":0.792284,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Stopping protocol handlers","timestamp":"2026-12-22T15:29:26.193Z"}}}
+{"t":0.792531,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:26.193 MMDVM-Host-20261028 has stopped"}
+{"t":0.79277,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"MMDVM-Host has stopped","timestamp":"2026-12-22T15:29:26.193Z"}}}
+{"t":3.866565,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.269 MMDVM protocol version: 1, description: MMDVM_HS_Hat-v1.6.2 20260713 14.7456MHz ADF7021 FW by CA6JAU (M17) GitID #4c8bdfc"}
+{"t":3.867111,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.269 UDID: 002400353133341941353033"}
+{"t":3.867363,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.269 Modes: D-Star DMR YSF P25 NXDN POCSAG"}
+{"t":3.887885,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"Modem":{"connection":"uart","description":"MMDVM_HS_Hat-v1.6.2 20260713 14.7456MHz ADF7021 FW by CA6JAU (M17) GitID #4c8bdfc","modes":["D-Star","DMR","YSF","P25","NXDN","POCSAG"],"open":true,"port":"/dev/ttyUSB0","protocol":1,"speed":115200,"timestamp":"2026-12-22T15:29:29.289Z","udid":"000000000000000000000000"}}}
+{"t":3.888447,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 Opening network connections"}
+{"t":3.888758,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Opening network connections","timestamp":"2026-12-22T15:29:29.290Z"}}}
+{"t":3.889075,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 DMR Network Parameters"}
+{"t":3.889492,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Gateway Address: 127.0.0.1"}
+{"t":3.88991,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Gateway Port: 62031"}
+{"t":3.890205,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Local Address: 127.0.0.1"}
+{"t":3.890463,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Local Port: 62032"}
+{"t":3.890713,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Jitter: 360ms"}
+{"t":3.891052,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Slot 1: enabled"}
+{"t":3.891465,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Slot 2: enabled"}
+{"t":3.891776,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Mode Hang: 3s"}
+{"t":3.892202,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:29:29.290 DMR, Opening DMR Network"}
+{"t":3.93282,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 Opening UDP port on 62032"}
+{"t":3.934429,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 CW Id Parameters"}
+{"t":3.935971,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Time: 10 mins"}
+{"t":3.93721,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Callsign: X1AA"}
+{"t":3.938313,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 DMR Id Lookups"}
+{"t":3.939644,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     File: /data/hostfiles/DMRIds.dat"}
+{"t":3.940906,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290     Reload: 24 hours"}
+{"t":3.942137,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:29.290 Loading ID lookup table from /data/hostfiles/DMRIds.dat"}
+{"t":4.742634,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145 Loaded 320455 IDs to lookup table - /data/hostfiles/DMRIds.dat"}
+{"t":4.742883,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145 Starting protocol handlers"}
+{"t":4.743061,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Starting protocol handlers","timestamp":"2026-12-22T15:29:30.145Z"}}}
+{"t":4.743215,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145 DMR RF Parameters"}
+{"t":4.743321,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Id: 9999900"}
+{"t":4.74341,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Color Code: 1"}
+{"t":4.743495,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145 Started the DMR Id lookup reload thread"}
+{"t":4.743579,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Self Only: no"}
+{"t":4.743664,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Embedded LC Only: no"}
+{"t":4.743888,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Prefixes: 0"}
+{"t":4.743961,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.145     Call Hang: 3s"}
+{"t":4.744033,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.146     TX Hang: 3s"}
+{"t":4.744107,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.146     Mode Hang: 10s"}
+{"t":4.783514,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.146     OVCM: off"}
+{"t":4.783805,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.146     Trunking: no"}
+{"t":4.783902,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:29:30.146     DMR Roaming Beacons Type: off"}
+{"t":4.783991,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:29:30.146Z"}}}
+{"t":57.275996,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"DMR","timestamp":"2026-12-22T15:30:22.678Z"}}}
+{"t":57.336458,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:22.739 DMR Slot 2, received RF voice header from X1AA to 9990"}
+{"t":57.337092,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":9990,"group":"no","slot":2,"source":"rf","src_id":9999900,"src_info":"X1AA","timestamp":"2026-12-22T15:30:22.739Z"}}}
+{"t":58.656862,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:24.060Z","value":4.058313846588135}}}
+{"t":59.736951,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:25.140Z","value":3.2690036296844482}}}
+{"t":60.815766,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:26.218Z","value":3.9779441356658936}}}
+{"t":61.896915,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:27.299Z","value":3.7416305541992188}}}
+{"t":62.257442,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:27.660 DMR Slot 2, received RF end of voice transmission from X1AA to 9990, 4.7 seconds, BER: 3.6%"}
+{"t":62.257731,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":3.563960313796997,"duration":4.679906368255615,"slot":2,"timestamp":"2026-12-22T15:30:27.660Z"}}}
+{"t":65.548013,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:30.951 DMR Slot 2, received network voice header from 9990 to X1AA"}
+{"t":65.54837,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":9999900,"group":"no","slot":2,"source":"network","src_id":9990,"src_info":"9990","timestamp":"2026-12-22T15:30:30.951Z"}}}
+{"t":70.188999,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:35.592 DMR Slot 2, received network end of voice transmission from 9990 to X1AA, 4.8 seconds, 0% packet loss, BER: 0.3%"}
+{"t":70.189271,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":0.2727520763874054,"duration":4.799903869628906,"loss":0.0,"slot":2,"timestamp":"2026-12-22T15:30:35.592Z"}}}
+{"t":80.198196,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:30:45.601Z"}}}
+{"t":91.33647,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"DMR","timestamp":"2026-12-22T15:30:56.739Z"}}}
+{"t":91.336768,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:56.740 DMR Slot 2, received RF voice header from X1AA to TG 3100"}
+{"t":91.336916,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":3100,"group":"yes","slot":2,"source":"rf","src_id":9999900,"src_info":"X1AA","timestamp":"2026-12-22T15:30:56.740Z"}}}
+{"t":92.717932,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:58.121Z","value":3.309692621231079}}}
+{"t":93.797252,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:30:59.200Z","value":6.971248626708984}}}
+{"t":94.1564,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:30:59.559 DMR Slot 2, received RF end of voice transmission from X1AA to TG 3100, 2.5 seconds, BER: 4.8%"}
+{"t":94.156677,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":4.794867515563965,"duration":2.5199496746063232,"slot":2,"timestamp":"2026-12-22T15:30:59.559Z"}}}
+{"t":94.641368,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:31:00.044 DMR Slot 2, received network voice header from XX1ABA to TG 3100"}
+{"t":94.641524,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":3100,"group":"yes","slot":2,"source":"network","src_id":9999901,"src_info":"XX1ABA","timestamp":"2026-12-22T15:31:00.044Z"}}}
+{"t":94.905742,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"Text":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:31:00.308Z","value":""}}}
+{"t":97.051265,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"Text":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:31:02.454Z","value":"XX1ABA Oppp"}}}
+{"t":151.764357,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:31:57.167 DMR Slot 2, received network end of voice transmission from XX1ABA to TG 3100, 57.2 seconds, 0% packet loss, BER: 0.0%"}
+{"t":151.764645,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":0.0,"duration":57.23885726928711,"loss":0.0,"slot":2,"timestamp":"2026-12-22T15:31:57.167Z"}}}
+{"t":156.269294,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:32:01.672 DMR Slot 2, received network voice header from XX1AC to TG 3100"}
+{"t":156.269415,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":3100,"group":"yes","slot":2,"source":"network","src_id":9999902,"src_info":"XX1AC","timestamp":"2026-12-22T15:32:01.672Z"}}}
+{"t":159.040129,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"Text":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:32:04.443Z","value":"XX1AC Opppp"}}}
+{"t":166.347522,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:32:11.750 DMR Slot 2, received network end of voice transmission from XX1AC to TG 3100, 10.2 seconds, 0% packet loss, BER: 0.0%"}
+{"t":166.347795,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":0.0,"duration":10.199795722961426,"loss":0.0,"slot":2,"timestamp":"2026-12-22T15:32:11.751Z"}}}
+{"t":167.653178,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:32:13.055 DMR Slot 2, received network voice header from XX1AC to TG 3100"}
+{"t":167.653422,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"start","dst_id":3100,"group":"yes","slot":2,"source":"network","src_id":9999902,"src_info":"XX1AC","timestamp":"2026-12-22T15:32:13.055Z"}}}
+{"t":170.420363,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"Text":{"mode":"DMR","slot":2,"timestamp":"2026-12-22T15:32:15.823Z","value":"XX1AC Opppp"}}}
+{"t":183.518809,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:32:28.921 DMR Slot 2, received network end of voice transmission from XX1AC to TG 3100, 16.0 seconds, 0% packet loss, BER: 0.0%"}
+{"t":183.519418,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"DMR":{"action":"end","ber":0.0,"duration":15.959680557250977,"loss":0.0,"slot":2,"timestamp":"2026-12-22T15:32:28.921Z"}}}
+{"t":193.526318,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:32:38.929Z"}}}
+{"t":269.255722,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:33:54.657 MMDVM-Host is stopping"}
+{"t":269.258199,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"MMDVM-Host is stopping","timestamp":"2026-12-22T15:33:54.657Z"}}}
+{"t":269.258487,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:33:54.657Z"}}}
+{"t":269.765812,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:33:55.168 Stopped the DMR Id lookup reload thread"}
+{"t":269.766054,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:33:55.169 Closing network connections"}
+{"t":269.766151,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Closing network connections","timestamp":"2026-12-22T15:33:55.169Z"}}}
+{"t":269.766241,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:33:55.169 DMR, Closing DMR Network"}
+{"t":269.766323,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:33:55.169 Stopping protocol handlers"}
+{"t":269.766398,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Stopping protocol handlers","timestamp":"2026-12-22T15:33:55.169Z"}}}
+{"t":269.766481,"kind":"mqtt","topic":"mmdvm-host/log","payload":"I: 2026-12-22 15:33:55.169 MMDVM-Host-20261028 has stopped"}
+{"t":269.766555,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"MMDVM-Host has stopped","timestamp":"2026-12-22T15:33:55.169Z"}}}
+{"t":269.766638,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:33:55.169 Closing the MMDVM"}

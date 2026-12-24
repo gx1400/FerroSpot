@@ -1,0 +1,77 @@
+/* The (i) toggletip (#569, docs/ux.md → Toggletip). A 16 px icon in a
+ * 24 px target with a mouse, 44 px on touch screens. */
+.toggletip {
+  display: inline-flex;
+  vertical-align: middle;
+}
+
+.toggletip-button {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--target-min);
+  height: var(--target-min);
+  margin: calc(-1 * var(--space-1)) 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-round);
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.toggletip-button .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+@media (pointer: coarse) {
+  .toggletip-button {
+    width: var(--target-touch);
+    height: var(--target-touch);
+    margin: -0.75rem -0.625rem;
+  }
+}
+
+/* Above the nearest positioned ancestor (the field), as wide as it at
+ * most: never over the field or its error, never past a 320 px screen.
+ * Over the status bar and tab bar (20); `--z-popover` once #585 lands. A
+ * press scrolls it into view below the status bar, as shell.css does for
+ * focus. */
+.toggletip-tip {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  z-index: var(--z-popover);
+  scroll-margin-top: calc(var(--statusbar-h) + env(safe-area-inset-top) + var(--space-2));
+  box-sizing: border-box;
+  max-width: min(100%, 24rem);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--fg);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1024px) {
+  .toggletip-tip {
+    scroll-margin-top: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .toggletip-button {
+    color: ButtonText;
+  }
+
+  .toggletip-tip {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

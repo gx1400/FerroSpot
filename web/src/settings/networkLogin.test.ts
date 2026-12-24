@@ -38,7 +38,7 @@ describe('password help', () => {
     expect(t('settings.networks.passwordHelpBm')).toMatch(/set your own in SelfCare and enter it here\.$/)
     expect(t('settings.networks.passwordHelpBm')).not.toMatch(/Leave it empty|logs in with/)
     expect(t('settings.networks.passwordHelpTgif')).toMatch(/not your account password or the Static TG API token/)
-    expect(t('settings.networks.idHelp')).toMatch(/two logins with the same ID knock each other off/)
+    expect(t('settings.networks.essidTip')).toMatch(/Two logins with the same ID knock each other off/)
   })
 })
 

@@ -1,0 +1,67 @@
+{"t":2.253659,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":2.257675,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":1000.0,"load":0.01,"temperature":39.166}}}
+{"t":17.262431,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":17.303888,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.01,"temperature":38.628}}}
+{"t":32.263658,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":32.264439,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.01,"temperature":38.628}}}
+{"t":47.264399,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":47.307799,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.628}}}
+{"t":62.275978,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":62.276742,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.628}}}
+{"t":66.501681,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:05:22.719 D-Star, received network header from XX1AKA  /RRRR to CQCQCQ  "}
+{"t":66.502364,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"D-Star":{"action":"start","dst_callsign":"CQCQCQ","reflector":"","source":"network","src_callsign":"XX1AKA","src_ext":"RRRR","timestamp":"2026-12-23T13:05:22.720Z"}}}
+{"t":66.507261,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"D-Star","timestamp":"2026-12-23T13:05:22.725Z"}}}
+{"t":66.610365,"kind":"mqtt","topic":"mmdvm-host/log","payload":"D: 2026-12-23 13:05:22.828 D-Star, processing lookback data (Net)"}
+{"t":66.772849,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:05:22.990 D-Star, network slow data text = \"XXXXXXXXXXXXXXXXXXXX\""}
+{"t":67.898829,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:05:24.117 D-Star, received network end of transmission from XX1AKA  /RRRR to CQCQCQ  , 1.5 seconds, 0% packet loss"}
+{"t":67.899716,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"D-Star":{"action":"end","duration":1.4600000381469727,"loss":0.0,"timestamp":"2026-12-23T13:05:24.117Z"}}}
+{"t":70.900171,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-23T13:05:27.118Z"}}}
+{"t":77.276328,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":77.319753,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.08,"temperature":38.628}}}
+{"t":92.277199,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":92.277957,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.06,"temperature":38.628}}}
+{"t":107.278151,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":107.319899,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.04,"temperature":38.628}}}
+{"t":122.288821,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":122.289563,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.03,"temperature":38.09}}}
+{"t":132.208629,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:06:28.426 D-Star, received network header from XX1ALA  /     to CQCQCQ  "}
+{"t":132.20928,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"D-Star":{"action":"start","dst_callsign":"CQCQCQ","reflector":"","source":"network","src_callsign":"XX1ALA","src_ext":"","timestamp":"2026-12-23T13:06:28.426Z"}}}
+{"t":132.213808,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"D-Star","timestamp":"2026-12-23T13:06:28.432Z"}}}
+{"t":132.250342,"kind":"mqtt","topic":"mmdvm-host/log","payload":"D: 2026-12-23 13:06:28.468 D-Star, processing lookback data (Net)"}
+{"t":132.504781,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:06:28.722 D-Star, network slow data text = \"XXXXXXXXXXXXXXXXXXXX\""}
+{"t":133.370457,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-23 13:06:29.588 D-Star, received network end of transmission from XX1ALA  /     to CQCQCQ  , 1.2 seconds, 0% packet loss"}
+{"t":133.371242,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"D-Star":{"action":"end","duration":1.2000000476837158,"loss":0.0,"timestamp":"2026-12-23T13:06:29.589Z"}}}
+{"t":136.372778,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-23T13:06:32.591Z"}}}
+{"t":137.289482,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":137.331917,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.03,"temperature":38.628}}}
+{"t":152.291338,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":152.292168,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.02,"temperature":38.628}}}
+{"t":167.293354,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":167.335867,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.01,"temperature":38.628}}}
+{"t":182.294646,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":182.295583,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.01,"temperature":38.628}}}
+{"t":197.295985,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":197.339796,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.01,"temperature":38.09}}}
+{"t":212.297622,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":212.298366,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.09}}}
+{"t":227.297996,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":227.340037,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.09}}}
+{"t":242.298266,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":242.299135,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.628}}}
+{"t":257.309114,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":257.351902,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":37.552}}}
+{"t":272.320608,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":272.321366,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.628}}}
+{"t":286.392443,"kind":"mqtt","topic":"mmdvm-host/log","payload":"D: 2026-12-23 13:09:02.610 sending CW ID"}
+{"t":286.393038,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Sending CW ID","timestamp":"2026-12-23T13:09:02.610Z"}}}
+{"t":287.322092,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":287.363867,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":37.552}}}
+{"t":302.324226,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":302.324975,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.0,"temperature":38.628}}}
+{"t":317.325864,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":317.367867,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.07,"temperature":37.552}}}
+{"t":332.33641,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":332.337259,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.06,"temperature":38.628}}}
+{"t":347.339713,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}
+{"t":347.379919,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"CPU":{"frequency":600.0,"load":0.04,"temperature":38.09}}}
+{"t":362.341213,"kind":"mqtt","topic":"mmdvm-info/json","payload":{"Addresses":[{"ipv4":"192.0.2.10","ipv6":"2001:db8::10","name":"wlan0"}]}}

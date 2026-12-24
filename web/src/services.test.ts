@@ -150,6 +150,28 @@ describe('shownServices', () => {
   })
 })
 
+describe('shownServices, m17-gateway (#275)', () => {
+  const rows = [
+    ['mmdvm-host', 'MMDVM-Host', undefined],
+    ['m17-gateway', 'm17-gateway', undefined],
+  ] as const
+  const state =
+    (s: ServiceRun['state']) =>
+    (id: string): ServiceRun | undefined =>
+      id === 'm17-gateway' ? { name: 'm17-gateway', state: s } : undefined
+
+  it('leaves it out while off: every hotspot without an SX1255 radio', () => {
+    expect(shownServices(rows, state('off')).map(([id]) => id)).toEqual(['mmdvm-host'])
+    // Even with an old message from it.
+    const heard = [rows[0], ['m17-gateway', 'm17-gateway', LAST]] as const
+    expect(shownServices(heard, state('off')).map(([id]) => id)).toEqual(['mmdvm-host'])
+  })
+
+  it('shows it while it runs', () => {
+    expect(shownServices(rows, state('running')).map(([id]) => id)).toEqual(['mmdvm-host', 'm17-gateway'])
+  })
+})
+
 describe('streamRuns', () => {
   it('turns the stream run state into card rows, since in ms', () => {
     expect(

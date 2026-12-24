@@ -4,7 +4,7 @@
 .sky-card {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: var(--space-3);
   align-items: flex-start;
 }
 
@@ -62,11 +62,11 @@
 
 .sky-legend {
   list-style: none;
-  margin: 0.25rem 0 0;
+  margin: var(--space-1) 0 0;
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
+  gap: var(--space-1) var(--space-3);
 }
 
 .sky-legend li {
@@ -97,7 +97,7 @@
 .sat-list summary {
   cursor: pointer;
   min-height: 24px;
-  padding-block: 0.25rem;
+  padding-block: var(--space-1);
 }
 
 .sat-list table {
@@ -109,7 +109,7 @@
 .sat-list th,
 .sat-list td {
   text-align: start;
-  padding: 0.2rem 0.5rem 0.2rem 0;
+  padding: 0.2rem var(--space-2) 0.2rem 0;
 }
 
 /* A value and its unit ('23 dB-Hz') stay on one line; the table scrolls. */

@@ -9,29 +9,29 @@
 .cfg-offset legend {
   padding: 0;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   margin-block-end: var(--space-1);
 }
 
 .cfg-field .cfg-radio {
   font-size: inherit;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
 }
 
 .cfg-radio input {
-  width: 1.5rem;
-  height: 1.5rem;
+  width: var(--target-min);
+  height: var(--target-min);
   margin: 0;
   accent-color: var(--accent-solid);
 }
 
 .cfg-radio-detail {
   display: block;
-  margin-inline-start: calc(1.5rem + var(--space-2));
+  margin-inline-start: calc(var(--target-min) + var(--space-2));
   margin-block-end: var(--space-2);
 }
 
@@ -40,7 +40,7 @@
 }
 
 .cfg-band-check .cfg-label {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .cfg-band-check p {

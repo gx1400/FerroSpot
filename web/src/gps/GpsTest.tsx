@@ -32,7 +32,6 @@ export default function GpsTest({ editor }: SectionProps) {
 
   return (
     <div className="cfg-section gps-test">
-      <p className="detail">{t('gps.settings.testHelp')}</p>
       <div>
         <button type="button" className="button" onClick={() => void run()} disabled={busy || hostText === ''} data-testid="gps-test">
           {busy ? t('gps.settings.testing') : t('gps.settings.test')}

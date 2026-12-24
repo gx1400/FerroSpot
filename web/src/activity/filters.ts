@@ -7,6 +7,7 @@
 // station. Pure, unit-tested.
 import type { Call } from '../feed.ts'
 import { t } from '../i18n/index.ts'
+import type { WindowPref } from '../prefs/display.ts'
 
 export type SourceFilter = 'all' | 'rf' | 'network'
 export type RangeFilter = 'all' | '15m' | '1h' | '24h'
@@ -130,17 +131,19 @@ export function filterOptions(calls: readonly Call[], f: Pick<Filters, 'mode' | 
 }
 
 /** The result count in words, for the status line (announced politely).
- * `hidden`: kerchunks left out; `stations`: rows when folded per station. */
+ * `hidden`: kerchunks left out; `stations`: rows when folded per station;
+ * `window`: the display settings' history window the total covers (#575). */
 export function resultSummary(
   shown: number,
   total: number,
   filtered: boolean,
-  { hidden = 0, stations }: { hidden?: number; stations?: number } = {},
+  { hidden = 0, stations, window = 'all' }: { hidden?: number; stations?: number; window?: WindowPref } = {},
 ): string {
   return t('activity.summary', {
     filtered: filtered || hidden > 0 ? 'yes' : 'no',
     shown,
     total,
+    window,
     folded: stations === undefined ? 'no' : 'yes',
     stations: stations ?? 0,
     hidden,

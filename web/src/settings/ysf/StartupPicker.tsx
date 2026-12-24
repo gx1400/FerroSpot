@@ -13,7 +13,7 @@ import Icon from '../../icons.tsx'
 import { t } from '../../i18n/index.ts'
 import Link from '../../Link.tsx'
 import ToneIcon from '../../ToneIcon.tsx'
-import type { SectionProps } from '../Fields.tsx'
+import { SectionHeading, type SectionProps } from '../Fields.tsx'
 import { deepEqual, diagnosticText, getIn } from '../model.ts'
 import { pathText } from '../schema.ts'
 import { setLocalError, setValue } from '../store.ts'
@@ -185,7 +185,7 @@ export default function StartupPicker({ section, editor, errors }: SectionProps)
 
   return (
     <section className="cfg-section" aria-labelledby={`${id}-title`}>
-      {section.title && <h2 id={`${id}-title`}>{t(section.title)}</h2>}
+      {section.title && <SectionHeading id={`${id}-title`}>{t(section.title)}</SectionHeading>}
       <div className="cfg-field ysf-pick" data-kind="reflector" data-path={key}>
         <label htmlFor={id}>{t(spec.label)}</label>
         <span className="cfg-control">

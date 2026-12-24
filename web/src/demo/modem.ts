@@ -2,23 +2,35 @@
 // stick and two spare USB ports would list, and what probing each would say,
 // as `modem_probe/` answers. The running demo station holds its hat and the
 // config gives the GPS stick to gpsd, so probing those is refused, as on a
-// hotspot.
+// hotspot. A hotspot that can't read its modem port or settings refuses
+// every port with the other two reasons (#516).
+import type { ModemPort, ModemRefusal } from '../modem/api.ts'
 import { DEMO_MODEM } from './scenario.ts'
 
-const IN_USE =
-  "The station is using this modem right now, so it can't be tested. See its details on the dashboard, or change the modem in Settings."
-const ASSIGNED =
-  "The settings give this port to the screen or the GPS receiver, so it can't be tested. Choose another port, or change the settings first."
+/** Each refusal's words, as `modem_probe/http.rs` sends them with `409`. */
+export const DEMO_MODEM_REFUSALS: Record<ModemRefusal, string> = {
+  in_use:
+    "The station is using this modem right now, so it can't be tested. See its details on the dashboard, or change the modem in Settings.",
+  assigned:
+    "The settings give this port to the screen or the GPS receiver, so it can't be tested. Choose another port, or change the settings first.",
+  modem_port_unknown:
+    "The station is running, but FerroSpot can't tell which port its modem uses, so it won't test any port. Open System → Logs to see why, then try again.",
+  config_unreadable:
+    "FerroSpot can't read its settings file, so it can't tell which ports are free and won't test any. Fix the settings under Settings → Advanced, then try again.",
+}
 const CHOOSE_PORT = "That isn't a serial port this hotspot has. Choose a port from the list, then try again."
 const NO_ANSWER =
   "The modem didn't answer at any of the usual speeds. Check that it is seated on the pins or plugged in, then try again."
 
-export const demoModemPorts = {
+/** A port as the list gives it; the demo's hat port is typed as optional. */
+type DemoPort = Omit<ModemPort, 'path' | 'alias_of'> & { path: string | undefined; alias_of?: string | undefined }
+
+export const demoModemPorts: { ports: DemoPort[] } = {
   ports: [
-    { path: '/dev/serial0', kind: 'uart', alias_of: DEMO_MODEM.port, configured: true, in_use: true },
-    { path: DEMO_MODEM.port, kind: 'uart', configured: true, in_use: true },
+    { path: '/dev/serial0', kind: 'uart', alias_of: DEMO_MODEM.port, configured: true, in_use: true, reason: 'in_use' },
+    { path: DEMO_MODEM.port, kind: 'uart', configured: true, in_use: true, reason: 'in_use' },
     // The GPS receiver (demo/gps.ts).
-    { path: '/dev/ttyACM0', kind: 'usb', configured: false, in_use: true },
+    { path: '/dev/ttyACM0', kind: 'usb', configured: false, in_use: true, reason: 'assigned' },
     { path: '/dev/ttyUSB0', kind: 'usb', configured: false, in_use: false },
     { path: '/dev/ttyUSB1', kind: 'usb', configured: false, in_use: false },
   ],
@@ -34,8 +46,7 @@ export function demoModemProbe(body?: string): { status: number; reply: unknown 
   }
   const listed = demoModemPorts.ports.find((p) => p.path === port)
   if (!listed) return { status: 400, reply: { code: 'unknown_port', error: CHOOSE_PORT } }
-  if (listed.path === '/dev/ttyACM0') return { status: 409, reply: { code: 'assigned', error: ASSIGNED } }
-  if (listed.in_use) return { status: 409, reply: { code: 'in_use', error: IN_USE } }
+  if (listed.reason) return { status: 409, reply: { code: listed.reason, error: DEMO_MODEM_REFUSALS[listed.reason] } }
   if (listed.path === '/dev/ttyUSB1') {
     return {
       status: 200,

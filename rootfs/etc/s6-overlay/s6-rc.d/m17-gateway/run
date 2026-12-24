@@ -28,4 +28,8 @@ if [ -f "$ini" ]; then
 		exec sleep infinity
 	fi
 fi
+# Log in UTC like the other services (#694). The container has the host's
+# zone for the display's clock (#220), and m17-gateway, unlike the G4KLX
+# programs, stamps its log lines in the local zone.
+export TZ=UTC
 exec /usr/local/lib/ferrospot/run-when-configured "$ini" m17-gateway -config

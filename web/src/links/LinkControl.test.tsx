@@ -219,9 +219,10 @@ describe('DMR', () => {
     expect(within(slot1).queryByLabelText('Talkgroup')).toBeNull()
     const parrot = screen.getByRole('region', { name: 'Parrot: private call 9990 from your radio' })
     expect(within(parrot).queryByTestId('parrot-result')).toBeNull()
-    // The details: open by default (Help text: Detailed).
+    // The details: closed by default (Help text: Brief, #509 addendum A1).
     const help = screen.getByTestId('link-help-dmr')
-    expect(help).toHaveProperty('open', true)
+    expect(help).toHaveProperty('open', false)
+    expect(help).not.toHaveAttribute('open')
     expect(help).toHaveTextContent('Make a private call to 9990 on slot 1 or 2 from your radio')
     expect(help).toHaveTextContent('A private call to 4000 drops a dynamic talkgroup; statics stay.')
     expect(help).not.toHaveTextContent('static talkgroup stays')
@@ -241,7 +242,7 @@ describe('DMR', () => {
               { slot: 1, how: 'radio', statics: [{ talkgroup: 312752, name: null }] },
               { slot: 2, how: 'live', ranges: [[1, 3999]], networks: ['BM'], statics: [{ talkgroup: 313136, name: 'Missouri' }, { talkgroup: 91 }] },
             ],
-            statics: { network: 'BM', source: 'brandmeister_api', fetched_at: 1_766_000_000, editable: false },
+            profile: { network: 'BM', source: 'brandmeister_api', fetched_at: 1_766_000_000, editable: false },
           },
         },
       },
@@ -255,16 +256,17 @@ describe('DMR', () => {
     expect(help).toHaveTextContent(/Statics as BM lists them, read at \d\d:\d\d/)
   })
 
-  it('keeps How this works closed with Help text: Brief', async () => {
-    localStorage.setItem('ferrospot.display', JSON.stringify({ help: 'brief' }))
+  it('opens every How this works with Help text: Detailed, and closes them again with Brief', async () => {
+    localStorage.setItem('ferrospot.display', JSON.stringify({ help: 'detailed' }))
     displayPref.set(parseDisplayPrefs(localStorage.getItem('ferrospot.display')))
     try {
       ui('dmr')
-      expect(await screen.findByTestId('link-help-dmr')).toHaveProperty('open', false)
+      expect(await screen.findByTestId('link-help-dmr')).toHaveProperty('open', true)
       ui('ysf')
-      expect(await screen.findByTestId('link-help-ysf')).toHaveProperty('open', false)
-      act(() => displayPref.set({ ...displayPref.get(), help: 'detailed' }))
-      expect(screen.getByTestId('link-help-dmr')).toHaveProperty('open', true)
+      expect(await screen.findByTestId('link-help-ysf')).toHaveProperty('open', true)
+      act(() => displayPref.set({ ...displayPref.get(), help: 'brief' }))
+      expect(screen.getByTestId('link-help-dmr')).toHaveProperty('open', false)
+      expect(screen.getByTestId('link-help-ysf')).toHaveProperty('open', false)
     } finally {
       displayPref.set(DISPLAY_DEFAULTS)
       localStorage.clear()
@@ -320,10 +322,46 @@ describe('DMR', () => {
 })
 
 describe('who sees it', () => {
-  it('is nothing for a viewer', () => {
+  it("shows a viewer YSF's link, with a sign-in line instead of the controls", async () => {
     resetAuth({ status: 'viewer' })
-    const { container } = ui('ysf')
-    expect(container).toBeEmptyDOMElement()
+    ui('ysf')
+    expect(await screen.findByText('Linked to DEMO-REFLECTOR')).toBeInTheDocument()
+    const line = screen.getByTestId('link-sign-in-ysf')
+    expect(line).toHaveTextContent('Sign in to change links.')
+    expect(within(line).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login')
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByTestId('link-help-ysf')).toBeInTheDocument()
+    // The reflector list is a signed-in route: a viewer never asks for it.
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).not.toContain('/api/v1/hostfiles/ysf-reflectors')
+  })
+
+  it("shows a viewer DMR's slots, the talkgroup set and the parrot, without the form", async () => {
+    resetAuth({ status: 'viewer' })
+    providers = [YSF, { ...DMR, state: { networks: {}, selected: { '2': 3100 } } }]
+    ui('dmr')
+    const slot2 = await screen.findByRole('group', { name: 'Slot 2' })
+    expect(slot2).toHaveTextContent('Switched to talkgroup 3100 from here')
+    expect(within(slot2).queryByRole('textbox')).toBeNull()
+    expect(within(slot2).queryByRole('button')).toBeNull()
+    expect(screen.getByTestId('link-slot-1')).toHaveTextContent('key up from your radio')
+    expect(screen.getByTestId('link-sign-in-dmr')).toHaveTextContent('Sign in to change links.')
+    expect(screen.queryByTestId('link-progress')).toBeNull()
+    expect(screen.getByText(/9990/, { selector: '.link-parrot p' })).toBeInTheDocument()
+  })
+
+  it('has no sign-in line for a viewer where nothing could be changed anyway', async () => {
+    resetAuth({ status: 'viewer' })
+    providers = [{ ...YSF, capabilities: { how: 'unavailable', reason: 'YSF is off.', actions: [], targets: null } }]
+    ui('ysf')
+    expect(await screen.findByText('YSF is off.')).toBeInTheDocument()
+    expect(screen.queryByTestId('link-sign-in-ysf')).toBeNull()
+  })
+
+  it('asks for nothing while signed out without the anonymous view', () => {
+    resetAuth({ status: 'signed-out' })
+    ui('ysf')
+    expect(screen.getByText('Checking what this hotspot can change…')).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 

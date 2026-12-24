@@ -16,6 +16,14 @@ export const MODEM_PROBE_PATH = '/api/v1/modem/probe'
 /** How a port is attached (`Kind` in modem_probe/ports.rs). */
 export type ModemPortKind = 'uart' | 'usb'
 
+/** Why a listed port can't be probed now (`Refusal::code` in
+ * modem_probe.rs): the running modem's port, a port the settings give the
+ * screen or the GPS receiver, or every port while the station's modem port
+ * or the settings file can't be read (#516). */
+export type ModemRefusal = 'in_use' | 'assigned' | 'modem_port_unknown' | 'config_unreadable'
+
+export const MODEM_REFUSALS: readonly ModemRefusal[] = ['in_use', 'assigned', 'modem_port_unknown', 'config_unreadable']
+
 /** One port of `GET /api/v1/modem/ports` (`PortInfo` in modem_probe/http.rs). */
 export interface ModemPort {
   path: string
@@ -24,9 +32,10 @@ export interface ModemPort {
   alias_of?: string
   /** The modem port of the applied settings. */
   configured: boolean
-  /** The station uses it (the running modem, or the screen's or the GPS
-   * receiver's port); probing it is refused. */
+  /** The station uses it, or may; probing it is refused. */
   in_use: boolean
+  /** Why, while `in_use`. */
+  reason?: ModemRefusal
 }
 
 /** The speeds the server tries (`SPEEDS` in modem_probe.rs). */
@@ -55,6 +64,7 @@ const portDecoder = object<ModemPort>({
   alias_of: optional(path),
   configured: bool,
   in_use: bool,
+  reason: optional(oneOf(MODEM_REFUSALS)),
 })
 
 const portsDecoder = object<{ ports: ModemPort[] }>({ ports: boundedArray(portDecoder, MAX_MODEM_PORTS) })
@@ -105,7 +115,8 @@ export const getModemPorts = (signal?: AbortSignal) => getJson(MODEM_PORTS_PATH,
 
 /** Probe `port`, one of `getModemPorts`' paths. Resolves to what the probe
  * found, or a message to show: a refusal (port not listed, used by the
- * station, another probe or a settings change running) in the server's
+ * station, the station's modem port or the settings file unreadable,
+ * another probe or a settings change running) in the server's
  * words when they are plain, as every request helper words it
  * (httpError.ts). */
 export async function probeModem(port: string): Promise<ModemProbe | string> {

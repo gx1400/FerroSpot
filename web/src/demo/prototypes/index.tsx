@@ -4,9 +4,7 @@
 import type { Route } from '../../routes.ts'
 import './prototypes.css'
 import SettingsPrototype from './Settings.tsx'
-import SetupPrototype from './Setup.tsx'
 
 export default function Prototype({ route }: { route: Route }) {
-  if (route.id === 'setup') return <SetupPrototype />
   return <SettingsPrototype page={route.id.startsWith('settings-') ? route.id.slice(9) : undefined} />
 }

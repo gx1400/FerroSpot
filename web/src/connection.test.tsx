@@ -8,6 +8,7 @@ import { HISTORY_STREAM_URL, STREAM_URL } from './feed.ts'
 import { isReachable, reportContact, subscribeContact } from './contact.ts'
 import { navigate } from './location.ts'
 import { resetAuth } from './auth/session.ts'
+import { REDIRECTED_KEY } from './setup/redirect.ts'
 import { getServices } from './api.ts'
 import { useQuery } from './query.ts'
 
@@ -70,6 +71,8 @@ const banner = () => screen.queryByTestId('connection-banner')
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
 
 beforeEach(() => {
+  // The dashboard's once-per-tab trip to the setup (#127) is tested there.
+  sessionStorage.setItem(REDIRECTED_KEY, '1')
   FakeEventSource.all = []
   health = 'ok'
   fetchMock.mockClear()

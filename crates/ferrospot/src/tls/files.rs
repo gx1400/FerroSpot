@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 
 use ferrospot_config::model::Https;
 
-use super::{Outcome, Problem, cert};
+use super::cert::PemFile;
+use super::{Code, Outcome, Problem, cert};
 
 /// What the files looked like when last read: path, and modification time
 /// and size if the file exists.
@@ -61,8 +62,10 @@ impl Watch {
                 next: poll,
             };
         }
-        let loaded = cert::read_user_pem(cert_file, "certificate")
-            .and_then(|c| cert::read_user_pem(key_file, "key").and_then(|k| cert::from_pem(&c, &k)))
+        let loaded = cert::read_user_pem(cert_file, PemFile::Certificate)
+            .and_then(|c| {
+                cert::read_user_pem(key_file, PemFile::Key).and_then(|k| cert::from_pem(&c, &k))
+            })
             .and_then(|l| {
                 if l.info.not_after < now {
                     Err(expired())
@@ -86,6 +89,7 @@ impl Watch {
 
 fn expired() -> Problem {
     Problem::new(
+        Code::FilesExpired,
         "The certificate in the certificate file has expired.",
         "Renew it (or check that your ACME client's renewals reach this file). Until then \
          FerroSpot keeps serving the certificate it already had, if any.",

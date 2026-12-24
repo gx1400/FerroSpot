@@ -147,3 +147,10 @@ sky_card = false
 [metrics]
 enabled = false
 allow = []
+
+[aprs]
+enabled = false
+server = "rotate.aprs2.net"
+port = 14580
+tls = false
+filter = ""

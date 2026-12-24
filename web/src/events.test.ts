@@ -66,11 +66,32 @@ describe('applyEvent', () => {
     expect(applyEvent(s, 'link', { ysf_link: 'FCS00290', mode: 'YSF' })).toEqual({ ...s, ysf_link: 'FCS00290' })
   })
 
+  it('takes the CW ID hold-off and cut from a modem event (#485)', () => {
+    const s = applyEvent(STATUS, 'modem', { id_holdoff: true, id_cut: false })
+    expect(s).toEqual({ ...STATUS, id_holdoff: true, id_cut: false })
+    expect(() => applyEvent(STATUS, 'modem', { id_cut: 'yes' })).toThrow()
+  })
+
+  it('takes m17-gateway\'s link from link events, null meaning none (#275)', () => {
+    const m17 = { action: 'linking', reason: 'established', reflector: 'M17-M17', module: 'C', since: 't' }
+    const linked = applyEvent(STATUS, 'link', { ysf_link: null, dmr_networks: null, ysf_gateway: null, m17_gateway: m17 })
+    expect(linked).toEqual({ ...STATUS, m17_gateway: m17 })
+    expect(applyEvent(linked, 'link', { m17_gateway: null })).toEqual(STATUS)
+    expect(() => applyEvent(STATUS, 'link', { m17_gateway: { since: 't' } })).toThrow('m17_gateway.action')
+  })
+
   it('takes the D-Star links from a link event (decision 79)', () => {
     const link = { reflector: 'XRF757 C', protocol: 'dextra', linked: true, outgoing: true }
     const s = applyEvent(STATUS, 'link', { dstar_links: [link] })
     expect(s.dstar_links).toEqual([link])
     expect(applyEvent(s, 'link', { dstar_links: null })).toEqual(STATUS)
+  })
+
+  it('takes the ignored D-Star header from a modem event, null clearing it (#633)', () => {
+    const ignored = { kind: 'wrong_repeater', call: 'NZ0P', rpt1: 'NZ0P  B ', at: '2026-12-22T10:00:00Z' }
+    const s = applyEvent(STATUS, 'modem', { dstar_ignored: ignored })
+    expect(s.dstar_ignored).toEqual(ignored)
+    expect(applyEvent(s, 'modem', { dstar_ignored: null })).toEqual(STATUS)
   })
 
   it('takes the broker connection from health', () => {

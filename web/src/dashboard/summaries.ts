@@ -15,13 +15,14 @@ export interface SummaryPill {
   state: string
 }
 
-/** Short names for the services pills: `host dmrgw ysfgw mqtt`. */
+/** Short names for the services pills: `host dmrgw ysfgw mqtt`, `m17gw`. */
 const SHORT_SERVICE: Record<string, string> = {
   'mqtt-broker': 'mqtt',
   'mmdvm-host': 'host',
   'dmr-gateway': 'dmrgw',
   'ysf-gateway': 'ysfgw',
   'mmdvm-display': 'display',
+  'm17-gateway': 'm17gw',
   'dstar-gateway': 'dstargw',
 }
 

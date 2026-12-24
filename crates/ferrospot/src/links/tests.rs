@@ -41,6 +41,9 @@ struct Bed {
     t: TempLayout,
     cookie: String,
     csrf: String,
+    /// The `BrandMeister` API key check's reports, running when the config
+    /// has a key.
+    key_reports: watch::Receiver<Option<crate::bm_api::Report>>,
 }
 
 impl Bed {
@@ -76,6 +79,10 @@ impl Bed {
             Arc::clone(&auth),
         );
         let feed = Arc::clone(&state.feed);
+        let key_reports = state.bm_key.report.subscribe();
+        if config.contains("api_key") {
+            crate::bm_api::start(&state);
+        }
         let shared = Arc::new(crate::app::State::with_shutdown(
             t.paths.clone(),
             Arc::new(Recorder::default()),
@@ -115,6 +122,7 @@ impl Bed {
             t,
             cookie,
             csrf: body["csrf_token"].as_str().unwrap().to_owned(),
+            key_reports,
         }
     }
 
@@ -145,7 +153,12 @@ impl Bed {
     }
 
     async fn list(&self) -> Value {
-        let req = Request::get(PATH)
+        self.list_query("").await
+    }
+
+    /// The list, signed in, with `query` (`?watch=dmr`).
+    async fn list_query(&self, query: &str) -> Value {
+        let req = Request::get(format!("{PATH}{query}"))
             .header(header::COOKIE, &self.cookie)
             .body(Body::empty())
             .unwrap();
@@ -180,12 +193,16 @@ fn published(topic: &str, payload: &str) -> impl Fn(&Seen) -> bool {
 }
 
 #[tokio::test]
-async fn only_a_session_may_list_or_change_links() {
+async fn viewers_see_the_links_and_only_a_session_changes_them() {
     let bed = Bed::new("links-policy", EXAMPLE).await;
-    // The anonymous view is on, and still nobody signed in gets nothing.
+    // The anonymous view is on: a viewer reads the same list a session does
+    // (#509), and can't change anything.
     assert!(bed.auth.anonymous_reads());
     let get = Request::get(PATH).body(Body::empty()).unwrap();
-    assert_eq!(bed.send(get).await.0, StatusCode::UNAUTHORIZED);
+    let (status, viewed) = bed.send(get).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(viewed, bed.list().await);
+    assert_eq!(provider(&viewed, "ysf")["state"]["linked"], Value::Null);
     let post = Request::post(format!("{PATH}/ysf"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(r#"{"action":"unlink"}"#))
@@ -377,11 +394,15 @@ async fn dmr_without_a_dynamic_rule_is_changed_from_the_radio() {
             .unwrap()
             .contains("picked from the radio")
     );
-    // Simplex: slot 2 only.
+    // Simplex: slot 2 only. No rule and nothing passed: not routed.
+    let slot = &caps["targets"]["slots"][0];
     assert_eq!(
-        caps["targets"]["slots"],
-        json!([{ "slot": 2, "how": "radio" }])
+        (&slot["slot"], &slot["how"]),
+        (&json!(2), &json!("unavailable"))
     );
+    assert_eq!(slot["reason"]["kind"], "not_routed");
+    let text = slot["reason"]["text"].as_str().unwrap();
+    assert!(text.starts_with("Slot 2 isn't routed"), "{text}");
     assert_eq!(
         caps["parrot"],
         json!({ "how": "radio", "private_call": 9990, "slots": [2], "network": "BM" })
@@ -400,12 +421,84 @@ async fn dmr_without_a_dynamic_rule_is_changed_from_the_radio() {
     )
     .unwrap();
     let list = bed.list().await;
-    assert_eq!(provider(&list, "dmr")["capabilities"].get("parrot"), None);
+    let caps = &provider(&list, "dmr")["capabilities"];
+    assert_eq!(caps.get("parrot"), None);
+    let slot = &caps["targets"]["slots"][0];
+    assert_eq!(slot["how"], "unavailable");
+    assert_eq!(slot["reason"]["kind"], "no_brandmeister");
+}
+
+#[tokio::test]
+async fn dmr_slots_routed_by_a_rewrite_are_changed_from_the_radio() {
+    let slot2 = |list: &Value| provider(list, "dmr")["capabilities"]["targets"]["slots"][0].clone();
+    let radio = |kind: &str| json!({ "slot": 2, "how": "radio", "reason": { "kind": kind, "config_key": "dmr.networks[].tg_dyn_rewrite" } });
+    // A `TGRewrite` from slot 2, no `PassAllTG` (examples/ferrospot.toml).
+    let with = |rules: &str| format!("{EXAMPLE}{}", BM.replace("pass_all_pc = [2]\n", rules));
+    let bed = Bed::new(
+        "links-dmr-rewrite",
+        &with("tg_rewrite = [[2, 9, 2, 9, 1]]\n"),
+    )
+    .await;
+    assert_eq!(slot2(&bed.list().await), radio("rewrite"));
+    // A `TypeRewrite` from slot 2 routes it too.
+    std::fs::write(
+        &bed.t.paths.config,
+        with("type_rewrite = [[2, 9990, 2, 9990, 1]]\n"),
+    )
+    .unwrap();
+    assert_eq!(slot2(&bed.list().await), radio("rewrite"));
+    // A rewrite from slot 1 doesn't route slot 2.
+    std::fs::write(
+        &bed.t.paths.config,
+        with("tg_rewrite = [[1, 9, 1, 9, 1]]\n"),
+    )
+    .unwrap();
+    assert_eq!(slot2(&bed.list().await)["reason"]["kind"], "not_routed");
+    // A disabled network's rewrite routes nothing.
+    std::fs::write(
+        &bed.t.paths.config,
+        format!(
+            "{}{}",
+            with(""),
+            BM.replace("\"BM\"", "\"BM2\"")
+                .replace("3102", "3103")
+                .replace(
+                    "pass_all_pc = [2]\n",
+                    "enabled = false\ntg_rewrite = [[2, 9, 2, 9, 1]]\n"
+                )
+        ),
+    )
+    .unwrap();
+    assert_eq!(slot2(&bed.list().await)["reason"]["kind"], "not_routed");
+    // Pass-all wins over a rewrite.
+    std::fs::write(
+        &bed.t.paths.config,
+        with("tg_rewrite = [[2, 9, 2, 9, 1]]\npass_all_tg = [2]\n"),
+    )
+    .unwrap();
+    assert_eq!(slot2(&bed.list().await), radio("pass_all"));
+}
+
+#[test]
+fn only_a_signed_in_client_watching_dmr_gets_the_short_cache() {
+    use axum::Extension;
+
+    use crate::auth::Principal;
+    let user = Extension(Principal::User);
+    let viewer = Extension(Principal::Viewer);
+    assert_eq!(max_age(Some("dmr"), Some(&user)), profile::WATCHED);
+    // A viewer's `?watch=dmr` is ignored (decisions 98 and 105).
+    assert_eq!(max_age(Some("dmr"), Some(&viewer)), profile::FRESH);
+    assert_eq!(max_age(None, Some(&user)), profile::FRESH);
+    assert_eq!(max_age(Some("ysf"), Some(&user)), profile::FRESH);
+    // Open auth store: no principal, everyone is the owner.
+    assert_eq!(max_age(Some("dmr"), None), profile::WATCHED);
 }
 
 #[tokio::test]
 async fn dmr_selects_and_clears_a_dynamic_talkgroup_per_slot() {
-    let rules = "tg_dyn_rewrite = [[2, 1, 4000, 5000, 9, 3999, 9], [1, 1, 4000, 5000, 9, 99], [1, 100, 4001, 5000, 9, 10]]\npass_all_pc = [1, 2]\n";
+    // Slot 1 also passes all talkgroups: its rule still makes it live.
+    let rules = "tg_dyn_rewrite = [[2, 1, 4000, 5000, 8, 3999, 9], [1, 1, 4000, 5000, 9, 99], [1, 100, 4001, 5000, 9, 10]]\npass_all_pc = [1, 2]\npass_all_tg = [1]\n";
     let config = format!(
         "{}{}",
         EXAMPLE.replace("duplex = false", "duplex = true"),
@@ -420,8 +513,8 @@ async fn dmr_selects_and_clears_a_dynamic_talkgroup_per_slot() {
     assert_eq!(
         caps["targets"]["slots"],
         json!([
-            { "slot": 1, "how": "live", "ranges": [[1, 99], [100, 109]], "networks": ["BM"] },
-            { "slot": 2, "how": "live", "ranges": [[1, 3999]], "networks": ["BM"] },
+            { "slot": 1, "how": "live", "reason": { "kind": "rule", "talkgroup": 9 }, "ranges": [[1, 99], [100, 109]], "networks": ["BM"] },
+            { "slot": 2, "how": "live", "reason": { "kind": "rule", "talkgroup": 8 }, "ranges": [[1, 3999]], "networks": ["BM"] },
         ])
     );
     assert_eq!(dmr["state"], json!({ "networks": {}, "selected": {} }));
@@ -499,7 +592,7 @@ async fn dmr_with_one_live_slot_needs_no_slot_and_skips_bad_rules() {
     let list = bed.list().await;
     assert_eq!(
         provider(&list, "dmr")["capabilities"]["targets"]["slots"],
-        json!([{ "slot": 2, "how": "live", "ranges": [[1, 3999]], "networks": ["BM"] }])
+        json!([{ "slot": 2, "how": "live", "reason": { "kind": "rule", "talkgroup": 9 }, "ranges": [[1, 3999]], "networks": ["BM"] }])
     );
     let mut broker = bed.connect().await;
     let (status, _) = bed
@@ -624,12 +717,43 @@ async fn a_config_plan_applies_like_put_config_when_idle() {
     );
 }
 
-// --- BrandMeister statics (#413) ------------------------------------------
+// --- BrandMeister device profile (#413, #509) ------------------------------
 
 use crate::dmrid::tests::fetch_tests::{Reply, Server, ok, status};
 
-/// rig-pi5's answer, trimmed (`GET /v2/device/319257703/talkgroup`).
-const STATICS: &str = r#"[{"talkgroup":"312752","slot":"1","repeaterid":"319257703"},{"talkgroup":"313136","slot":"2","repeaterid":"319257703"}]"#;
+/// rig-pi5's answer (`GET /v2/device/319257703/profile`, 2026-12-21), with a
+/// dynamic, a timed and a blocked group added in the shapes measured on
+/// other devices that day.
+const PROFILE: &str = r#"{"autoStatic":null,"clusters":[],
+"blockedGroups":[{"talkgroup":310,"repeater":319257703,"slot":3,"timeout":0}],
+"dynamicSubscriptions":[{"talkgroup":3100,"repeaterid":319257703,"slot":1,"timeout":1797908608}],
+"staticSubscriptions":[{"talkgroup":"312752","slot":"1","repeaterid":"319257703"},{"talkgroup":"313136","slot":"2","repeaterid":"319257703"}],
+"timedSubscriptions":[{"recordid":1,"repeaterid":319257703,"talkgroup":73452,"slot":2,"data":{"monday":1,"start":84600,"stop":86400}}]}"#;
+
+/// A simplex hotspot's: everything on slot 0, and an auto-static.
+const SIMPLEX: &str = r#"{"autoStatic":{"talkgroup":6969,"repeaterid":319257703},"blockedGroups":[],"timedSubscriptions":[],
+"staticSubscriptions":[{"talkgroup":"91","slot":"0"}],"dynamicSubscriptions":[{"talkgroup":6969,"slot":0,"timeout":1797908608}]}"#;
+
+/// A talkgroup the host file has no name for.
+fn tg(talkgroup: u32) -> Value {
+    json!({ "talkgroup": talkgroup, "name": null })
+}
+
+/// A slot that passes all talkgroups, with no rule: switched on the radio.
+fn pass_all(slot: u8) -> Value {
+    let reason = json!({ "kind": "pass_all", "config_key": "dmr.networks[].tg_dyn_rewrite" });
+    json!({ "slot": slot, "how": "radio", "reason": reason })
+}
+
+/// A radio slot with the five lists (statics, dynamic, timed, auto-static,
+/// blocked).
+fn radio_slot(slot: u8, lists: [Value; 5]) -> Value {
+    let mut out = pass_all(slot);
+    for ((_, _, key), list) in profile::Kind::ALL.iter().zip(lists) {
+        out[*key] = list;
+    }
+    out
+}
 
 fn bm_with(api: &str, duplex: bool) -> String {
     format!(
@@ -649,124 +773,329 @@ fn bm_with(api: &str, duplex: bool) -> String {
 }
 
 #[tokio::test]
-async fn dmr_lists_brandmeister_statics_per_slot_with_names() {
-    let server = Server::start(|_, _| ok(STATICS, "\"x\"")).await;
-    let bed = Bed::new("links-statics", &bm_with(&server.url("/v2/"), true)).await;
+async fn dmr_lists_each_kind_of_brandmeister_group_per_slot() {
+    let server = Server::start(|_, _| ok(PROFILE, "\"x\"")).await;
+    let bed = Bed::new("links-profile", &bm_with(&server.url("/v2/"), true)).await;
     std::fs::write(
         bed.t.paths.hostfiles_dir.join("groups.txt"),
         "{\n\"313136\": \"Missouri Statewide\"\n}\n",
     )
     .unwrap();
+    // FerroSpot's own selection is its own field, whatever BrandMeister has.
+    bed.feed.set_dmr_selected(1, Some(91));
     let list = bed.list().await;
-    let targets = &provider(&list, "dmr")["capabilities"]["targets"];
+    let dmr = provider(&list, "dmr");
+    let targets = &dmr["capabilities"]["targets"];
+    let dynamic = json!([{ "talkgroup": 3100, "name": null, "until": 1_797_908_608_u64 }]);
+    let missouri = json!([{ "talkgroup": 313_136, "name": "Missouri Statewide" }]);
+    let (none, blocked) = (json!([]), json!([tg(310)]));
     assert_eq!(
         targets["slots"],
         json!([
-            { "slot": 1, "how": "radio", "statics": [{ "talkgroup": 312_752, "name": null }] },
-            { "slot": 2, "how": "radio", "statics": [{ "talkgroup": 313_136, "name": "Missouri Statewide" }] },
+            radio_slot(
+                1,
+                [
+                    json!([tg(312_752)]),
+                    dynamic,
+                    none.clone(),
+                    none.clone(),
+                    blocked.clone()
+                ]
+            ),
+            radio_slot(
+                2,
+                [missouri, none.clone(), json!([tg(73452)]), none, blocked]
+            ),
         ])
     );
-    assert_eq!(targets["statics"]["source"], "brandmeister_api");
-    assert_eq!(targets["statics"]["network"], "BM");
-    assert_eq!(targets["statics"]["editable"], false);
-    assert!(targets["statics"]["fetched_at"].as_u64().unwrap() > 1_700_000_000);
+    assert_eq!(dmr["state"]["selected"], json!({ "1": 91 }));
+    assert_eq!(targets["profile"]["source"], "brandmeister_api");
+    assert_eq!(targets["profile"]["network"], "BM");
+    assert_eq!(targets["profile"]["editable"], false);
+    assert!(targets["profile"]["fetched_at"].as_u64().unwrap() > 1_700_000_000);
+    let asked = server.request(0);
     assert!(
-        server
-            .request(0)
-            .starts_with("get /v2/device/319257703/talkgroup http/1.1"),
-        "{}",
-        server.request(0)
+        asked.starts_with("get /v2/device/319257703/profile http/1.1"),
+        "{asked}"
     );
-    // Cached: the second list asks nobody.
+    // Public: no key is sent.
+    assert!(!asked.contains("authorization"), "{asked}");
+    // Cached: the next lists ask nobody, watched (it's younger than 30 s)
+    // or not, signed in or a viewer.
     let again = bed.list().await;
     assert_eq!(provider(&again, "dmr")["capabilities"]["targets"], *targets);
-    assert_eq!(server.count(), 1);
-}
-
-#[tokio::test]
-async fn dmr_statics_that_cannot_be_read_show_nothing_and_back_off() {
-    let server = Server::start(|_, _| status(500, "")).await;
-    let bed = Bed::new("links-statics-fail", &bm_with(&server.url("/v2"), true)).await;
-    for _ in 0..2 {
-        let list = bed.list().await;
-        let caps = &provider(&list, "dmr")["capabilities"];
-        assert_eq!(caps.get("error"), None);
-        assert_eq!(caps["targets"].get("statics"), None);
-        assert_eq!(
-            caps["targets"]["slots"],
-            json!([{ "slot": 1, "how": "radio" }, { "slot": 2, "how": "radio" }])
-        );
-    }
-    // Backing off: one try only.
-    assert_eq!(server.count(), 1);
-}
-
-#[tokio::test]
-async fn simplex_statics_on_slot_zero_show_on_slot_two() {
-    let server = Server::start(|_, _| ok(r#"[{"talkgroup":91,"slot":0}]"#, "\"x\"")).await;
-    let config = ferrospot_config::load_toml(&bm_with(&server.url("/v2"), false)).unwrap();
-    let s = statics::read(&config, std::path::Path::new("/nonexistent"))
-        .await
-        .unwrap();
+    let watched = bed.list_query("?watch=dmr").await;
     assert_eq!(
-        s.talkgroups,
-        vec![statics::Static {
-            slot: 0,
-            talkgroup: 91,
-            name: None
-        }]
+        provider(&watched, "dmr")["capabilities"]["targets"],
+        *targets
     );
-    let bed = Bed::new("links-statics-simplex", &bm_with(&server.url("/v2"), false)).await;
+    let viewer = Request::get(format!("{PATH}?watch=dmr"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(bed.send(viewer).await.0, StatusCode::OK);
+    assert_eq!(server.count(), 1);
+}
+
+/// The API key end to end (#508): checked with `getRepeater` on a fake
+/// `BrandMeister`, shown to a session only, and never in the answer.
+#[tokio::test]
+async fn the_api_key_check_is_shown_signed_in_without_the_key() {
+    let key = "planted-links-key-508";
+    let server = Server::start(move |_, head| {
+        if !head.contains("getrepeater") {
+            ok(PROFILE, "\"x\"")
+        } else if head.contains(&format!("authorization: bearer {key}")) {
+            status(200, "")
+        } else {
+            status(401, "")
+        }
+    })
+    .await;
+    let config = bm_with(&server.url("/v2/"), true).replace(
+        "id = 319257703\n",
+        &format!("id = 319257703\napi_key = \"{key}\"\n"),
+    );
+    let mut bed = Bed::new("links-api-key", &config).await;
+    let report = bed
+        .key_reports
+        .wait_for(Option::is_some)
+        .await
+        .unwrap()
+        .clone();
+    assert_eq!(report.unwrap().status, crate::bm_api::KeyStatus::Valid);
     let list = bed.list().await;
+    let shown = &provider(&list, "dmr")["capabilities"]["targets"]["api_key"];
+    assert_eq!(shown["network"], "BM");
+    assert_eq!(shown["status"], "valid");
+    assert!(shown["checked_at"].as_u64().unwrap() > 1_700_000_000);
+    assert!(!list.to_string().contains(key));
+    // A viewer (the anonymous view) doesn't learn about the key.
+    let (_, viewed) = bed
+        .send(Request::get(PATH).body(Body::empty()).unwrap())
+        .await;
+    let targets = &provider(&viewed, "dmr")["capabilities"]["targets"];
+    assert!(
+        targets["slots"].is_array() && targets["api_key"].is_null(),
+        "{viewed}"
+    );
+    let asked: Vec<String> = (0..server.count()).map(|i| server.request(i)).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|h| h.starts_with("get /v2/device/319257703/action/getrepeater ")),
+        "{asked:?}"
+    );
+}
+
+/// A `groups.txt` the user put there in the line form (docs/nextion.md)
+/// names the statics too.
+#[tokio::test]
+async fn dmr_names_a_static_from_a_line_form_groups_file() {
+    let server = Server::start(|_, _| ok(PROFILE, "\"x\"")).await;
+    let bed = Bed::new("links-lines", &bm_with(&server.url("/v2/"), true)).await;
+    std::fs::write(
+        bed.t.paths.hostfiles_dir.join("groups.txt"),
+        "313136 Missouri Statewide\n",
+    )
+    .unwrap();
+    let list = bed.list().await;
+    let slots = &provider(&list, "dmr")["capabilities"]["targets"]["slots"];
+    assert_eq!(
+        slots[1]["statics"],
+        json!([{ "talkgroup": 313_136, "name": "Missouri Statewide" }])
+    );
+}
+
+#[tokio::test]
+async fn dmr_profiles_that_cannot_be_read_show_nothing_and_back_off() {
+    for (tag, reply) in [
+        ("links-profile-fail", status(500, "")),
+        ("links-profile-429", status(429, "Retry-After: 600\r\n")),
+    ] {
+        let server = Server::start(move |_, _| reply.clone()).await;
+        let bed = Bed::new(tag, &bm_with(&server.url("/v2"), true)).await;
+        for _ in 0..2 {
+            let list = bed.list_query("?watch=dmr").await;
+            let caps = &provider(&list, "dmr")["capabilities"];
+            assert_eq!(caps.get("error"), None);
+            assert_eq!(caps["targets"].get("profile"), None);
+            // The lists are left out, not empty: unknown isn't none.
+            assert_eq!(caps["targets"]["slots"], json!([pass_all(1), pass_all(2)]));
+        }
+        // Backing off, watched or not: one try only.
+        assert_eq!(server.count(), 1, "{tag}");
+    }
+}
+
+#[tokio::test]
+async fn simplex_groups_on_slot_zero_show_on_the_hotspots_slot() {
+    // `x-ratelimit-remaining: 0` doesn't stop this answer being used.
+    let reply = ok(SIMPLEX, "\"x\"\r\nx-ratelimit-remaining: 0");
+    let server = Server::start(move |_, _| reply.clone()).await;
+    let bed = Bed::new("links-profile-simplex", &bm_with(&server.url("/v2"), false)).await;
+    let list = bed.list().await;
+    let dynamic = json!([{ "talkgroup": 6969, "name": null, "until": 1_797_908_608_u64 }]);
     assert_eq!(
         provider(&list, "dmr")["capabilities"]["targets"]["slots"],
-        json!([{ "slot": 2, "how": "radio", "statics": [{ "talkgroup": 91, "name": null }] }])
+        json!([radio_slot(
+            2,
+            [
+                json!([tg(91)]),
+                dynamic,
+                json!([]),
+                json!([tg(6969)]),
+                json!([])
+            ]
+        )])
     );
 }
 
 #[tokio::test]
-async fn statics_need_a_brandmeister_network_and_a_good_answer() {
+async fn profiles_need_a_brandmeister_network_and_a_good_answer() {
+    let none = std::path::Path::new("/nonexistent");
+    let fresh = profile::FRESH;
     // Not `BrandMeister`: nothing asked.
     let tgif =
         ferrospot_config::load_toml(&bm_with(OFFLINE, true).replace("master.brandmeister", "tgif"))
             .unwrap();
-    assert_eq!(
-        statics::read(&tgif, std::path::Path::new("/nonexistent")).await,
-        None
-    );
-    // A 304, an answer that isn't the list, and no answer at all.
+    assert_eq!(profile::read(&tgif, none, fresh).await, None);
+    // A 304, an answer that isn't a profile, and no answer at all.
     for reply in [
         status(304, ""),
-        ok("{\"talkgroup\": 91}", "\"x\""),
+        ok(r#"[{"talkgroup":"91","slot":"1"}]"#, "\"x\""),
         Reply::Silent,
     ] {
         let server = Server::start(move |_, _| reply.clone()).await;
         let config = ferrospot_config::load_toml(&bm_with(&server.url("/v2"), true)).unwrap();
-        assert_eq!(
-            statics::read(&config, std::path::Path::new("/nonexistent")).await,
-            None
-        );
+        assert_eq!(profile::read(&config, none, fresh).await, None);
     }
 }
 
 #[test]
-fn statics_parse_numbers_or_strings_and_skip_the_rest() {
-    let list = statics::parse(
-        br#"[{"talkgroup":"91","slot":"1"},{"talkgroup":3100,"slot":2},{"talkgroup":"91","slot":"1"},
-            {"talkgroup":"x","slot":"1"},{"talkgroup":"0","slot":"1"},{"talkgroup":"92","slot":"3"},{"slot":"1"}]"#,
-    )
-    .unwrap();
-    assert_eq!(list, vec![(1, 91), (2, 3100)]);
-    assert!(statics::parse(b"nope").is_err());
+fn profiles_back_off_doubling_to_half_an_hour() {
+    use std::time::Duration;
+    assert_eq!(profile::backoff(1), Duration::from_secs(30));
+    assert_eq!(profile::backoff(2), Duration::from_mins(1));
+    assert_eq!(profile::backoff(4), Duration::from_mins(4));
+    assert_eq!(profile::backoff(99), profile::MAX_BACKOFF);
+}
+
+fn group(kind: profile::Kind, slot: u8, talkgroup: u32, until: Option<u64>) -> profile::Group {
+    profile::Group {
+        kind,
+        slot,
+        talkgroup,
+        name: None,
+        until,
+    }
 }
 
 #[test]
-fn statics_back_off_doubling_to_half_an_hour() {
-    use std::time::Duration;
-    assert_eq!(statics::backoff(1), Duration::from_secs(30));
-    assert_eq!(statics::backoff(2), Duration::from_mins(1));
-    assert_eq!(statics::backoff(4), Duration::from_mins(4));
-    assert_eq!(statics::backoff(99), statics::MAX_BACKOFF);
+fn profiles_parse_each_kind_and_skip_the_rest() {
+    use profile::Kind;
+    let body = br#"{
+        "staticSubscriptions":[{"talkgroup":"312752","slot":"1"},{"talkgroup":"x","slot":"1"},{"talkgroup":"9","slot":"4"},{"slot":"1"}],
+        "dynamicSubscriptions":[{"talkgroup":3100,"slot":1,"timeout":1797908608},{"talkgroup":91,"slot":2,"timeout":0}],
+        "timedSubscriptions":[{"talkgroup":73452,"slot":1,"data":{"monday":1}},{"talkgroup":73452,"slot":1,"data":{"tuesday":1}}],
+        "autoStatic":{"talkgroup":6969,"repeaterid":732076602},
+        "blockedGroups":[{"talkgroup":310,"repeater":312100,"slot":3,"timeout":0}],
+        "clusters":[]
+    }"#;
+    assert_eq!(
+        profile::parse(body).unwrap(),
+        [
+            group(Kind::Static, 1, 312_752, None),
+            group(Kind::Dynamic, 1, 3100, Some(1_797_908_608)),
+            group(Kind::Dynamic, 2, 91, None),
+            group(Kind::Timed, 1, 73452, None),
+            group(Kind::AutoStatic, 0, 6969, None),
+            group(Kind::Blocked, 3, 310, None),
+        ]
+    );
+    // Empty lists sent as `{}`, and a `null` auto-static, are nothing.
+    let empty = br#"{"staticSubscriptions":[],"dynamicSubscriptions":{},"timedSubscriptions":{},"autoStatic":null,"blockedGroups":{}}"#;
+    assert_eq!(profile::parse(empty).unwrap(), []);
+    assert!(profile::parse(b"nope").is_err());
+}
+
+#[test]
+fn a_group_is_on_its_slot_slot_three_on_both_and_slot_zero_on_a_simplex_hotspot() {
+    let on = |slot, at, duplex| group(profile::Kind::Blocked, slot, 1, None).on(at, duplex);
+    assert!(on(1, 1, true) && !on(1, 2, true));
+    assert!(on(3, 1, true) && on(3, 2, true));
+    assert!(on(0, 2, false) && !on(0, 2, true));
+}
+
+/// A profile is a download (SR-10): any answer must parse or fail without a
+/// panic, and what parses stays in bounds.
+#[test]
+fn arbitrary_profiles_parse_or_fail_within_bounds() {
+    // Bytes that keep a mutated profile close to JSON.
+    const JSONISH: &[u8] = b"{}[],:\"0123456789-.e trufalsn";
+    fn check(body: &[u8]) {
+        let Ok(groups) = profile::parse(body) else {
+            return;
+        };
+        assert!(
+            groups.len() <= profile::MAX_GROUPS,
+            "{} groups",
+            groups.len()
+        );
+        for g in groups {
+            assert!(g.slot <= 3, "slot {}", g.slot);
+            assert!((1..=0x00FF_FFFF).contains(&g.talkgroup), "{}", g.talkgroup);
+        }
+    }
+    // Deterministic LCG, so a failure reproduces.
+    let mut state: u32 = 0x5EED;
+    let mut next = move || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        state.to_be_bytes()[1]
+    };
+    for _ in 0..2_000 {
+        let len = usize::from(next()) * 2;
+        let random: Vec<u8> = (0..len).map(|_| next()).collect();
+        check(&random);
+    }
+    for fixture in [PROFILE, SIMPLEX] {
+        for _ in 0..3_000 {
+            let mut body = fixture.as_bytes().to_vec();
+            for _ in 0..=next() % 4 {
+                let at = (usize::from(next()) << 8 | usize::from(next())) % body.len().max(1);
+                match next() % 4 {
+                    0 if !body.is_empty() => {
+                        body[at] = JSONISH[usize::from(next()) % JSONISH.len()];
+                    }
+                    1 if !body.is_empty() => body[at] = next(),
+                    2 if !body.is_empty() => {
+                        let end = (at + usize::from(next() % 16)).min(body.len());
+                        body.drain(at..end);
+                    }
+                    _ => body.truncate(at),
+                }
+            }
+            check(&body);
+        }
+    }
+    // More groups than are kept, and numbers out of every range.
+    let statics: Vec<String> = (1..=300)
+        .map(|tg| format!(r#"{{"talkgroup":{tg},"slot":1}}"#))
+        .chain([
+            r#"{"talkgroup":16777216,"slot":1}"#.into(),
+            r#"{"talkgroup":0,"slot":1}"#.into(),
+            r#"{"talkgroup":-1,"slot":1}"#.into(),
+            r#"{"talkgroup":"99999999999999999999","slot":1}"#.into(),
+            r#"{"talkgroup":1,"slot":256}"#.into(),
+            r#"{"talkgroup":1,"slot":1.5}"#.into(),
+            r#"{"talkgroup":[1],"slot":{}}"#.into(),
+        ])
+        .collect();
+    let body = format!(r#"{{"staticSubscriptions":[{}]}}"#, statics.join(","));
+    assert_eq!(
+        profile::parse(body.as_bytes()).unwrap().len(),
+        profile::MAX_GROUPS
+    );
+    check(body.as_bytes());
 }
 
 #[tokio::test]
@@ -918,11 +1247,21 @@ async fn dstar_dplus_targets_and_a_call_that_panics() {
 }
 
 const SX1255: &str = include_str!("../../../../examples/sx1255.toml");
+
+/// The SX1255 example is receive-only (#502); these tests start linked.
+fn sx1255_linked() -> String {
+    let linked = SX1255.replace(
+        "announce_links = false\n",
+        "reflector = \"M17-M17\"\nmodule = \"C\"\nannounce_links = false\n",
+    );
+    assert_ne!(linked, SX1255, "the example's [m17] section moved");
+    linked
+}
 const M17_HOSTS: &str = "# M17Hosts.txt\nM17-M17 192.0.2.10 17000\nM17-XOR 192.0.2.11 17000\n";
 
 #[tokio::test]
 async fn m17_links_and_unlinks_through_the_config_when_idle() {
-    let bed = Bed::new("links-m17", SX1255).await;
+    let bed = Bed::new("links-m17", &sx1255_linked()).await;
     std::fs::write(bed.t.paths.hostfiles_dir.join("M17Hosts.txt"), M17_HOSTS).unwrap();
     let list = bed.list().await;
     let m17 = provider(&list, "m17");
@@ -936,7 +1275,7 @@ async fn m17_links_and_unlinks_through_the_config_when_idle() {
         m17["capabilities"]["targets"]["current"],
         json!({"reflector": "M17-M17", "module": "C"})
     );
-    assert_eq!(m17["capabilities"]["parrot"]["destination"], "/ECHO");
+    assert_eq!(m17["capabilities"]["parrot"]["destination"], "ECHO");
     // No M17 feed state yet.
     assert_eq!(m17["state"], json!({ "linked": null }));
     // YSF and DMR are off on this radio.
@@ -1006,6 +1345,21 @@ async fn m17_refuses_targets_it_does_not_know() {
     );
 }
 
+/// The M17 feed's link (#275) is what M17 link control reports.
+#[test]
+fn m17_state_is_m17_gateways_link_from_the_feed() {
+    let mut snapshot = Snapshot::default();
+    snapshot.apply(
+        "m17-gateway",
+        br#"{"link":{"timestamp":"t","action":"linking","reason":"established","reflector":"M17-M17","module":"C","protocol":"m17"}}"#,
+        "now",
+    );
+    assert_eq!(
+        m17::M17.state(&snapshot),
+        json!({ "gateway": { "action": "linking", "reason": "established", "reflector": "M17-M17", "module": "C", "since": "t" } })
+    );
+}
+
 #[test]
 fn m17_state_reads_the_feeds_link_when_there_is_one() {
     let snapshot = Snapshot::default();
@@ -1019,7 +1373,8 @@ fn m17_state_reads_the_feeds_link_when_there_is_one() {
         config: &config,
         config_text: ctx_text,
         paths: &paths,
-        statics: None,
+        profile: None,
+        api_key: None,
     };
     let request = LinkRequest {
         action: Action::Unlink,
@@ -1029,4 +1384,61 @@ fn m17_state_reads_the_feeds_link_when_there_is_one() {
     };
     let refusal = m17::M17.plan(&ctx, &request).err().unwrap();
     assert_eq!(refusal.status, StatusCode::CONFLICT);
+}
+
+/// The web panel's *Stop waiting* (#704): a link request held while an M17
+/// call is on air is dropped with its connection, and then nothing is
+/// written, also once the call has ended.
+#[tokio::test]
+async fn an_m17_request_dropped_while_it_waits_for_a_call_changes_nothing() {
+    let linked = sx1255_linked();
+    let bed = Bed::new("links-m17-drop", &linked).await;
+    std::fs::write(bed.t.paths.hostfiles_dir.join("M17Hosts.txt"), M17_HOSTS).unwrap();
+    // The bed's own state has no live shutdown channel, which ends a wait.
+    let (_running, shutdown) = watch::channel(false);
+    let services = Arc::new(Recorder::default());
+    let state = Arc::new(crate::app::State::with_shutdown(
+        bed.t.paths.clone(),
+        services.clone(),
+        shutdown,
+        Arc::clone(&bed.auth),
+    ));
+    let feed = Arc::clone(&state.feed);
+    feed.apply(
+        "m17-gateway",
+        br#"{"M17":{"timestamp":"t1","src_callsign":"N0CALL","dst_callsign":"M17-M17 C","source":"rf","action":"start","traffic_type":"audio","can":0}}"#,
+        "t1",
+    );
+    let held = tokio::spawn(async move {
+        let request = LinkRequest {
+            action: Action::Link,
+            target: Some("M17-XOR A".into()),
+            slot: None,
+            confirm: false,
+        };
+        run(&state, &m17::M17, &request).await
+    });
+    // It waits for the call: listed as a wait, nothing written.
+    for _ in 0..400 {
+        if !feed.waits().list().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(feed.waits().list().len(), 1, "the request waits");
+    let config = || std::fs::read_to_string(&bed.t.paths.config).unwrap();
+    assert_eq!(config(), linked);
+    // The browser gives up: the server drops the request's future.
+    held.abort();
+    assert!(held.await.unwrap_err().is_cancelled());
+    assert!(feed.waits().list().is_empty(), "the wait went with it");
+    feed.apply(
+        "m17-gateway",
+        br#"{"M17":{"timestamp":"t2","source":"rf","action":"end","duration":1.0,"ber":0.0}}"#,
+        "t2",
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(config(), linked, "nothing applied after the call ended");
+    assert!(!bed.t.paths.rendered_dir.join("m17-gateway.ini").exists());
+    assert!(services.restarted.lock().unwrap().is_empty());
 }

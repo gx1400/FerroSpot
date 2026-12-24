@@ -22,9 +22,17 @@ export interface SlotCapability {
   how: 'live' | 'radio'
   /** Talkgroup ranges the slot can switch to, `[first, last]`. */
   ranges: [number, number][]
+  /** A `live` slot: the talkgroup the radio keys to talk on the one chosen
+   * here (its rule's `reason.talkgroup`; 9 on *Radio and web*, #510). */
+  key?: number
   /** BrandMeister static talkgroups on this slot (#413): they stay whatever
    * the radio does. Empty when there are none or they couldn't be read. */
   statics: StaticTalkgroup[]
+  /** BrandMeister's other lists on this slot (`dynamic`, `timed`,
+   * `auto_static`), present only when the profile was read. */
+  dynamic?: StaticTalkgroup[]
+  timed?: StaticTalkgroup[]
+  autoStatic?: StaticTalkgroup[]
 }
 
 export interface StaticTalkgroup {
@@ -52,8 +60,17 @@ export interface Parrot {
   network?: string
 }
 
+/** M17: what can be linked and what the config links to (`links/m17.rs`). */
+export interface M17Targets {
+  /** Reflector names from `M17Hosts.txt`, as listed (`M17-M17`). Empty until
+   * the hotspot has downloaded the list. */
+  reflectors: string[]
+  /** The reflector and module in the config; absent when it links to none. */
+  current?: { reflector: string; module?: string }
+}
+
 export interface Provider {
-  /** `ysf`, `dmr`, later `m17`, `dstar`. */
+  /** `ysf`, `dmr`, `m17`, later `dstar`. */
   mode: string
   /** The mode's name in calls (`YSF`). */
   callMode: string
@@ -68,6 +85,8 @@ export interface Provider {
   parrot?: Parrot
   /** DMR: the talkgroup selected per slot, as FerroSpot set it. */
   selected: Record<number, number>
+  /** M17: the reflector list and the configured link. */
+  m17?: M17Targets
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -80,13 +99,30 @@ function decodeSlots(v: unknown): SlotCapability[] {
     const ranges = Array.isArray(s.ranges)
       ? s.ranges.filter((r): r is [number, number] => Array.isArray(r) && r.length === 2 && r.every(isNum))
       : []
-    const statics = Array.isArray(s.statics)
-      ? s.statics.filter(isObj).flatMap((g): StaticTalkgroup[] => {
-          if (!isNum(g.talkgroup)) return []
-          return [typeof g.name === 'string' && g.name !== '' ? { talkgroup: g.talkgroup, name: g.name } : { talkgroup: g.talkgroup }]
-        })
-      : []
-    return [{ slot: s.slot, how: s.how === 'live' ? ('live' as const) : ('radio' as const), ranges, statics }]
+    const out: SlotCapability = {
+      slot: s.slot,
+      how: s.how === 'live' ? 'live' : 'radio',
+      ranges,
+      statics: decodeGroups(s.statics) ?? [],
+    }
+    if (isObj(s.reason) && s.reason.kind === 'rule' && isNum(s.reason.talkgroup)) out.key = s.reason.talkgroup
+    // The other lists only when sent: an unknown list never reads as empty.
+    const dynamic = decodeGroups(s.dynamic)
+    const timed = decodeGroups(s.timed)
+    const autoStatic = decodeGroups(s.auto_static)
+    if (dynamic) out.dynamic = dynamic
+    if (timed) out.timed = timed
+    if (autoStatic) out.autoStatic = autoStatic
+    return [out]
+  })
+}
+
+/** One of a slot's talkgroup lists; `undefined` when it isn't a list. */
+function decodeGroups(v: unknown): StaticTalkgroup[] | undefined {
+  if (!Array.isArray(v)) return undefined
+  return v.filter(isObj).flatMap((g): StaticTalkgroup[] => {
+    if (!isNum(g.talkgroup)) return []
+    return [typeof g.name === 'string' && g.name !== '' ? { talkgroup: g.talkgroup, name: g.name } : { talkgroup: g.talkgroup }]
   })
 }
 
@@ -111,6 +147,18 @@ function decodeSelected(v: unknown): Record<number, number> {
   return out
 }
 
+/** `targets` of kind `m17-reflectors`; `undefined` for any other kind. */
+function decodeM17(v: unknown): M17Targets | undefined {
+  if (!isObj(v) || v.kind !== 'm17-reflectors') return undefined
+  const isName = (s: unknown): s is string => typeof s === 'string' && s !== ''
+  const out: M17Targets = { reflectors: Array.isArray(v.reflectors) ? v.reflectors.filter(isName) : [] }
+  if (isObj(v.current) && isName(v.current.reflector)) {
+    out.current = { reflector: v.current.reflector }
+    if (isName(v.current.module)) out.current.module = v.current.module
+  }
+  return out
+}
+
 /** The server's `providers` in the UI's terms; anything unexpected is left out. */
 export function decodeLinks(v: unknown): Provider[] {
   if (!isObj(v) || !Array.isArray(v.providers)) throw new TypeError('links: expected providers')
@@ -131,10 +179,12 @@ export function decodeLinks(v: unknown): Provider[] {
       selected: decodeSelected(state.selected),
     }
     if (typeof caps.reason === 'string') out.reason = caps.reason
-    const statics = decodeStatics(isObj(caps.targets) ? caps.targets.statics : undefined)
+    const statics = decodeStatics(isObj(caps.targets) ? caps.targets.profile : undefined)
     if (statics) out.statics = statics
     const parrot = decodeParrot(caps.parrot)
     if (parrot) out.parrot = parrot
+    const m17 = decodeM17(caps.targets)
+    if (m17) out.m17 = m17
     return [out]
   })
 }
@@ -150,20 +200,29 @@ export interface LinkRequest {
 }
 
 export type LinkResult =
-  | { ok: true; sent: string[] }
-  /** `confirm`: a call is on air; asking again with `confirm: true` goes ahead. */
-  | { ok: false; message: string; confirm?: boolean }
+  /** `restartFailed`: the change is saved, but a service it restarts (M17:
+   * m17-gateway) didn't come back (`report.restart_errors`). */
+  | { ok: true; sent: string[]; restartFailed?: boolean }
+  /** `confirm`: a call is on air; asking again with `confirm: true` goes
+   * ahead. `busy`: a restart-based change (M17) waited for a call for as
+   * long as the hotspot waits, and nothing was changed. `stopped`: `signal`
+   * ended the request, so there is nothing to say. */
+  | { ok: false; message: string; confirm?: boolean; busy?: boolean; stopped?: boolean }
 
-/** Ask the hotspot to link or unlink `mode` now. */
-export async function postLink(mode: string, request: LinkRequest): Promise<LinkResult> {
+/** Ask the hotspot to link or unlink `mode` now. A restart-based mode (M17)
+ * holds the request while a call is on air; `signal` ends the wait, and the
+ * hotspot then changes nothing (`links/tests.rs`). */
+export async function postLink(mode: string, request: LinkRequest, signal?: AbortSignal): Promise<LinkResult> {
   const path = `${LINKS_PATH}/${encodeURIComponent(mode)}`
   const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' }
   const csrf = csrfToken()
   if (csrf) headers[CSRF_HEADER] = csrf
   let res: Response
   try {
-    res = await fetch(withBase(path), { method: 'POST', headers, body: JSON.stringify(request) })
+    res = await fetch(withBase(path), { method: 'POST', headers, body: JSON.stringify(request), signal })
   } catch {
+    // Stopped from here: the hotspot may be fine, so contact isn't reported.
+    if (signal?.aborted) return { ok: false, stopped: true, message: '' }
     reportContact(false)
     return { ok: false, message: noAnswer() }
   }
@@ -181,7 +240,15 @@ export async function postLink(mode: string, request: LinkRequest): Promise<Link
   if (res.status === 409 && isObj(data) && data.confirm_required === true) {
     return { ok: false, confirm: true, message: t('links.busy') }
   }
-  if (!res.ok) return { ok: false, message: requestFailed(path, res.status, { reply: data, logs: true }) }
+  if (!res.ok) {
+    const message = requestFailed(path, res.status, { reply: data, logs: true })
+    // The config apply's refusal after its wait (`app.rs`, `wait_for_idle`).
+    const busy = res.status === 409 && isObj(data) && data.applied === false && Array.isArray(data.busy)
+    return busy ? { ok: false, busy: true, message } : { ok: false, message }
+  }
   const sent = isObj(data) && Array.isArray(data.sent) ? data.sent.filter((s): s is string => typeof s === 'string') : []
+  // A restart-based change answers as `PUT /api/v1/config` does.
+  const report = isObj(data) && isObj(data.report) ? data.report : undefined
+  if (Array.isArray(report?.restart_errors) && report.restart_errors.length > 0) return { ok: true, sent, restartFailed: true }
   return { ok: true, sent }
 }

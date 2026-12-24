@@ -2,8 +2,11 @@
 import { t } from '../i18n/index.ts'
 import { getLocale } from '../i18n/locale.ts'
 import type { Change } from './api.ts'
-import { deepEqual, getIn, shownNumber } from './model.ts'
-import { PAGES, type FieldSpec } from './pages.ts'
+import { LISTED_SETTINGS } from '../routes.ts'
+import { deepEqual, getIn, shownNumber, shownOn } from './model.ts'
+import { loginOf, stationBase } from './dmr/loginId.ts'
+import { carriedSlots, slotChoice, type SlotChoice } from './dmr/talkgroups.ts'
+import { PAGES, pagePaths, type FieldSpec, type Key } from './pages.ts'
 import { parsePath, type Setting } from './schema.ts'
 import type { ApplyState, Editor } from './store.ts'
 import { isTable, type Doc } from './toml.ts'
@@ -47,13 +50,19 @@ export function settingName(path: string, draft: Doc): string {
           const name = isTable(entry) && typeof entry[s.list.name] === 'string' ? (entry[s.list.name] as string) : String((p[base.length] as number) + 1)
           return t('settings.review.inList', { entry: name, setting: field ? t(field.label) : rest || t('settings.review.wholeEntry') })
         }
-      } else {
-        const field = s.fields.find((f) => f.path === path)
-        if (field) return t(field.label)
       }
     }
   }
-  return path
+  const field = fieldAt(path, draft)
+  return field ? t(field.label) : path
+}
+
+/** The page field (outside lists) at `path`. Where a page has two for one
+ * setting (`display.brightness`, OLED and Nextion), the one whose `when`
+ * holds for `draft`, else the first. */
+export function fieldAt(path: string, draft: Doc): FieldSpec | undefined {
+  const all = PAGES.flatMap((p) => p.sections.flatMap((s) => ('list' in s ? [] : s.fields.filter((f) => f.path === path))))
+  return all.find((f) => !f.when || f.when(draft)) ?? all[0]
 }
 
 /** A value as the field shows it, in words: *On*, a choice's words,
@@ -62,10 +71,10 @@ export function valueWords(value: unknown, setting: Setting, spec: FieldSpec): s
   if (value === undefined || value === null || value === '') return t('settings.field.notSet')
   if (typeof value === 'boolean') return t(value ? 'settings.field.on' : 'settings.field.off')
   if (Array.isArray(value)) return value.length ? list(value.map(String)) : t('settings.field.none')
-  if (typeof value === 'string' && setting.kind === 'choice') {
-    const words = spec.options?.[value]
-    return words ? t(words) : value
-  }
+  // A choice's words, numbers too (the OLED model is 3 or 6).
+  const words = typeof value === 'string' || typeof value === 'number' ? spec.options?.[String(value)] : undefined
+  if (words) return t(words)
+  if (typeof value === 'string' && setting.kind === 'choice') return value
   const text = typeof value === 'number' ? shownNumber(value, spec.scale) : String(value)
   return spec.unit ? `${text} ${t(spec.unit)}` : text
 }
@@ -88,21 +97,148 @@ export function fieldMeta(f: {
   if (!f.fresh && !deepEqual(f.value ?? f.setting.default, f.saved ?? f.setting.default)) out.was = valueWords(f.saved ?? f.setting.default, f.setting, f.spec)
   const d = f.setting.default
   const meaningful = d !== undefined && d !== null && d !== '' && !(Array.isArray(d) && d.length === 0)
-  if (meaningful && !f.spec.noDefault && f.kind !== 'boolean' && f.kind !== 'slots' && f.value !== undefined && !deepEqual(f.value, d)) {
+  if (meaningful && !f.spec.noDefault && !f.setting.tag && f.kind !== 'boolean' && f.kind !== 'slots' && f.value !== undefined && !deepEqual(f.value, d)) {
     out.default = valueWords(d, f.setting, f.spec)
   }
   return out
 }
 
-export function changeText(c: Change): string {
+/** A review row's change; with the field, its choices in words
+ * (*0.96″ SSD1306 → 1.3″ SH1106*, never the type numbers). */
+export function changeText(c: Change, spec?: FieldSpec): string {
   if (c.secret) return t('settings.review.secretChanged')
-  if (c.kind === 'added') return c.new === undefined ? t('settings.review.set') : t('settings.review.added', { value: c.new })
+  const words = (v: string | undefined) => {
+    const key = v === undefined ? undefined : spec?.options?.[v]
+    return key ? t(key) : v
+  }
+  const now = words(c.new)
+  if (c.kind === 'added') return now === undefined ? t('settings.review.set') : t('settings.review.added', { value: now })
   if (c.kind === 'removed') return t('settings.review.removed')
-  return t('settings.review.changed', { from: c.old ?? '', to: c.new ?? '' })
+  return t('settings.review.changed', { from: words(c.old) ?? '', to: now ?? '' })
 }
 
-/** The bar's one line: how many changes and what restarts. */
-export function summary(e: Editor): string {
+const CHOICE_WORDS: Readonly<Record<SlotChoice, Key>> = {
+  radio: 'settings.networks.tgRadio',
+  web: 'settings.networks.tgWeb',
+  custom: 'settings.networks.tgCustom',
+}
+
+/** A change to a network's `tg_dyn_rewrite` as the slots' choices (#510):
+ * one row per carried slot whose choice changed (*BM: Slot 2 talkgroups*,
+ * *Radio only → Radio and web*), or `undefined` for any other change. */
+export function talkgroupRows(c: Change, saved: Doc, draft: Doc): { name: string; value: string }[] | undefined {
+  const m = /^dmr\.networks\[(\d+)\]\.tg_dyn_rewrite$/.exec(c.path)
+  if (!m) return undefined
+  const at = ['dmr', 'networks', Number(m[1])]
+  const before = getIn(saved, at)
+  const after = getIn(draft, at)
+  if (!isTable(after)) return undefined
+  const name = typeof after.name === 'string' ? after.name : String(Number(m[1]) + 1)
+  const rows = carriedSlots(draft).flatMap((slot) => {
+    const from = isTable(before) ? slotChoice(before, slot) : 'radio'
+    const to = slotChoice(after, slot)
+    if (from === to) return []
+    return [
+      {
+        name: t('settings.review.inList', { entry: name, setting: t('settings.networks.tgSlot', { n: slot }) }),
+        value: t('settings.review.changed', { from: t(CHOICE_WORDS[from]), to: t(CHOICE_WORDS[to]) }),
+      },
+    ]
+  })
+  // A change no slot's choice shows (a slot the hotspot doesn't carry, a
+  // custom rule edited elsewhere): the plain row.
+  return rows.length ? rows : undefined
+}
+
+/** A change to a network's `id` or `essid` as the login it gives (#622):
+ * one row, *BM: Login ID 765432101 → 123456703*, on the `id` change when
+ * both changed; `undefined` for any other change. */
+export function loginRows(c: Change, saved: Doc, draft: Doc): { name: string; value: string }[] | undefined {
+  const m = /^dmr\.networks\[(\d+)\]\.(id|essid)$/.exec(c.path)
+  if (!m) return undefined
+  const at = ['dmr', 'networks', Number(m[1])]
+  const before = getIn(saved, at)
+  const after = getIn(draft, at)
+  if (!isTable(after)) return undefined
+  if (m[2] === 'essid' && !deepEqual(isTable(before) ? before.id : undefined, after.id)) return []
+  const name = typeof after.name === 'string' ? after.name : String(Number(m[1]) + 1)
+  const text = (n: number | undefined) => (n === undefined ? t('settings.field.notSet') : String(n))
+  const from = text(isTable(before) ? loginOf(before, stationBase(saved)) : undefined)
+  return [
+    {
+      name: t('settings.review.inList', { entry: name, setting: t('settings.networks.id') }),
+      value: t('settings.review.changed', { from, to: text(loginOf(after, stationBase(draft))) }),
+    },
+  ]
+}
+
+/** The settings page that shows the setting at `path`, if any. */
+export function pageOf(path: string): string | undefined {
+  return PAGES.find((p) => {
+    const here = pagePaths(p)
+    return shownOn(path, here.fields, here.tables)
+  })?.page
+}
+
+/** The changes grouped by the page that shows them, in the Settings list's
+ * order; those no page shows come last, under no page. */
+export function changesByPage(changes: readonly Change[]): { page?: string; changes: Change[] }[] {
+  const groups = new Map<string | undefined, Change[]>()
+  for (const c of changes) {
+    const page = pageOf(c.path)
+    groups.set(page, [...(groups.get(page) ?? []), c])
+  }
+  const order = (page?: string) => {
+    const i = LISTED_SETTINGS.findIndex((p) => p.page === page)
+    return i < 0 ? LISTED_SETTINGS.length : i
+  }
+  return [...groups].map(([page, list]) => ({ page, changes: list })).sort((a, b) => order(a.page) - order(b.page))
+}
+
+/** The modes and the gateway that carries each; MMDVM-Host carries them all
+ * (`apply/idle.rs`). Protocol names, never translated. */
+const CARRIED: readonly { key: string; name: string; service: string }[] = [
+  { key: 'dmr', name: 'DMR', service: 'dmrgateway' },
+  { key: 'ysf', name: 'YSF', service: 'ysfgateway' },
+  { key: 'dstar', name: 'D-Star', service: 'dstargateway' },
+  { key: 'm17', name: 'M17', service: 'm17-gateway' },
+]
+
+/** Services that carry no mode: the screen, and the broker (the feed and
+ * the remote commands, not the radio). */
+const CARRY_NONE: readonly string[] = ['mmdvm-display', 'mosquitto']
+
+/** The modes that go off the air while `restarts` restart: those that are
+ * on in the running config and carried by one of them. A service this page
+ * doesn't know is taken to carry every mode, as the hotspot takes it. */
+export function offAir(restarts: readonly string[], saved: Doc): string[] {
+  const gateways = CARRIED.map((m) => m.service)
+  const all = restarts.some((s) => !gateways.includes(s) && !CARRY_NONE.includes(s))
+  return CARRIED.filter((m) => {
+    const table = saved[m.key]
+    return isTable(table) && table.enabled === true && (all || restarts.includes(m.service))
+  }).map((m) => m.name)
+}
+
+/** A sentence that starts with a name said in words (*the message bus*). */
+const sentence = (text: string) => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1)
+
+/** The sheet's words on the restarts: the modes they cut first. */
+export function restartText(restarts: readonly string[], saved: Doc): string {
+  if (restarts.length === 0) return t('settings.review.noRestarts')
+  const services = list(restarts.map(serviceName))
+  const modes = offAir(restarts, saved)
+  return sentence(
+    modes.length
+      ? t('settings.review.restartsModes', { modes: list(modes), modeCount: modes.length, services, count: restarts.length })
+      : t('settings.review.restartsNoModes', { services, count: restarts.length }),
+  )
+}
+
+/** The bar's one line: how many changes and what they do to the air.
+ * `full` from 600 px up; a phone gets the count alone, the effect is in
+ * the sheet (#337). */
+export function summary(e: Editor, full = true): string {
   const problems = e.errors.length + e.more + Object.keys(e.local).length
   if (problems > 0) return t('settings.review.problems', { count: problems })
   if (e.previewError) return e.previewError
@@ -110,6 +246,9 @@ export function summary(e: Editor): string {
   if (!p) return t('settings.review.checking')
   const count = p.changes.length + p.more
   if (count === 0) return t('settings.review.none')
+  if (!full) return t('settings.review.count', { count })
+  const modes = offAir(p.restarts, e.saved)
+  if (modes.length) return t('settings.review.summaryModes', { count, modes: list(modes), modeCount: modes.length })
   return p.restarts.length
     ? t('settings.review.summaryRestarts', { count, services: list(p.restarts.map(serviceName)) })
     : t('settings.review.summary', { count })

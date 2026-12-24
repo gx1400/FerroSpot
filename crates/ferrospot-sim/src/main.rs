@@ -148,8 +148,9 @@ fn validate_generate_seconds(seconds: f64) -> anyhow::Result<f64> {
 async fn run(args: RunArgs) -> anyhow::Result<()> {
     let delay = parse_start_delay(args.start_delay)?;
     let mut target = args.broker.target(false).await?;
-    // Answer the dashboard's `modem` command like MMDVM-Host does.
-    target.modem_info = Some(scenario::modem_info());
+    // Answer the dashboard's `modem` command like MMDVM-Host does;
+    // m17-gateway has no command topic.
+    target.modem_info = (args.scenario != Variant::M17).then(scenario::modem_info);
     tokio::time::sleep(delay).await;
     let (seed, scenario) = (args.seed, args.scenario);
     tracing::info!(?target, seed, ?scenario, "simulating hotspot traffic");
@@ -340,6 +341,10 @@ mod tests {
         assert_eq!(
             run(&["ferrospot-sim", "run", "--scenario", "network-auth-failure"]),
             Variant::NetworkAuthFailure
+        );
+        assert_eq!(
+            run(&["ferrospot-sim", "run", "--scenario", "m17"]),
+            Variant::M17
         );
         assert!(Cli::try_parse_from(["ferrospot-sim", "run", "--scenario", "nope"]).is_err());
     }

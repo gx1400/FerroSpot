@@ -107,11 +107,21 @@ export function callDuration(c: Call, now: number): string {
 /** `DMR TS2`, `YSF`. */
 export const callMode = (c: Call) => (c.slot ? `${c.mode} TS${c.slot}` : c.mode)
 
-export const callSource = (c: Call) => (c.source === 'rf' ? 'RF' : 'Net')
+/** `RF` or `Network`: one word for each, everywhere (docs/ux.md, Terms). */
+export const callSource = (c: Pick<Call, 'source'>) =>
+  c.source === 'rf' ? t('activity.source.rf') : t('activity.source.network')
 
 /** RSSI (RF calls only). */
 export const callRssi = (c: Call) =>
   c.rssi_dbm === undefined ? '—' : `${String(c.rssi_dbm).replace('-', '\u2212')} dBm`
+
+/** Modes whose gateway reports no RSSI at all: m17-gateway (#275). Their
+ * RF calls say so ("Not reported") instead of a dash that looks broken. */
+const NO_RSSI_MODES: ReadonlySet<string> = new Set(['M17'])
+
+/** Whether `c` is an RF call whose RSSI its mode never reports. */
+export const rssiNotReported = (c: Call) =>
+  c.source === 'rf' && c.rssi_dbm === undefined && NO_RSSI_MODES.has(c.mode)
 
 /** Packet loss (network calls only). */
 export const callLoss = (c: Call) => (c.loss_pct === undefined ? '—' : `${fixed(c.loss_pct, 1)} %`)
@@ -155,18 +165,20 @@ export const SERVICES: [string, string][] = [
   ['dmr-gateway', 'DMRGateway'],
   ['ysf-gateway', 'YSFGateway'],
   ['mmdvm-display', 'Display'],
+  ['m17-gateway', 'm17-gateway'],
   ['dstar-gateway', 'DStarGateway'],
 ]
 
 /** Known services shown only once something reports them: the supervisor
  * knows the service, or it has sent a message. MMDVM-Display (#217) is `off`
  * on a hotspot without a screen; with no supervisor to say so, its row would
- * only ever read "No messages yet". */
-export const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['mmdvm-display', 'dstar-gateway'])
+ * only ever read "No messages yet". m17-gateway (#275) runs only on an M17
+ * hotspot. */
+export const OPTIONAL_SERVICES: ReadonlySet<string> = new Set(['mmdvm-display', 'dstar-gateway', 'm17-gateway'])
 
 /** Optional services left out altogether while they are off: DStarGateway
- * (decision 79) is off on every hotspot without D-Star, m17-gateway (#274) on
- * every one without an M17 radio. */
+ * (decision 79) is off on every hotspot without D-Star, m17-gateway (#275) on
+ * every hotspot without an SX1255 radio. */
 export const HIDDEN_WHEN_OFF: ReadonlySet<string> = new Set(['dstar-gateway', 'm17-gateway'])
 
 /** Services that publish nothing on MQTT (DStarGateway, decision 79), so

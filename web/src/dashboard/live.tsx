@@ -4,7 +4,9 @@
 // re-renders that card alone; the page around them never re-renders for
 // data. Each card sits in its own error boundary (TileBoundary): a fault in
 // one card leaves the others up.
+import { Suspense } from 'react'
 import { useCallHistory } from '../activity/history.ts'
+import { lazyPage } from '../chunk.ts'
 import { useSignedIn } from '../auth/session.ts'
 import { feedSlice, useFeedSlice, useNotLive } from '../connection.ts'
 import { useConfigStatus, useHealth } from '../queries.ts'
@@ -49,11 +51,11 @@ function LiveNow({ variant }: { variant: Variant }) {
 
 function LiveActivity({ variant }: { variant: Variant }) {
   const feed = useFeedSlice(ACTIVITY)
-  const { calls: history, knownSince } = useCallHistory()
+  const { calls: history, knownSince, counts } = useCallHistory()
   const stale = useStale(feed.snapshot !== undefined)
   return (
     <TileBoundary title="Activity" className="activity" resetKey={feed.snapshot}>
-      <ActivityCard feed={feed} variant={variant} stale={stale} history={history} knownSince={knownSince} />
+      <ActivityCard feed={feed} variant={variant} stale={stale} history={history} knownSince={knownSince} counts={counts} />
     </TileBoundary>
   )
 }
@@ -130,6 +132,10 @@ function ViewerHealth() {
   )
 }
 
+/** The optional Satellites card (#284) is its own chunk, with its sky
+ * plot: a dashboard that doesn't draw it loads none of it. */
+const LiveSatellites = lazyPage(() => import('../gps/SatellitesCard.tsx'))
+
 /** Card `id` in `variant`, with its data. */
 export function LiveCard({ id, variant }: { id: CardId; variant: Variant }) {
   switch (id) {
@@ -147,5 +153,11 @@ export function LiveCard({ id, variant }: { id: CardId; variant: Variant }) {
       return <LiveServices />
     case 'health':
       return <LiveHealth />
+    case 'satellites':
+      return (
+        <Suspense fallback={null}>
+          <LiveSatellites />
+        </Suspense>
+      )
   }
 }

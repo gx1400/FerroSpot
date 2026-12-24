@@ -3,10 +3,14 @@
 import { waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { STREAM_URL, type Call, type Snapshot } from '../feed.ts'
+import { PLACEHOLDER } from '../settings/model.ts'
+import { decodeSetupDraft } from '../setup/api.ts'
 import {
   DEMO_MARKER,
+  DEMO_NOTICE_KEY,
   DemoEventSource,
   demoEvents,
+  demoMinutes,
   demoRun,
   demoStreamSnapshot,
   HEARTBEAT_MS,
@@ -15,12 +19,14 @@ import {
   installDemo,
   markTitle,
   resetDemoLayout,
+  resetDemoSetupDraft,
   setDemoAuth,
+  setDemoFresh,
   setDemoStall,
 } from './install.ts'
 import { decodeServiceRuns, decodeServices } from '../decode.ts'
 import { serviceRuns, streamRuns } from '../services.ts'
-import { DEMO_RADIO_ID, DMR_IDS_WAIT, PERIOD_S } from './scenario.ts'
+import { DEMO_RADIO_ID, DMR_IDS_WAIT, hourAt, PERIOD_S } from './scenario.ts'
 
 describe('demo reflector list (#353)', () => {
   it('answers the YSF startup picker with a fixture, its own reflector in it', async () => {
@@ -52,6 +58,18 @@ describe('demo modem probe (#127)', () => {
     expect(demoResponse('POST', '/api/v1/modem/probe', 0, 'nonsense').status).toBe(400)
     expect(await probe('/dev/ttyUSB1').json()).toMatchObject({ outcome: 'no_answer' })
     expect(await probe('/dev/ttyUSB0').json()).toMatchObject({ outcome: 'found', speed: 460_800, protocol: 2 })
+  })
+
+  it('shows a viewer the links, and changes them only for a session (#509)', async () => {
+    setDemoAuth('signed-out')
+    const list = await demoResponse('GET', '/api/v1/links').json()
+    expect(list.providers.map((p: { mode: string }) => p.mode)).toContain('dmr')
+    const unlink = JSON.stringify({ action: 'unlink' })
+    expect(demoResponse('POST', '/api/v1/links/ysf', 0, unlink).status).toBe(401)
+    setDemoAuth('signed-out', false)
+    expect(demoResponse('GET', '/api/v1/links').status).toBe(401)
+    setDemoAuth('signed-in')
+    expect(demoResponse('POST', '/api/v1/links/ysf', 0, unlink).status).toBe(202)
   })
 
   it('is signed in only', () => {
@@ -94,6 +112,59 @@ describe('demo dashboard layouts (#296)', () => {
     expect(demoResponse('GET', '/api/v1/me/layout').status).toBe(401)
     expect(demoResponse('PUT', '/api/v1/me/layout', 0, '{}').status).toBe(404)
     expect(await demoResponse('GET', '/api/v1/layout/default').json()).toBeNull()
+  })
+})
+
+describe('demo setup draft (#127)', () => {
+  afterEach(() => {
+    setDemoAuth('signed-in')
+    resetDemoSetupDraft()
+  })
+
+  it('keeps the setup’s progress in this tab, for a signed-in user only', async () => {
+    const path = '/api/v1/setup/draft'
+    expect(await demoResponse('GET', path).json()).toBeNull()
+    const draft = { version: 1, step: 'modem', config: {} }
+    expect(demoResponse('PUT', path, 0, JSON.stringify(draft)).status).toBe(204)
+    expect(await demoResponse('GET', path).json()).toEqual(draft)
+    expect(demoResponse('PUT', path, 0, '{').status).toBe(400)
+    expect(demoResponse('DELETE', path).status).toBe(204)
+    expect(await demoResponse('GET', path).json()).toBeNull()
+    setDemoAuth('signed-out')
+    for (const m of ['GET', 'PUT', 'DELETE']) expect(demoResponse(m, path, 0, '{}').status).toBe(401)
+  })
+
+  it('refuses what isn’t a draft with 422, as the hotspot does, and keeps the draft it had', async () => {
+    const path = '/api/v1/setup/draft'
+    const draft = { version: 1, step: 'modem', config: {} }
+    demoResponse('PUT', path, 0, JSON.stringify(draft))
+    for (const bad of [{}, 'x', null, { ...draft, version: 2 }, { ...draft, step: 'Modem' }, { ...draft, config: [] }]) {
+      const r = demoResponse('PUT', path, 0, JSON.stringify(bad))
+      expect(r.status).toBe(422)
+      expect((await r.json()).error).toMatch(/^Not a setup draft/)
+    }
+    // A later GET still reads as a draft.
+    expect(decodeSetupDraft(await demoResponse('GET', path).json())).toEqual(draft)
+  })
+
+  it('stores no password, only the placeholder that keeps the saved one (decision 96)', async () => {
+    const path = '/api/v1/setup/draft'
+    const config = {
+      station: { callsign: 'N0NEW' },
+      dmr: {
+        networks: [
+          { name: 'BM', password: 'typed', api_key: 'key', options: 'TS2=91' },
+          { name: 'TGIF', password: PLACEHOLDER },
+        ],
+      },
+      mqtt: { host: 'broker', password: 'typed' },
+    }
+    demoResponse('PUT', path, 0, JSON.stringify({ version: 1, step: 'network', config }))
+    expect((await demoResponse('GET', path).json()).config).toEqual({
+      station: { callsign: 'N0NEW' },
+      dmr: { networks: [{ name: 'BM', options: 'TS2=91' }, { name: 'TGIF', password: PLACEHOLDER }] },
+      mqtt: { host: 'broker' },
+    })
   })
 })
 
@@ -166,6 +237,46 @@ describe('demo sign-in (#10)', () => {
       expect(body).toEqual({ authenticated: false, setup_required: setup, anonymous_view: anonymous })
       setDemoAuth('signed-in')
     }
+    history.replaceState(null, '', '/')
+    document.getElementById(DEMO_MARKER)?.remove()
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('demo first start (#109)', () => {
+  afterEach(() => {
+    setDemoFresh(false)
+    setDemoAuth('signed-in')
+  })
+
+  it('has no config and no station facts, signed in or not', async () => {
+    setDemoFresh(true)
+    expect(await demoResponse('GET', '/api/v1/config/status').json()).toEqual({
+      present: false,
+      valid: false,
+    })
+    const status = await demoResponse('GET', '/api/v1/status', 0).json()
+    expect(status.station).toBeUndefined()
+    expect(status.last_heard).toBeDefined()
+    setDemoAuth('signed-out')
+    expect((await demoResponse('GET', '/api/v1/status', 0).json()).station).toBeUndefined()
+  })
+
+  it("sends a signed-in user's stream snapshot the no-config status, a viewer's none", () => {
+    setDemoFresh(true)
+    const status = { connected: true, services: {}, last_heard: [] }
+    expect(demoStreamSnapshot(status)).toHaveProperty('config', { present: false, valid: false })
+    setDemoAuth('signed-out')
+    expect(demoStreamSnapshot(status)).not.toHaveProperty('config')
+  })
+
+  it('opens without a config from the URL', async () => {
+    vi.stubGlobal('EventSource', class {})
+    vi.stubGlobal('fetch', vi.fn())
+    history.replaceState(null, '', '?demo-fresh')
+    installDemo()
+    const body = await (await window.fetch('/api/v1/config/status')).json()
+    expect(body).toEqual({ present: false, valid: false })
     history.replaceState(null, '', '/')
     document.getElementById(DEMO_MARKER)?.remove()
     vi.unstubAllGlobals()
@@ -343,6 +454,7 @@ describe('installDemo', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     document.getElementById(DEMO_MARKER)?.remove()
+    window.sessionStorage.clear()
     realFetch.mockClear()
   })
 
@@ -379,8 +491,56 @@ describe('installDemo', () => {
     const banner = document.getElementById(DEMO_MARKER)
     expect(banner?.tagName).toBe('ASIDE')
     expect(banner?.getAttribute('aria-label')).toBe('Demo')
-    expect(banner?.textContent).toMatch(/simulated data/)
+    // One line: the fact, the link, the dismiss button (#130).
+    expect(banner?.querySelector('p')?.textContent).toBe('Demo: simulated data, nothing is saved. FerroSpot on GitHub')
+    expect(banner).toHaveClass('demo-banner')
+    expect(banner?.getAttribute('style')).toBeNull()
+    expect(banner?.hidden).toBe(false)
     expect(banner?.querySelector('a')?.href).toBe('https://github.com/gx1400/FerroSpot')
+  })
+
+  it('dismisses the notice for this tab, keeps the marker and moves focus to the page (#130)', () => {
+    const main = document.createElement('main')
+    main.tabIndex = -1
+    document.body.append(main)
+    const banner = document.getElementById(DEMO_MARKER)!
+    const dismiss = banner.querySelector('button')!
+    expect(dismiss).toHaveAccessibleName('Dismiss demo notice')
+    expect(dismiss.type).toBe('button')
+    dismiss.click()
+    expect(banner.hidden).toBe(true)
+    expect(document.getElementById(DEMO_MARKER)).toBe(banner)
+    expect(banner.getAttribute('aria-label')).toBe('Demo')
+    expect(main).toHaveFocus()
+    expect(window.sessionStorage.getItem(DEMO_NOTICE_KEY)).not.toBeNull()
+    expect(window.localStorage.getItem(DEMO_NOTICE_KEY)).toBeNull()
+    expect(document.title).toBe('FerroSpot (demo)')
+
+    // A reload in the same tab keeps it away; a new tab (no session entry) shows it.
+    banner.remove()
+    installDemo()
+    expect(document.getElementById(DEMO_MARKER)?.hidden).toBe(true)
+    document.getElementById(DEMO_MARKER)?.remove()
+    window.sessionStorage.clear()
+    installDemo()
+    expect(document.getElementById(DEMO_MARKER)?.hidden).toBe(false)
+    main.remove()
+  })
+
+  it('still dismisses when the session storage is unavailable', () => {
+    const denied = () => {
+      throw new Error('denied')
+    }
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(denied)
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied)
+    document.getElementById(DEMO_MARKER)?.remove()
+    installDemo()
+    const banner = document.getElementById(DEMO_MARKER)!
+    expect(banner.hidden).toBe(false)
+    banner.querySelector('button')!.click()
+    expect(banner.hidden).toBe(true)
+    get.mockRestore()
+    set.mockRestore()
   })
 
   it('keeps the demo mark when the app changes the title later', async () => {
@@ -499,12 +659,23 @@ describe('demo stream events (#146)', () => {
     const status = { ...BASE, last_heard: [CALL] }
     expect(demoStreamSnapshot(status, undefined, 0)).toEqual({
       status,
-      history: { calls: [CALL], minutes: [], samples: [], radio_id: DEMO_RADIO_ID },
+      history: { calls: [CALL], minutes: demoMinutes(hourAt(0)), samples: [], radio_id: DEMO_RADIO_ID },
       health: { status: 'ok', version: 'demo', broker_connected: true },
       config: { present: true, valid: true },
       services: { run: demoRun(0), waiting: [] },
       gps: expect.objectContaining({ enabled: true, sky_card: true }),
     })
+  })
+
+  it("counts the hour's calls per minute and mode, as the server does (#130)", () => {
+    const at = (s: number, mode: string): Call => ({ ...CALL, mode, started: new Date(s * 1000).toISOString() })
+    expect(demoMinutes([at(185, 'DMR'), at(130, 'YSF'), at(121, 'DMR'), at(125, 'DMR')])).toEqual([
+      { t: 120, calls: 3, modes: { YSF: 1, DMR: 2 } },
+      { t: 180, calls: 1, modes: { DMR: 1 } },
+    ])
+    // The demo's whole hour: every call in a minute's counter.
+    const hour = hourAt(Date.UTC(2026, 11, 21, 12))
+    expect(demoMinutes(hour).reduce((n, m) => n + m.calls, 0)).toBe(hour.length)
   })
 
   it("gives a viewer's snapshot no config status, as the server does (decision 53)", () => {

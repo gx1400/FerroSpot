@@ -41,7 +41,7 @@ fn station_ids_are_6_or_7_digits_and_24_bits() {
     let message = station_id_problem(319_257_703).expect("refused");
     assert!(message.contains("not a hotspot login ID"), "{message}");
     assert!(
-        message.contains("Put 3192577 here, and 319257703"),
+        message.contains("Put 3192577 here, and the suffix 03") && message.contains("`essid = 3`"),
         "{message}"
     );
 }
@@ -118,4 +118,63 @@ fn login_ids_wait_while_dmr_is_off() {
     let off = text(3_192_577, BM, Some(31_234_501))
         .replace("[dmr]\nenabled = true", "[dmr]\nenabled = false");
     assert_eq!(refused(&toml::from_str(&off).expect("parses"), None), []);
+}
+
+/// [`text`] with the network's hotspot suffix set to `essid`.
+fn with_essid(station: u32, id: Option<u32>, essid: u32) -> String {
+    text(station, BM, id) + &format!("essid = {essid}\n")
+}
+
+#[test]
+fn a_suffix_logs_in_as_the_station_id_and_its_two_digits() {
+    let suffixed = load_toml(&with_essid(1_234_567, None, 3)).expect("valid");
+    assert_eq!(suffixed.dmr.networks[0].login_id(1_234_567), 123_456_703);
+    assert_eq!(suffixed.dmr.networks[0].login_id(7_654_321), 765_432_103);
+    assert_eq!(refused(&suffixed, None), []);
+    let stored = config(1_234_567, BM, Some(765_432_101));
+    assert_eq!(stored.dmr.networks[0].login_id(1_234_567), 765_432_101);
+    let plain = config(1_234_567, BM, None);
+    assert_eq!(plain.dmr.networks[0].login_id(1_234_567), 1_234_567);
+}
+
+#[test]
+fn a_suffix_is_refused_with_the_field_and_why() {
+    for (station, id, essid, why) in [
+        (1_234_567, None, 0, "from 1 to 99 (01 to 99): 0 isn't one"),
+        (
+            1_234_567,
+            None,
+            100,
+            "from 1 to 99 (01 to 99): 100 isn't one",
+        ),
+        (
+            1_234_567,
+            Some(123_456_703),
+            3,
+            "can't be set together with `id`",
+        ),
+        (123_456, None, 3, "a 6-digit repeater ID takes no suffix"),
+        (16_777_215, None, 3, "16777215 isn't one"),
+    ] {
+        let config: Config = toml::from_str(&with_essid(station, id, essid)).expect("parses");
+        let errors = crate::validate(&config);
+        let essid_errors: Vec<_> = errors
+            .iter()
+            .filter(|e| e.path == "dmr.networks[0].essid")
+            .collect();
+        assert_eq!(essid_errors.len(), 1, "{station} {essid}: {errors:?}");
+        assert!(essid_errors[0].message.contains(why), "{errors:?}");
+        let shown = load_toml(&with_essid(station, id, essid))
+            .expect_err("refused")
+            .to_string();
+        assert!(shown.contains("dmr.networks[0].essid"), "{shown}");
+    }
+}
+
+#[test]
+fn a_suffix_waits_while_dmr_is_off() {
+    let off =
+        with_essid(123_456, None, 3).replace("[dmr]\nenabled = true", "[dmr]\nenabled = false");
+    assert!(off.contains("enabled = false"));
+    assert!(load_toml(&off).is_ok());
 }

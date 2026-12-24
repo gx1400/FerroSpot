@@ -9,12 +9,14 @@ describe('folded card summaries (#260)', () => {
         { id: 'dmr-gateway', name: 'DMRGateway', status: { tone: 'error', text: 'Stopped' } },
         { id: 'mqtt-broker', name: 'MQTT broker', status: { tone: 'pending', text: 'Restarting' } },
         { id: 'other', name: 'other', status: { tone: 'ok', text: 'Reporting' } },
+        { id: 'm17-gateway', name: 'm17-gateway', status: { tone: 'ok', text: 'Reporting' } },
       ]),
     ).toEqual([
       { id: 'mmdvm-host', tone: 'ok', text: 'host', state: 'MMDVM-Host: Running' },
       { id: 'dmr-gateway', tone: 'error', text: 'dmrgw', state: 'DMRGateway: Stopped' },
       { id: 'mqtt-broker', tone: 'pending', text: 'mqtt', state: 'MQTT broker: Restarting' },
       { id: 'other', tone: 'ok', text: 'other', state: 'other: Reporting' },
+      { id: 'm17-gateway', tone: 'ok', text: 'm17gw', state: 'm17-gateway: Reporting' },
     ])
   })
 
@@ -25,12 +27,14 @@ describe('folded card summaries (#260)', () => {
         { id: 'dmr-TGIF', label: 'DMR TGIF', status: { tone: 'error', text: 'Auth failed', detail: 'Check the password.' } },
         { id: 'ysf', label: 'YSF', status: { tone: 'ok', text: 'Linked to US-KCWide' } },
         { id: 'dmr', label: 'DMR', status: { tone: 'pending', text: 'Waiting' } },
+        { id: 'm17', label: 'M17', status: { tone: 'ok', text: 'Linked to M17-M17 C' } },
       ]),
     ).toEqual([
       { id: 'dmr-BM', tone: 'ok', text: 'BM', state: 'DMR BM: Logged in' },
       { id: 'dmr-TGIF', tone: 'error', text: 'TGIF Auth failed', state: 'DMR TGIF: Auth failed. Check the password.' },
       { id: 'ysf', tone: 'ok', text: 'YSF US-KCWide', state: 'YSF: Linked to US-KCWide' },
       { id: 'dmr', tone: 'pending', text: 'DMR', state: 'DMR: Waiting' },
+      { id: 'm17', tone: 'ok', text: 'M17 M17-M17 C', state: 'M17: Linked to M17-M17 C' },
     ])
   })
 

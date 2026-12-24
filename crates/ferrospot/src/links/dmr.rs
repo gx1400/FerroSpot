@@ -15,10 +15,12 @@
 //! either: a network that subscribes talkgroups on traffic (`BrandMeister`'s
 //! dynamic groups) starts sending the new talkgroup after the next key-up.
 //! A slot that passes every talkgroup (`PassAllTG`) has no rule, so there the
-//! radio picks the talkgroup by keying it up. `BrandMeister`'s **static**
-//! talkgroups stay on a slot whatever the radio does; they are read from its
-//! public API (`statics.rs`, #413) and listed per slot (`statics`). Changing
-//! them is #352. A private call to 4000 drops a dynamic talkgroup only.
+//! radio picks the talkgroup by keying it up. What `BrandMeister` has linked
+//! on each slot (statics, dynamics with their expiry, timed, auto-static,
+//! blocked) is read from its public device profile (`profile.rs`, #413,
+//! #509) and listed per slot, with why the slot is or isn't switchable from
+//! here (`reason`). Changing statics is #352. A private call to 4000 drops
+//! dynamic talkgroups only.
 //!
 //! `DMRGateway` doesn't report the selection, so FerroSpot remembers what it
 //! set (`dmr_selected_tg` in the snapshot and the `link` event). A selection
@@ -33,6 +35,7 @@ use std::collections::BTreeSet;
 use ferrospot_config::model::{Config, DmrNetwork};
 use serde_json::{Value, json};
 
+use super::profile::{Group, Kind};
 use super::{
     Action, Capabilities, Context, EXTERNAL_BROKER, How, LinkRequest, Plan, Provider, Refusal,
 };
@@ -55,6 +58,8 @@ struct Rule<'a> {
     to: u32,
     disc: u32,
     status: u32,
+    /// The talkgroup the radio keys (`toTG`, e.g. 9).
+    key: u32,
     exclude: &'a [u32],
 }
 
@@ -77,7 +82,7 @@ fn rules(config: &Config) -> Vec<Rule<'_>> {
         .filter(|n| n.enabled)
         .flat_map(|n| {
             n.tg_dyn_rewrite.iter().filter_map(move |r| {
-                let (&[slot, from, disc, status, _to_tg, range], exclude) =
+                let (&[slot, from, disc, status, key, range], exclude) =
                     r.split_first_chunk::<6>()?;
                 let slot = u8::try_from(slot).ok().filter(|s| *s == 1 || *s == 2)?;
                 let to = from.checked_add(range.checked_sub(1)?)?;
@@ -88,6 +93,7 @@ fn rules(config: &Config) -> Vec<Rule<'_>> {
                     to,
                     disc,
                     status,
+                    key,
                     exclude,
                 })
             })
@@ -103,6 +109,68 @@ fn slots(config: &Config) -> Vec<u8> {
     } else {
         vec![2]
     }
+}
+
+/// The config key of a slot's dynamic talkgroup rule, for a `radio` slot's
+/// reason (the UI points to the setting, #510).
+pub const RULE_KEY: &str = "dmr.networks[].tg_dyn_rewrite";
+
+/// Whether `n` sends some of `slot`'s group calls to its network without a
+/// dynamic rule: `PassAllTG`, or a `TGRewrite` / `TypeRewrite` whose
+/// from-slot (field 0) is the slot. Returns the reason's `kind`, `pass_all`
+/// winning over `rewrite`.
+fn routes(n: &DmrNetwork, slot: u8) -> Option<&'static str> {
+    if n.pass_all_tg.contains(&slot) {
+        return Some("pass_all");
+    }
+    let from = |r: &[u32; 5]| r[0] == u32::from(slot);
+    (n.tg_rewrite.iter().any(from) || n.type_rewrite.iter().any(from)).then_some("rewrite")
+}
+
+/// How `slot` is switched, and why (#509): `live` with a `TGDynRewrite`
+/// rule (`reason.talkgroup` is the one the radio keys, its `toTG`), `radio`
+/// when an enabled network passes all its talkgroups (`PassAllTG`, kind
+/// `pass_all`) or rewrites some of them (`TGRewrite` / `TypeRewrite`, kind
+/// `rewrite`), else `unavailable` with the reason in plain words. A rule
+/// wins over both.
+fn slot_how(config: &Config, rules: &[Rule<'_>], slot: u8) -> Value {
+    let on: Vec<&Rule> = rules.iter().filter(|r| r.slot == slot).collect();
+    if let Some(first) = on.first() {
+        let networks: BTreeSet<&str> = on.iter().map(|r| r.network).collect();
+        return json!({
+            "slot": slot,
+            "how": "live",
+            "reason": { "kind": "rule", "talkgroup": first.key },
+            "ranges": on.iter().map(|r| [r.from, r.to]).collect::<Vec<_>>(),
+            "networks": networks,
+        });
+    }
+    let enabled = || config.dmr.networks.iter().filter(|n| n.enabled);
+    let (kind, text) = if !enabled().any(DmrNetwork::is_brandmeister) {
+        (
+            "no_brandmeister",
+            "No BrandMeister network is on, so there's nothing linked to show. Add one in Settings → Network logins.".to_owned(),
+        )
+    } else if let Some(kind) = enabled().filter_map(|n| routes(n, slot)).min() {
+        // "pass_all" < "rewrite": pass-all wins when networks differ.
+        return json!({
+            "slot": slot,
+            "how": "radio",
+            "reason": { "kind": kind, "config_key": RULE_KEY },
+        });
+    } else {
+        (
+            "not_routed",
+            format!(
+                "Slot {slot} isn't routed to a DMR network, so talkgroups on it don't leave the hotspot. Route it in Settings → Network logins."
+            ),
+        )
+    };
+    json!({
+        "slot": slot,
+        "how": "unavailable",
+        "reason": { "kind": kind, "text": text },
+    })
 }
 
 /// The parrot capability: the slots whose private calls go to a
@@ -133,16 +201,21 @@ fn parrot(config: &Config) -> Option<Value> {
 
 /// Whether `n` has a rewrite that takes an RF private call to `id` on
 /// `slot`: a `PCRewrite` whose range holds it, or a `TGDynRewrite` on the
-/// slot whose range, disconnect or status ID is it. Excluded talkgroups count
-/// too: this only has to be sure where the call does *not* go.
+/// slot whose disconnect or status ID is it, or whose range holds it and
+/// doesn't exclude it. In the pinned `CRewriteDynTGRF::process` a call to
+/// the disconnect or status ID is matched first, then an excluded ID is
+/// passed on unmatched, then any call in the range (private calls too) is
+/// taken as a group call (#510).
 fn rewrites_private(n: &DmrNetwork, slot: u8, id: u32) -> bool {
     let pc = n.pc_rewrite.iter().any(|&[from_slot, from, _, _, range]| {
         from_slot == u32::from(slot) && from <= id && id - from < range
     });
     let dynamic = n.tg_dyn_rewrite.iter().any(|r| match r.as_slice() {
-        [s, from, disc, status, _, range, ..] => {
+        [s, from, disc, status, _, range, exclude @ ..] => {
             *s == u32::from(slot)
-                && (*disc == id || *status == id || (*from <= id && id - from < *range))
+                && (*disc == id
+                    || *status == id
+                    || (!exclude.contains(&id) && *from <= id && id - from < *range))
         }
         _ => false,
     });
@@ -188,28 +261,18 @@ impl Provider for Dmr {
         let per_slot: Vec<Value> = slots(ctx.config)
             .into_iter()
             .map(|slot| {
-                let on: Vec<&Rule> = rules.iter().filter(|r| r.slot == slot).collect();
-                let mut entry = if on.is_empty() {
-                    json!({ "slot": slot, "how": "radio" })
-                } else {
-                    let networks: BTreeSet<&str> = on.iter().map(|r| r.network).collect();
-                    json!({
-                        "slot": slot,
-                        "how": "live",
-                        "ranges": on.iter().map(|r| [r.from, r.to]).collect::<Vec<_>>(),
-                        "networks": networks,
-                    })
-                };
-                // `BrandMeister` lists a simplex hotspot's statics on slot 0.
-                let statics: Vec<Value> = ctx
-                    .statics
-                    .iter()
-                    .flat_map(|s| &s.talkgroups)
-                    .filter(|s| s.slot == slot || (s.slot == 0 && !duplex))
-                    .map(|s| json!({ "talkgroup": s.talkgroup, "name": s.name }))
-                    .collect();
-                if !statics.is_empty() {
-                    entry["statics"] = Value::Array(statics);
+                let mut entry = slot_how(ctx.config, &rules, slot);
+                // Each kind's list, only when the profile was read: an
+                // unknown list must never read as an empty one.
+                if let Some(p) = ctx.profile {
+                    for (kind, _, key) in Kind::ALL {
+                        let list: Vec<&Group> = p
+                            .groups
+                            .iter()
+                            .filter(|g| g.kind == kind && g.on(slot, duplex))
+                            .collect();
+                        entry[key] = json!(list);
+                    }
                 }
                 entry
             })
@@ -232,13 +295,16 @@ impl Provider for Dmr {
             )
         };
         caps.targets = json!({ "kind": "talkgroups", "slots": per_slot });
-        if let Some(s) = ctx.statics {
-            caps.targets["statics"] = json!({
-                "network": s.network,
-                "source": s.source,
-                "fetched_at": s.fetched_at,
-                "editable": s.editable,
+        if let Some(p) = ctx.profile {
+            caps.targets["profile"] = json!({
+                "network": p.network,
+                "source": "brandmeister_api",
+                "fetched_at": p.fetched_at,
+                "editable": p.editable,
             });
+        }
+        if let Some(key) = ctx.api_key {
+            caps.targets["api_key"] = json!(key);
         }
         caps.parrot = parrot;
         caps
@@ -392,5 +458,29 @@ enabled = false
             vec![2, 1],
         ];
         assert_eq!(parrot_routes(&c), [route(1, "BM"), route(2, "BM")]);
+    }
+
+    /// #510: the *Radio and web* rule excludes the parrot, so its private
+    /// call still reaches `BrandMeister` through `PassAllPC`; without the
+    /// exclusion the rule would take it as a group call.
+    #[test]
+    fn the_web_switch_rule_leaves_the_parrot_routed() {
+        let mut c = config();
+        let rule = ferrospot_config::model::web_switch_rule(2);
+        assert!(rule[6..].contains(&PARROT_ID));
+        c.dmr.networks[1].tg_dyn_rewrite = vec![rule.clone()];
+        c.dmr.networks[1].pass_all_tg = vec![1, 2];
+        assert_eq!(parrot_routes(&c), [route(1, "BM"), route(2, "BM")]);
+        // The slot is switchable from the web.
+        let slot2 = slot_how(&c, &rules(&c), 2);
+        assert_eq!(slot2["how"], "live");
+        assert_eq!(slot2["reason"]["talkgroup"], 9);
+        // The same rule without its exclusions takes the call.
+        c.dmr.networks[1].tg_dyn_rewrite = vec![rule[..6].to_vec()];
+        assert_eq!(parrot_routes(&c), [route(1, "BM")]);
+        // An exclusion doesn't help when 9990 is the disconnect ID, which
+        // DMRGateway matches before the exclusions.
+        c.dmr.networks[1].tg_dyn_rewrite = vec![vec![2, 1, 9990, 5000, 9, 99, 9990]];
+        assert_eq!(parrot_routes(&c), [route(1, "BM")]);
     }
 }

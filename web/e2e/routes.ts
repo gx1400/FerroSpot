@@ -25,7 +25,6 @@ const PLANNED: Readonly<Record<string, string>> = {
   settings: '#40, #125',
   'settings-profiles': '#43',
   simple: '#36',
-  setup: '#127',
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

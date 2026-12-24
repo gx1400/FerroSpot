@@ -1,0 +1,164 @@
+{"t":4.251524,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:34:57.208 Link successful to MMDVM"}
+{"t":149.259652,"kind":"mqtt","topic":"mmdvm-host/log","payload":"D: 2026-12-22 15:37:22.216 sending CW ID"}
+{"t":149.261044,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"message":"Sending CW ID","timestamp":"2026-12-22T15:37:22.216Z"}}}
+{"t":238.29987,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:38:51.257 Connect by remote command to 22022 - \"US-PA PARROT    \""}
+{"t":238.300181,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"remote","reflector":"US-PA PARROT    ","timestamp":"2026-12-22T15:38:51.257Z"}}}
+{"t":238.300526,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:38:51.257 Closing YSF network connection"}
+{"t":238.300723,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:38:51.257 Opening YSF network connection"}
+{"t":238.388099,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:38:51.346 Linked to US-PA PARROT    "}
+{"t":238.388401,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"established","reflector":"US-PA PARROT    ","timestamp":"2026-12-22T15:38:51.346Z"}}}
+{"t":239.297014,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:38:52.255 CONNECT Reply"}
+{"t":239.328891,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:38:52.287 YSF, received network data from X1AA-RRR   to DG-ID 0 at X1AA      "}
+{"t":239.329138,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRR","timestamp":"2026-12-22T15:38:52.287Z"}}}
+{"t":239.334167,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:38:52.292Z"}}}
+{"t":239.791522,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:38:52.749 YSF, received network end of transmission from X1AA-RRR   to DG-ID 0 at X1AA      , 0.6 seconds, 0% packet loss"}
+{"t":239.791806,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.6000000238418579,"loss":0,"timestamp":"2026-12-22T15:38:52.749Z"}}}
+{"t":242.793435,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:38:55.751Z"}}}
+{"t":284.0959,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:37.053 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":284.096383,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"voice_dn","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:39:37.053Z"}}}
+{"t":284.096696,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:39:37.054Z"}}}
+{"t":285.095749,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:39:38.053Z","value":0.4691357910633087}}}
+{"t":286.095805,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:39:39.053Z","value":0.5183905363082886}}}
+{"t":287.095852,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:39:40.053Z","value":0.19748210906982422}}}
+{"t":287.795585,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:40.753 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 3.8 seconds, BER: 0.4%"}
+{"t":287.795858,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.37720319628715515,"duration":3.799999952316284,"timestamp":"2026-12-22T15:39:40.753Z"}}}
+{"t":288.266057,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:41.224 YSF, received network data from X1AA-RRRRR to DG-ID 0 at X1AA      "}
+{"t":288.266313,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:39:41.224Z"}}}
+{"t":294.202129,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:47.160 YSF, received network end of transmission from X1AA-RRRRR to DG-ID 0 at X1AA      , 5.9 seconds, 0% packet loss"}
+{"t":294.20251,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":5.900000095367432,"loss":0,"timestamp":"2026-12-22T15:39:47.160Z"}}}
+{"t":298.505402,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:51.463 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":298.505667,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"voice_dn","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:39:51.463Z"}}}
+{"t":299.507859,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:39:52.465Z","value":0.5925925970077515}}}
+{"t":300.506698,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:39:53.464Z","value":0.29622316360473633}}}
+{"t":301.2065,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:54.163 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 2.8 seconds, BER: 0.4%"}
+{"t":301.207038,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.39882251620292664,"duration":2.799999952316284,"timestamp":"2026-12-22T15:39:54.164Z"}}}
+{"t":301.531935,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:54.490 YSF, received network data from X1AA-RRRRR to DG-ID 0 at X1AA      "}
+{"t":301.532184,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:39:54.490Z"}}}
+{"t":306.041357,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:39:58.999 YSF, received network end of transmission from X1AA-RRRRR to DG-ID 0 at X1AA      , 4.6 seconds, 0% packet loss"}
+{"t":306.041619,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":4.599999904632568,"loss":0,"timestamp":"2026-12-22T15:39:58.999Z"}}}
+{"t":316.043817,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:40:09.001Z"}}}
+{"t":351.837341,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:44.795 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":351.837612,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:40:44.795Z"}}}
+{"t":351.842597,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:40:44.800Z"}}}
+{"t":352.03872,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:44.996 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 0.3 seconds, 0% packet loss"}
+{"t":352.039331,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.30000001192092896,"loss":0,"timestamp":"2026-12-22T15:40:44.996Z"}}}
+{"t":352.578596,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:45.536 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":352.57886,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:40:45.536Z"}}}
+{"t":352.779561,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:45.737 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 0.3 seconds, 0% packet loss"}
+{"t":352.779813,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.30000001192092896,"loss":0,"timestamp":"2026-12-22T15:40:45.737Z"}}}
+{"t":355.781083,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:40:48.739Z"}}}
+{"t":356.781911,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:49.740 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":356.782176,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:40:49.740Z"}}}
+{"t":356.787162,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:40:49.745Z"}}}
+{"t":366.969137,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:40:59.926 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 10.2 seconds, 0% packet loss"}
+{"t":366.969522,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":10.199999809265137,"loss":0,"timestamp":"2026-12-22T15:40:59.926Z"}}}
+{"t":368.189691,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:41:01.147 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":368.189957,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:41:01.147Z"}}}
+{"t":380.007589,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:41:12.965 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 11.8 seconds, 0% packet loss"}
+{"t":380.00804,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":11.800000190734863,"loss":0,"timestamp":"2026-12-22T15:41:12.965Z"}}}
+{"t":383.009733,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:41:15.967Z"}}}
+{"t":524.390126,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:43:37.348 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":524.390393,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:43:37.348Z"}}}
+{"t":524.395375,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:43:37.353Z"}}}
+{"t":528.291812,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:43:41.250 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 4.0 seconds, 0% packet loss"}
+{"t":528.292075,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":4.0,"loss":0,"timestamp":"2026-12-22T15:43:41.250Z"}}}
+{"t":528.744686,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:43:41.702 YSF, received network data from XX1AD      to DG-ID 0 at XX1AD     "}
+{"t":528.744935,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AD","source":"network","src_callsign":"XX1AD","timestamp":"2026-12-22T15:43:41.702Z"}}}
+{"t":534.261849,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:43:47.219 YSF, received network end of transmission from XX1AD      to DG-ID 0 at XX1AD     , 5.6 seconds, 0% packet loss"}
+{"t":534.262173,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":5.599999904632568,"loss":0,"timestamp":"2026-12-22T15:43:47.220Z"}}}
+{"t":537.263271,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:43:50.221Z"}}}
+{"t":551.885184,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"unlinked","reason":"remote","timestamp":"2026-12-22T15:44:04.842Z"}}}
+{"t":551.885548,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:44:04.842 Connect by remote command to 32453 - \"US-KCWIDE       \""}
+{"t":551.885751,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"remote","reflector":"US-KCWIDE       ","timestamp":"2026-12-22T15:44:04.842Z"}}}
+{"t":551.885914,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:44:04.842 Closing YSF network connection"}
+{"t":551.886019,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:44:04.842 Opening YSF network connection"}
+{"t":551.92767,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:44:04.885 Linked to US-KCWIDE       "}
+{"t":551.92797,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"established","reflector":"US-KCWIDE       ","timestamp":"2026-12-22T15:44:04.885Z"}}}
+{"t":552.884588,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:44:05.842 CONNECT Reply"}
+{"t":552.920664,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:05.878 YSF, received network data from X1AA-RRR   to DG-ID 0 at X1AA      "}
+{"t":552.920897,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRR","timestamp":"2026-12-22T15:44:05.879Z"}}}
+{"t":552.926012,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:44:05.884Z"}}}
+{"t":553.383178,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:06.341 YSF, received network end of transmission from X1AA-RRR   to DG-ID 0 at X1AA      , 0.6 seconds, 0% packet loss"}
+{"t":553.383438,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.6000000238418579,"loss":0,"timestamp":"2026-12-22T15:44:06.341Z"}}}
+{"t":554.936674,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:07.894 YSF, received network data from XX1AEA     to DG-ID 0 at XX1AF     "}
+{"t":554.936937,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AF","source":"network","src_callsign":"XX1AEA","timestamp":"2026-12-22T15:44:07.894Z"}}}
+{"t":556.189302,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:09.147 YSF, received network end of transmission from XX1AEA     to DG-ID 0 at XX1AF     , 1.4 seconds, 0% packet loss"}
+{"t":556.18977,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":1.399999976158142,"loss":0,"timestamp":"2026-12-22T15:44:09.147Z"}}}
+{"t":557.060947,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:10.019 YSF, received network data from XX1AGA     to DG-ID 0 at XX1AGA    "}
+{"t":557.061199,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AGA","source":"network","src_callsign":"XX1AGA","timestamp":"2026-12-22T15:44:10.019Z"}}}
+{"t":561.487832,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:14.445 YSF, received network end of transmission from XX1AGA     to DG-ID 0 at XX1AGA    , 3.3 seconds, 0% packet loss"}
+{"t":561.488407,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":3.299999952316284,"loss":0,"timestamp":"2026-12-22T15:44:14.445Z"}}}
+{"t":561.48869,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:14.445 YSF, received network data from XX1AGA     to DG-ID 0 at XX1AGA    "}
+{"t":561.488842,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"XX1AGA","source":"network","src_callsign":"XX1AGA","timestamp":"2026-12-22T15:44:14.445Z"}}}
+{"t":562.988558,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:15.945 YSF, network watchdog has expired, 0.1 seconds, 0% packet loss"}
+{"t":562.98899,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"lost","duration":0.10000000149011612,"loss":0,"timestamp":"2026-12-22T15:44:15.945Z"}}}
+{"t":564.274858,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:44:17.232 YSF, received network data from XX1AHA     to DG-ID 0 at X1AI      "}
+{"t":564.275498,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AI","source":"network","src_callsign":"XX1AHA","timestamp":"2026-12-22T15:44:17.232Z"}}}
+{"t":1048.551619,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:21.509 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":1048.551897,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"data_fr","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:52:21.509Z"}}}
+{"t":1048.552011,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:52:21.509Z"}}}
+{"t":1048.754681,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:21.710 Received Wires-X command"}
+{"t":1048.754915,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:21.710 Received Disconect from X1AA-RRRRR"}
+{"t":1048.754992,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:21.710 Disconnect has been requested by X1AA-RRRRR"}
+{"t":1048.755071,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"unlinked","reason":"user","timestamp":"2026-12-22T15:52:21.710Z"}}}
+{"t":1048.755153,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:21.711 Closing YSF network connection"}
+{"t":1048.852119,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:21.809 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 0.4 seconds"}
+{"t":1048.853143,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.0,"duration":0.4000000059604645,"timestamp":"2026-12-22T15:52:21.810Z"}}}
+{"t":1049.754221,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:22.711 DISCONNECT Reply"}
+{"t":1049.839106,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:22.797 YSF, received network data from X1AA-RRR   to DG-ID 0 at X1AA      "}
+{"t":1049.839464,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRR","timestamp":"2026-12-22T15:52:22.797Z"}}}
+{"t":1050.297368,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:23.255 YSF, received network end of transmission from X1AA-RRR   to DG-ID 0 at X1AA      , 0.6 seconds, 0% packet loss"}
+{"t":1050.29763,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.6000000238418579,"loss":0,"timestamp":"2026-12-22T15:52:23.255Z"}}}
+{"t":1060.302185,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:52:33.259Z"}}}
+{"t":1067.146631,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:40.104 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":1067.146906,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"data_fr","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:52:40.104Z"}}}
+{"t":1067.147013,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:52:40.104Z"}}}
+{"t":1067.348407,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:40.305 Received Wires-X command"}
+{"t":1067.348649,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:40.305 Received Connect to 32592 from X1AA-RRRRR"}
+{"t":1067.389187,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:40.305 Connect to 32592 - \"US-AMERICA LINK \" has been requested by X1AA-RRRRR"}
+{"t":1067.389551,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"user","reflector":"US-AMERICA LINK ","timestamp":"2026-12-22T15:52:40.305Z"}}}
+{"t":1067.389702,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:40.305 Closing YSF network connection"}
+{"t":1067.389845,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:40.305 Opening YSF network connection"}
+{"t":1067.446999,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:40.405 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 0.4 seconds"}
+{"t":1067.447314,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.0,"duration":0.4000000059604645,"timestamp":"2026-12-22T15:52:40.405Z"}}}
+{"t":1067.577856,"kind":"mqtt","topic":"ysf-gateway/log","payload":"M: 2026-12-22 15:52:40.536 Linked to US-AMERICA LINK "}
+{"t":1067.578132,"kind":"mqtt","topic":"ysf-gateway/json","payload":{"link":{"action":"linking","protocol":"ysf","reason":"established","reflector":"US-AMERICA LINK ","timestamp":"2026-12-22T15:52:40.536Z"}}}
+{"t":1068.350959,"kind":"mqtt","topic":"ysf-gateway/log","payload":"D: 2026-12-22 15:52:41.309 CONNECT Reply"}
+{"t":1068.415743,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:41.374 YSF, received network data from X1AA-RRR   to DG-ID 0 at X1AA      "}
+{"t":1068.415987,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"reflector":"X1AA","source":"network","src_callsign":"X1AA-RRR","timestamp":"2026-12-22T15:52:41.374Z"}}}
+{"t":1068.873014,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:52:41.831 YSF, received network end of transmission from X1AA-RRR   to DG-ID 0 at X1AA      , 0.6 seconds, 0% packet loss"}
+{"t":1068.873266,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","duration":0.6000000238418579,"loss":0,"timestamp":"2026-12-22T15:52:41.831Z"}}}
+{"t":1078.872271,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:52:51.830Z"}}}
+{"t":1126.656879,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:53:39.615 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":1126.65716,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"voice_dn","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:53:39.615Z"}}}
+{"t":1126.657274,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:53:39.615Z"}}}
+{"t":1127.657164,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:53:40.615Z","value":0.6419752836227417}}}
+{"t":1128.657164,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:53:41.615Z","value":0.938040018081665}}}
+{"t":1129.657281,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:53:42.615Z","value":0.24685263633728027}}}
+{"t":1130.656115,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:53:43.613Z","value":0.4443347454071045}}}
+{"t":1131.65902,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:53:44.615Z","value":0.29622316360473633}}}
+{"t":1131.857236,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:53:44.815 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 5.3 seconds, BER: 0.5%"}
+{"t":1131.857514,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.5180093050003052,"duration":5.300000190734863,"timestamp":"2026-12-22T15:53:44.815Z"}}}
+{"t":1141.751773,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:53:54.710Z"}}}
+{"t":1141.879552,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:53:54.837 YSF, received network data from XX1AJA     to DG-ID 24 at XX1AJA    "}
+{"t":1141.879811,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":24,"reflector":"XX1AJA","source":"network","src_callsign":"XX1AJA","timestamp":"2026-12-22T15:53:54.837Z"}}}
+{"t":1141.884843,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:53:54.843Z"}}}
+{"t":1145.278096,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:53:58.236 YSF, network watchdog has expired, 1.7 seconds, 0% packet loss"}
+{"t":1145.278354,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"lost","duration":1.7000000476837158,"loss":0,"timestamp":"2026-12-22T15:53:58.236Z"}}}
+{"t":1146.777053,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:53:59.735Z"}}}
+{"t":1157.888033,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:54:10.845 YSF, received RF header from X1AA-RRRRR to DG-ID 0"}
+{"t":1157.888723,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"start","dg-id":0,"mode":"voice_dn","reflector":"","source":"rf","src_callsign":"X1AA-RRRRR","timestamp":"2026-12-22T15:54:10.845Z"}}}
+{"t":1157.889057,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"YSF","timestamp":"2026-12-22T15:54:10.845Z"}}}
+{"t":1158.88802,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:11.845Z","value":0.395061731338501}}}
+{"t":1159.888351,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:12.845Z","value":0.39496421813964844}}}
+{"t":1160.888157,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:13.845Z","value":0.12342631816864014}}}
+{"t":1161.88808,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:14.845Z","value":0.12342631816864014}}}
+{"t":1162.888363,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:15.845Z","value":0.32090842723846436}}}
+{"t":1163.888176,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:16.845Z","value":0.07405579090118408}}}
+{"t":1164.888102,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:17.845Z","value":0.3702789545059204}}}
+{"t":1165.888045,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:18.845Z","value":0.39496421813964844}}}
+{"t":1166.88861,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:19.845Z","value":0.49370527267456055}}}
+{"t":1167.888316,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"BER":{"mode":"YSF","timestamp":"2026-12-22T15:54:20.845Z","value":0.12342631816864014}}}
+{"t":1168.187756,"kind":"mqtt","topic":"mmdvm-host/log","payload":"M: 2026-12-22 15:54:21.145 YSF, received RF end of transmission from X1AA-RRRRR to DG-ID 0, 10.4 seconds, BER: 0.3%"}
+{"t":1168.188308,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"YSF":{"action":"end","ber":0.2807968854904175,"duration":10.399999618530273,"timestamp":"2026-12-22T15:54:21.145Z"}}}
+{"t":1178.084282,"kind":"mqtt","topic":"mmdvm-host/json","payload":{"MMDVM":{"mode":"idle","timestamp":"2026-12-22T15:54:31.042Z"}}}

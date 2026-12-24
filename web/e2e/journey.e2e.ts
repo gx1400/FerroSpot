@@ -10,6 +10,7 @@
 import { expect, test } from '@playwright/test'
 import { authHeaders } from './auth.ts'
 import { GAPS } from './gaps.ts'
+import { stayOnDashboard } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 const BASE = TARGETS.journey
@@ -43,20 +44,21 @@ test.describe.configure({ mode: 'serial' })
 
 test.describe('headless operator journey', () => {
   test('1. open the dashboard from another device on first start', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(BASE)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByTestId('config')).toContainText(/not configured/i)
   })
 
-  test.fixme(
-    '2. the dashboard says what to do next',
-    { annotation: issue(GAPS.firstStart) },
-    async ({ page }) => {
-      await page.goto(BASE)
-      await page.getByRole('link', { name: /set up|get started|configure/i }).click()
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(/settings|set ?up/i)
-    },
-  )
+  test('2. the dashboard says what to do next', async ({ page }) => {
+    // The card, as a tab back from the setup sees it (#127); its link opens
+    // the setup again.
+    await stayOnDashboard(page)
+    await page.goto(BASE)
+    await page.getByRole('link', { name: /set up|get started|configure/i }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/settings|set ?up/i)
+    await expect(page).toHaveURL(`${BASE}/setup`)
+  })
 
   test.fixme(
     '3. enter the callsign and settings in the browser',

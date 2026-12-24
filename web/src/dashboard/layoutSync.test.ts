@@ -36,12 +36,12 @@ const TABLET = layoutKey('tablet')
 const SERVER: LayoutDoc = {
   version: 1,
   desktop: {
-    order: ['activity', 'satellites', 'now', 'radio', 'modes', 'networks', 'services', 'health'],
+    order: ['activity', 'aprs', 'now', 'radio', 'modes', 'networks', 'services', 'health'],
     hidden: ['health', 'm17-messages'],
   },
   tablet: null,
-  phone: { pages: [['now', 'activity'], ['satellites', 'radio']], hidden: [] },
-  folded: { collapsed: ['health', 'satellites'] },
+  phone: { pages: [['now', 'activity'], ['aprs', 'radio']], hidden: [] },
+  folded: { collapsed: ['health', 'aprs'] },
 }
 
 interface Call {
@@ -136,7 +136,7 @@ describe('the layout document', () => {
     writeLocal(store, SERVER)
     expect(JSON.parse(store.getItem(DESKTOP)!)).toEqual(SERVER.desktop)
     expect(store.getItem(TABLET)).toBeNull()
-    expect(JSON.parse(store.getItem(CARDS_KEY)!)).toEqual({ collapsed: ['health', 'satellites'] })
+    expect(JSON.parse(store.getItem(CARDS_KEY)!)).toEqual({ collapsed: ['health', 'aprs'] })
     expect(localDoc(store)).toEqual(SERVER)
     // The fold pref hears of it, and reads known cards only.
     expect(listener).toHaveBeenCalled()
@@ -196,14 +196,14 @@ describe('the layout document', () => {
     expect(withUnknown(SERVER, local)).toEqual({
       version: 1,
       desktop: {
-        order: ['now', 'activity', 'satellites', 'radio', 'modes', 'networks', 'services', 'health'],
+        order: ['now', 'activity', 'aprs', 'radio', 'modes', 'networks', 'services', 'health'],
         hidden: ['m17-messages'],
       },
       tablet: { pages: [['now']], hidden: [] },
-      phone: { pages: [['satellites', 'radio'], ['now', 'activity']], hidden: [] },
+      phone: { pages: [['aprs', 'radio'], ['now', 'activity']], hidden: [] },
       folded: { open_on_problems: [] },
     })
-    expect(withUnknown(SERVER, { ...local, folded: { collapsed: [] } }).folded).toEqual({ collapsed: ['satellites'] })
+    expect(withUnknown(SERVER, { ...local, folded: { collapsed: [] } }).folded).toEqual({ collapsed: ['aprs'] })
     // Reset to the default: no unknown ids to keep.
     expect(withUnknown(SERVER, EMPTY)).toEqual(EMPTY)
   })
@@ -245,7 +245,7 @@ describe('signed in', () => {
     expect(put.headers['X-CSRF-Token']).toBe('tok')
     expect(put.headers['Content-Type']).toBe('application/json')
     expect((put.body as LayoutDoc).desktop).toEqual({
-      order: ['now', 'activity', 'satellites', 'radio', 'modes', 'networks', 'services', 'health'],
+      order: ['now', 'activity', 'aprs', 'radio', 'modes', 'networks', 'services', 'health'],
       hidden: ['m17-messages'],
     })
     // The rest is kept as the hotspot had it.
@@ -255,7 +255,7 @@ describe('signed in', () => {
     cardPref.set({ ...cardPref.get(), collapsed: [] })
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(puts()).toHaveLength(2)
-    expect((puts()[1]!.body as LayoutDoc).folded).toEqual({ collapsed: ['satellites'] })
+    expect((puts()[1]!.body as LayoutDoc).folded).toEqual({ collapsed: ['aprs'] })
   })
 
   it('sends what waits when the page goes away', async () => {
@@ -331,7 +331,7 @@ describe('signed in', () => {
     expect(store.getItem(OWNER_KEY)).toBe('admin')
     await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS)
     expect(puts()).toHaveLength(1)
-    expect((server.me as LayoutDoc).desktop?.order).toEqual(['satellites', 'radio', 'now'])
+    expect((server.me as LayoutDoc).desktop?.order).toEqual(['aprs', 'radio', 'now'])
     // From now on it is the account's, whatever the default does.
     server.def = { version: 1, desktop: { order: ['health'], hidden: [] } }
     resetLayoutSync()
@@ -399,7 +399,7 @@ describe('signed in', () => {
     server.down = false
     resetLayoutSync()
     await startLayoutSync('user:admin')
-    expect(puts().at(-1)?.body).toMatchObject({ desktop: { order: ['satellites', 'health'] } })
+    expect(puts().at(-1)?.body).toMatchObject({ desktop: { order: ['aprs', 'health'] } })
     expect(store.getItem(UNSENT_KEY)).toBeNull()
   })
 
@@ -410,7 +410,7 @@ describe('signed in', () => {
     layoutChanged()
     await started
     expect(puts()).toHaveLength(1)
-    expect((puts()[0]!.body as LayoutDoc).desktop?.order).toEqual(['satellites', 'radio'])
+    expect((puts()[0]!.body as LayoutDoc).desktop?.order).toEqual(['aprs', 'radio'])
     expect(layoutRevision.get()).toBe(0)
     // Nothing more to send.
     await flushLayout()
@@ -497,6 +497,24 @@ describe('viewers', () => {
     await startLayoutSync('viewer')
     expect(localDoc(store)).toEqual(EMPTY)
     expect(store.getItem(OWNER_KEY)).toBeNull()
+  })
+
+  it('go back to the station default after an account signed out, unless it left a change unsent', async () => {
+    server.def = SERVER
+    // The last account's layout, left in this browser by a sign-out.
+    const mine = { order: ['health', 'now'], hidden: [] }
+    store.setItem(DESKTOP, JSON.stringify(mine))
+    store.setItem(OWNER_KEY, 'admin')
+    store.setItem(UNSENT_KEY, '1')
+    await startLayoutSync('viewer')
+    // A change the hotspot never got stays, for that account to send.
+    expect(calls).toHaveLength(0)
+    expect(JSON.parse(store.getItem(DESKTOP)!)).toEqual(mine)
+    store.removeItem(UNSENT_KEY)
+    resetLayoutSync()
+    await startLayoutSync('viewer')
+    expect(localDoc(store)).toEqual(SERVER)
+    expect(store.getItem(OWNER_KEY)).toBe(DEFAULT_OWNER)
   })
 
   it('stop following the default once they edit', async () => {

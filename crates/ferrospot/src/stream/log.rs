@@ -209,7 +209,7 @@ pub fn g4klx(service: &str, payload: &[u8]) {
 }
 
 /// `2026-12-19 16:40:00.123 text` → `text`; anything else as it is.
-fn strip_timestamp(text: &str) -> &str {
+pub(crate) fn strip_timestamp(text: &str) -> &str {
     let shape = b"0000-00-00 00:00:00.000 ";
     let bytes = text.as_bytes();
     let stamped = bytes.len() >= shape.len()

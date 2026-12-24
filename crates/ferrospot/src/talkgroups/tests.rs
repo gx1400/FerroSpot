@@ -9,7 +9,7 @@ use tokio::sync::watch;
 
 use super::{
     GROUPS_FILE, META_FILE, Meta, Source, Timing, Updater, WEEK, backoff, clean_name, next_weekly,
-    parse, render,
+    parse, read_groups, render,
 };
 use crate::dmrid::fetch::Timeouts;
 use crate::dmrid::tests::fetch_tests::{Reply, Server, ok, status};
@@ -112,6 +112,87 @@ fn refuses_what_is_not_a_talkgroup_list() {
     assert_eq!(parse(body.as_bytes()).unwrap().len(), 9);
 }
 
+/// Bounds on whatever `read_groups` accepts: numbers 1 to 16,777,215,
+/// strictly ascending, names non-empty, at most 64 characters, no control
+/// character.
+fn check_groups(body: &[u8]) {
+    let Some(groups) = read_groups(body) else {
+        return;
+    };
+    assert_ne!(groups.len(), 0, "Some of no groups");
+    let mut last = 0;
+    for (id, name) in &groups {
+        assert!((1..=0x00FF_FFFF).contains(id), "{id}");
+        assert!(*id > last, "{id} after {last}");
+        last = *id;
+        assert!(!name.is_empty(), "{id}: empty name");
+        assert!(name.chars().count() <= 64, "{id}: {name:?}");
+        assert!(!name.chars().any(char::is_control), "{id}: {name:?}");
+    }
+}
+
+/// `groups.txt` is a download, or a file the user put there (SR-10,
+/// decision 102): any content must parse or fail without a panic, and what
+/// parses stays in bounds.
+#[test]
+fn arbitrary_groups_files_parse_or_fail_within_bounds() {
+    // Bytes that keep a mutated file close to JSON or to the line form.
+    const NEARBY: &[u8] = b"{}[],:\"0123456789-+.e \t\r\n\\u\x07";
+    const JSON: &str = "{\n\"91\": \"World-wide\",\n\"202\": \"\u{394}\u{3b9}\u{3b5}\u{3b8}\u{3bd}\u{3ad}\u{3c2}\",\n\"3100\": \"USA - Nationwide\",\n\"16777215\": \"Top\"\n}\n";
+    const LINES: &str = "91 Worldwide\n202 \u{394}\u{3b9}\u{3b5}\u{3b8}\u{3bd}\u{3ad}\u{3c2}\n3100\tUSA - Nationwide\n313136 Missouri Statewide\n";
+    // Deterministic LCG, so a failure reproduces.
+    let mut state: u32 = 0x7A1C;
+    let mut next = move || {
+        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        state.to_be_bytes()[1]
+    };
+    for _ in 0..2_000 {
+        let len = usize::from(next()) * 2;
+        let random: Vec<u8> = (0..len).map(|_| next()).collect();
+        check_groups(&random);
+    }
+    for fixture in [JSON, LINES] {
+        // Every cut, including those inside a multi-byte character.
+        for at in 0..=fixture.len() {
+            check_groups(&fixture.as_bytes()[..at]);
+        }
+        for _ in 0..3_000 {
+            let mut body = fixture.as_bytes().to_vec();
+            for _ in 0..=next() % 4 {
+                let at = (usize::from(next()) << 8 | usize::from(next())) % body.len().max(1);
+                match next() % 5 {
+                    0 if !body.is_empty() => {
+                        body[at] = NEARBY[usize::from(next()) % NEARBY.len()];
+                    }
+                    // Any byte, so also non-UTF-8 ones.
+                    1 if !body.is_empty() => body[at] = next(),
+                    2 if !body.is_empty() => {
+                        let end = (at + usize::from(next() % 16)).min(body.len());
+                        body.drain(at..end);
+                    }
+                    3 => body.splice(at..at, [0xFF, 0xC3]).for_each(drop),
+                    _ => body.truncate(at),
+                }
+            }
+            check_groups(&body);
+        }
+    }
+    // Numbers out of range, signs, leading zeros, duplicates, long and
+    // control-only names.
+    let long = "x".repeat(200);
+    for body in [
+        format!(r#"{{"91":"A","091":"B","+91":"C","0":"Zero","16777216":"Big","92":"{long}"}}"#),
+        format!("91 A\n091 B\n+91 C\n0 Zero\n16777216 Big\n-1 Minus\n92 {long}\n93 \u{7}\n"),
+        "4294967296 Overflow\n93\n\u{0}94 X\n".to_owned(),
+    ] {
+        check_groups(body.as_bytes());
+    }
+    let groups = read_groups(b"91 A\n091 B\n+91 C\n92 D\n").unwrap();
+    assert_eq!(groups, [(91, "A".to_owned()), (92, "D".to_owned())]);
+    let groups = read_groups(br#"{"91":"A","091":"B","92":"D"}"#).unwrap();
+    assert_eq!(groups.iter().map(|g| g.0).collect::<Vec<_>>(), [91, 92]);
+}
+
 #[test]
 fn the_file_is_json_mmdvm_display_reads_back() {
     let groups = vec![
@@ -179,7 +260,7 @@ fn config(dmr: bool, extra: &str) -> ferrospot_config::Config {
 }
 
 #[test]
-fn needed_only_with_dmr_and_a_layout_3_nextion() {
+fn needed_with_dmr_and_a_layout_3_nextion() {
     let nextion = "[display]\ntype = \"nextion\"\n";
     let src = Source::from_config(&config(true, nextion));
     assert!(src.needed && src.enabled && src.active());
@@ -195,6 +276,32 @@ fn needed_only_with_dmr_and_a_layout_3_nextion() {
     let off = "[hostfiles.talkgroups]\nenabled = false\n";
     let src = Source::from_config(&config(true, &format!("{nextion}{off}")));
     assert!(src.needed && !src.active());
+}
+
+/// The web's talkgroup picker (#603, decision 109) shows the names whenever
+/// DMR has a `BrandMeister` network, with or without a screen.
+#[test]
+fn needed_with_dmr_and_an_enabled_brandmeister_network() {
+    let net = |address: &str, enabled: bool| {
+        let toml = format!(
+            "[[dmr.networks]]\nname = \"Net\"\naddress = \"{address}\"\nenabled = {enabled}\n\
+             password = \"secret\"\n"
+        );
+        config(true, &toml)
+    };
+    let bm = net("3102.master.brandmeister.network", true);
+    assert!(Source::from_config(&bm).active(), "BrandMeister");
+    assert!(
+        !Source::from_config(&net("3102.master.brandmeister.network", false)).needed,
+        "a turned-off network"
+    );
+    assert!(
+        !Source::from_config(&net("tgif.network", true)).needed,
+        "not BrandMeister"
+    );
+    let mut off = bm;
+    off.dmr.enabled = false;
+    assert!(!Source::from_config(&off).needed, "no DMR");
 }
 
 // --- the updater -----------------------------------------------------------

@@ -3,12 +3,15 @@ import {
   BUILT_SETTINGS,
   documentTitle,
   isPlainLeftClick,
+  LISTED_SETTINGS,
   matchRoute,
   normalisePath,
   redirectFor,
+  routeTable,
   ROUTES,
   SECTIONS,
   SETTINGS_PAGES,
+  settingsList,
 } from './routes.ts'
 
 const click = {
@@ -25,8 +28,8 @@ describe('routes (docs/ux.md page map)', () => {
     expect(SECTIONS.map((s) => s.path)).toEqual(['/', '/activity', '/networks', '/system', '/settings'])
   })
 
-  it('has every page: sections, settings sub-pages, kiosk, about and setup', () => {
-    expect(ROUTES.map((r) => r.path)).toEqual([
+  it('has every page in the demo: sections, settings sub-pages, kiosk, about and setup', () => {
+    expect(routeTable(true).map((r) => r.path)).toEqual([
       '/',
       '/activity',
       '/networks',
@@ -52,19 +55,44 @@ describe('routes (docs/ux.md page map)', () => {
       'security',
       'gps',
     ])
-    expect(new Set(ROUTES.map((r) => r.id)).size).toBe(ROUTES.length)
+    const demo = routeTable(true)
+    expect(new Set(demo.map((r) => r.id)).size).toBe(demo.length)
+    expect(settingsList(true)).toEqual(SETTINGS_PAGES)
+  })
+
+  it('has only the built settings pages in a release build (#575)', () => {
+    // This suite runs as a release build (MODE is "test").
+    expect(ROUTES).toEqual(routeTable(false))
+    expect(ROUTES.map((r) => r.path)).toEqual([
+      '/',
+      '/activity',
+      '/networks',
+      '/system',
+      '/system/logs',
+      '/settings',
+      ...[...BUILT_SETTINGS].map((p) => `/settings/${p}`),
+      '/simple',
+      '/about',
+      '/about/attributions',
+      '/setup',
+    ])
+    // The setup is built (#127): no prototype is left in a release build.
+    expect(ROUTES.filter((r) => r.prototype)).toEqual([])
+    expect(LISTED_SETTINGS.map((p) => p.title)).not.toContain('Profiles')
+    expect(LISTED_SETTINGS.map((p) => p.title)).not.toContain('Advanced')
+    expect(LISTED_SETTINGS).toEqual(settingsList(false))
   })
 
   it('puts settings sub-pages in the Settings section and only the kiosk view outside chrome', () => {
+    const demo = routeTable(true)
     expect(matchRoute('/settings/mqtt')?.section).toBe('settings')
     expect(matchRoute('/system/logs')?.section).toBe('system')
-    expect(ROUTES.filter((r) => r.kiosk).map((r) => r.id)).toEqual(['simple'])
-    expect(ROUTES.filter((r) => r.prototype).map((r) => r.id)).toEqual([
+    expect(demo.filter((r) => r.kiosk).map((r) => r.id)).toEqual(['simple'])
+    expect(demo.filter((r) => r.prototype).map((r) => r.id)).toEqual([
       ...SETTINGS_PAGES.filter((p) => !BUILT_SETTINGS.has(p.page)).map((p) => `settings-${p.page}`),
-      'setup',
     ])
     // Behind sign-in even while the anonymous view is on (decision 53).
-    expect(ROUTES.filter((r) => r.signIn).map((r) => r.id)).toEqual([
+    expect(demo.filter((r) => r.signIn).map((r) => r.id)).toEqual([
       'system',
       'system-logs',
       'settings',
@@ -91,12 +119,13 @@ describe('routes (docs/ux.md page map)', () => {
   it('redirects the old paths to their new homes', () => {
     expect(redirectFor('/links')).toBe('/networks')
     expect(redirectFor('/config/')).toBe('/settings')
-    expect(redirectFor('/profiles')).toBe('/settings/profiles')
+    // Profiles is demo-only, so a release has no redirect to it (#575).
+    expect(redirectFor('/profiles')).toBeUndefined()
     expect(redirectFor('/settings')).toBeUndefined()
     expect(redirectFor('/toString')).toBeUndefined()
     expect(matchRoute('/links')?.id).toBe('networks')
     expect(matchRoute('/config')?.id).toBe('settings')
-    expect(matchRoute('/profiles')?.id).toBe('settings-profiles')
+    expect(matchRoute('/profiles')).toBeUndefined()
   })
 
   it('matches nothing for unknown, nested or differently cased paths', () => {

@@ -3,7 +3,7 @@ import { signOut } from './auth/session.ts'
 import { setAllCollapsed } from './dashboard/collapse.ts'
 import type { Call } from './feed.ts'
 import type { IconName } from './icons.tsx'
-import { SECTIONS, SETTINGS_PAGES } from './routes.ts'
+import { DEMO, routeTable, SECTIONS, SETTINGS_PAGES } from './routes.ts'
 
 export interface PaletteItem {
   id: string
@@ -20,8 +20,8 @@ export interface PaletteItem {
   keywords?: string
 }
 
-/** Sections, settings pages, the kiosk view and the planned actions. */
-export const STATIC_ITEMS: readonly PaletteItem[] = [
+/** Sections, settings pages, the kiosk view and the actions, planned ones too. */
+const ALL_ITEMS: readonly PaletteItem[] = [
   ...SECTIONS.map(
     (s): PaletteItem => ({
       id: `go-${s.id}`,
@@ -94,6 +94,15 @@ export const STATIC_ITEMS: readonly PaletteItem[] = [
     run: () => void signOut(),
   },
 ]
+
+/** The entries of a build. A release offers only what it has (#575): no
+ * page it has no route to, no planned action that does nothing yet. */
+export function paletteItems(demo: boolean): readonly PaletteItem[] {
+  if (demo) return ALL_ITEMS
+  const routes = routeTable(false)
+  return ALL_ITEMS.filter((i) => (i.to ? routes.some((r) => r.path === i.to) : !!i.run))
+}
+export const STATIC_ITEMS = paletteItems(DEMO)
 
 /** The palette's "Sign in" for an anonymous viewer (decision 53). */
 export const SIGN_IN_ITEM: PaletteItem = {

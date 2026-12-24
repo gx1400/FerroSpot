@@ -39,6 +39,9 @@ export interface Setting {
   /** The values of a `choice`. */
   choices?: string[]
   default?: unknown
+  /** It picks a `oneOf` table's variant (`modem.kind`): changing it
+   * rebuilds the table, so it has no *Reset to default* of its own. */
+  tag?: boolean
   /** The schema of a `list`'s entries. */
   items?: Schema
 }
@@ -118,11 +121,15 @@ function choicesOf(s: Schema, root: Schema): string[] | undefined {
 /** What the setting at `path` is, or `undefined` if the schema has none. */
 export function settingAt(root: Schema, path: Path, doc: Doc): Setting | undefined {
   // The field that picks a variant (`modem.kind`) chooses among all of them.
-  const parent = resolve(schemaAt(root, path.slice(0, -1), doc).schema, root)
+  const outer = schemaAt(root, path.slice(0, -1), doc).schema
+  const parent = resolve(outer, root)
   if (parent?.oneOf && path.length > 0 && tagOf(parent, root) === path[path.length - 1]) {
     const tag = path[path.length - 1] as string
     const choices = parent.oneOf.map((o) => String(resolve(o, root)?.properties?.[tag]?.const))
-    return { kind: 'choice', optional: false, secret: false, choices }
+    // A table left out takes its default's variant (`[display]`: none).
+    const fallback = outer?.default ?? parent.default
+    const dflt = isTable(fallback) ? fallback[tag] : undefined
+    return { kind: 'choice', optional: false, secret: false, tag: true, choices, ...(dflt !== undefined && { default: dflt }) }
   }
   const at = schemaAt(root, path, doc)
   let s = resolve(at.schema, root)

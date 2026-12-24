@@ -10,6 +10,7 @@ import {
   toggled,
   useCardCollapse,
 } from './collapse.ts'
+import { CARD_IDS } from './layout.ts'
 
 afterEach(() => window.localStorage.clear())
 
@@ -44,7 +45,7 @@ describe('card prefs (#260)', () => {
   it('collapses and expands every card', () => {
     const pref = createCardPref()
     setAllCollapsed(true, pref)
-    expect(pref.get().collapsed).toHaveLength(7)
+    expect(pref.get().collapsed).toHaveLength(CARD_IDS.length)
     expect(window.localStorage.getItem(CARDS_KEY)).toContain('"activity"')
     setAllCollapsed(false, pref)
     expect(pref.get().collapsed).toEqual([])

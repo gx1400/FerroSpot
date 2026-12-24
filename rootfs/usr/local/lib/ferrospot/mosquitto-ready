@@ -1,0 +1,54 @@
+#!/bin/sh
+# Tell s6 the embedded broker is ready (#477). The mosquitto run script
+# starts this in the background just before it execs the broker, with s6's
+# notification pipe on fd 3 (the service's notification-fd). Once something
+# listens on TCP <port>, this writes the newline s6 waits for, so the
+# services ordered after mosquitto (ferrospot, MMDVM-Host, the gateways)
+# start after the broker accepts connections instead of logging a refused
+# connection first.
+#
+# Fail-safe: if nothing listens within <timeout> seconds (default 10), it
+# reports ready anyway and logs one warning. A broker problem must never
+# keep ferrospot (and with it the dashboard) from starting; its MQTT
+# reconnect covers a late broker.
+#
+# The listening sockets come from /proc/net/tcp and tcp6 (state 0A is
+# LISTEN): the image has no nc, and this costs one awk per poll.
+#
+# Usage: mosquitto-ready <port> [timeout-seconds]
+set -u
+
+port=$1
+timeout=${2:-10}
+# Polls per second; the broker usually listens within half a second.
+per_second=5
+
+hex=$(printf '%04X' "$port")
+
+listening() {
+	# A kernel without IPv6 has no tcp6, and awk stops at a missing file.
+	tables=""
+	for t in /proc/net/tcp /proc/net/tcp6; do
+		[ -r "$t" ] && tables="$tables $t"
+	done
+	[ -n "$tables" ] || return 1
+	# shellcheck disable=SC2086 # one word per table
+	awk -v port="$hex" '
+		$4 == "0A" { split($2, a, ":"); if (a[2] == port) { found = 1; exit } }
+		END { exit !found }
+	' $tables
+}
+
+polls=0
+limit=$((timeout * per_second))
+until listening; do
+	polls=$((polls + 1))
+	if [ "$polls" -ge "$limit" ]; then
+		echo "mosquitto: warning: not listening on port ${port} after ${timeout} s; reporting ready anyway, the services reconnect when it is up" >&2
+		break
+	fi
+	sleep 0.2
+done
+# s6 closes its end once it has read the newline (or when the broker exits);
+# a write after that fails, and there is nothing left to tell it then.
+{ printf '\n' >&3; } 2>/dev/null || true

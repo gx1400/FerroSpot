@@ -37,12 +37,12 @@ describe('Callsign', () => {
 
   it('adds the DMR ID when it differs from the callsign', () => {
     const { container } = render(<Callsign callsign="N0CALL" id={1234567} />)
-    expect(container).toHaveTextContent('N0CALL 1234567')
+    expect(container).toHaveTextContent('N0CALL ID 1234567')
   })
 
   it('adds the caller name between callsign and ID', () => {
     const { container } = render(<Callsign callsign="W6IDK" id={3212661} name="Jason" />)
-    expect(container).toHaveTextContent('W6IDK Jason 3212661')
+    expect(container).toHaveTextContent('W6IDK Jason ID 3212661')
     expect(screen.getByText('Jason').parentElement).toHaveClass('caller-name')
   })
 
@@ -109,6 +109,18 @@ describe('Sparkline', () => {
   it('uses a fixed scale when given', () => {
     const { container } = render(<Sparkline values={[5]} label="Load" min={0} max={10} />)
     expect(container.querySelector('path')).toHaveAttribute('d', 'M50 12h0')
+  })
+
+  it('draws a threshold as a dashed level inside the range, under the line (#130)', () => {
+    const { container, rerender } = render(<Sparkline values={[0, 2]} label="BER" min={0} max={1} threshold={1} />)
+    const [level, line] = [...container.querySelectorAll('path')]
+    expect(level).toHaveClass('spark-threshold')
+    // 0 to 2 in a 24 high box with 2 of padding: 1 is halfway.
+    expect(level).toHaveAttribute('d', 'M0 12H100')
+    expect(line).not.toHaveClass('spark-threshold')
+    // No readings, no range: no level either.
+    rerender(<Sparkline values={[]} label="BER" min={0} max={1} threshold={1} />)
+    expect(container.querySelector('.spark-threshold')).toBeNull()
   })
 
   it('skips re-rendering for an equal array of readings, not for new ones', () => {

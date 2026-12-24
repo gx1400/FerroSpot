@@ -23,3 +23,12 @@ export function focusAfterHide(scope: ParentNode | null | undefined, card: CardI
   const near = [order[i + 1], order[i - 1]].filter((c) => c !== undefined)
   return focusFirst([...near.map((c) => at(`[data-hide="${c}"]`)), at(`[data-show="${card}"]`), at('[data-done]')])
 }
+
+/** Where the focus goes after *Show X* in Add card: the next chip, else the
+ * one before it (`chips`, in that order), else X's *Hide* button (skipped on a
+ * phone page that isn't shown), else *Done*. Selected by data attribute, not
+ * by label, so a translated label still matches. */
+export function focusAfterShow(scope: ParentNode | null | undefined, card: CardId, chips: readonly CardId[]): HTMLElement | null {
+  const at = (selector: string) => scope?.querySelector<HTMLElement>(selector)
+  return focusFirst([...chips.map((c) => at(`[data-show="${c}"]`)), at(`[data-hide="${card}"]`), at('[data-done]')])
+}

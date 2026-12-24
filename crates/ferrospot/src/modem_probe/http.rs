@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::busy::Station;
 use super::ports::Kind;
-use super::{Outcome, Prober, Refusal, Unavailable};
+use super::{Outcome, Prober, Refusal};
 use crate::app::State;
 use crate::auth::policy::RouterExt as _;
 
@@ -30,8 +30,14 @@ pub(super) const CHOOSE_PORT: &str =
     "That isn't a serial port this hotspot has. Choose a port from the list, then try again.";
 pub(super) const IN_USE: &str = "The station is using this modem right now, so it can't be tested. See its details on the dashboard, or change the modem in Settings.";
 pub(super) const ASSIGNED: &str = "The settings give this port to the screen or the GPS receiver, so it can't be tested. Choose another port, or change the settings first.";
+pub(super) const MODEM_PORT_UNKNOWN: &str = "The station is running, but FerroSpot can't tell which port its modem uses, so it won't test any port. Open System → Logs to see why, then try again.";
+pub(super) const CONFIG_UNREADABLE: &str = "FerroSpot can't read its settings file, so it can't tell which ports are free and won't test any. Fix the settings under Settings → Advanced, then try again.";
 pub(super) const BUSY: &str =
     "Another modem test or a settings change is running. Wait a few seconds, then try again.";
+pub(super) const LIST_FAILED: &str =
+    "Could not list the serial ports. Open System → Logs to see why, then try again.";
+pub(super) const PROBE_FAILED: &str =
+    "Could not test the modem. Open System → Logs to see why, then try again.";
 
 pub fn routes() -> Router<Arc<State>> {
     Router::new()
@@ -42,7 +48,7 @@ pub fn routes() -> Router<Arc<State>> {
 
 /// One port in `GET /api/v1/modem/ports`.
 #[derive(Debug, Serialize)]
-struct PortInfo {
+pub(super) struct PortInfo {
     path: String,
     kind: Kind,
     /// The port this one is another name for (`serial0` → `ttyAMA0`).
@@ -50,29 +56,57 @@ struct PortInfo {
     alias_of: Option<String>,
     /// The applied settings' modem port.
     configured: bool,
-    /// The station uses it ([`super::busy`]): it can't be probed.
+    /// The station uses it, or may ([`super::busy`]): it can't be probed.
     in_use: bool,
+    /// Why not, while `in_use`: the probe's refusal code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
 }
+
+/// The ports now, as the list gives them. Blocks.
+pub(super) type PortsNow = fn(&Prober, &Station) -> Vec<PortInfo>;
 
 fn ports_now(prober: &Prober, station: &Station) -> Vec<PortInfo> {
     let (configured, taken) = (station.modem_port(), station.taken());
-    let info = |d: super::ports::Device| PortInfo {
-        path: d.path.display().to_string(),
-        kind: d.kind,
-        alias_of: d.alias_of.map(|p| p.display().to_string()),
-        configured: configured.as_ref() == Some(&d.target),
-        in_use: taken.check(&d.target).is_err(),
+    let info = |d: super::ports::Device| {
+        let reason = taken.check(&d.target).err().map(Refusal::code);
+        PortInfo {
+            path: d.path.display().to_string(),
+            kind: d.kind,
+            alias_of: d.alias_of.map(|p| p.display().to_string()),
+            configured: configured.as_ref() == Some(&d.target),
+            in_use: reason.is_some(),
+            reason,
+        }
     };
     prober.devices.list().into_iter().map(info).collect()
 }
 
 /// `GET /api/v1/modem/ports`. Opens nothing.
-async fn list(AxState(state): AxState<Arc<State>>) -> Json<serde_json::Value> {
-    let (prober, station) = (state.modem.clone(), Station::of(&state));
-    let ports = tokio::task::spawn_blocking(move || ports_now(&prober, &station))
-        .await
-        .unwrap_or_default();
-    Json(json!({ "ports": ports }))
+async fn list(AxState(state): AxState<Arc<State>>) -> Response {
+    list_with(&state, ports_now).await
+}
+
+/// The list as `ports` makes it, off the async runtime. A task that
+/// panics answers `500`, never an empty list (#517).
+pub(super) async fn list_with(state: &State, ports: PortsNow) -> Response {
+    let (prober, station) = (state.modem.clone(), Station::of(state));
+    match tokio::task::spawn_blocking(move || ports(&prober, &station)).await {
+        Ok(ports) => Json(json!({ "ports": ports })).into_response(),
+        Err(e) => failed(PORTS_PATH, &e, LIST_FAILED),
+    }
+}
+
+/// A route's blocking task that panicked or was cancelled: logged once
+/// with the route and nothing of the request, and answered `500`.
+pub(super) fn failed(route: &str, e: &tokio::task::JoinError, message: &str) -> Response {
+    let how = if e.is_panic() {
+        "panicked"
+    } else {
+        "was cancelled"
+    };
+    tracing::error!(route, "the modem probe's task {how}");
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, "failed", message)
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,11 +121,14 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
-        match self {
-            Self::UnknownPort => refuse(StatusCode::BAD_REQUEST, "unknown_port", CHOOSE_PORT),
-            Self::InUse => refuse(StatusCode::CONFLICT, "in_use", IN_USE),
-            Self::Assigned => refuse(StatusCode::CONFLICT, "assigned", ASSIGNED),
-        }
+        let (status, message) = match self {
+            Self::UnknownPort => (StatusCode::BAD_REQUEST, CHOOSE_PORT),
+            Self::InUse => (StatusCode::CONFLICT, IN_USE),
+            Self::Assigned => (StatusCode::CONFLICT, ASSIGNED),
+            Self::ModemPortUnknown => (StatusCode::CONFLICT, MODEM_PORT_UNKNOWN),
+            Self::ConfigUnreadable => (StatusCode::CONFLICT, CONFIG_UNREADABLE),
+        };
+        refuse(status, self.code(), message)
     }
 }
 
@@ -119,12 +156,13 @@ async fn probe(
     };
     let (prober, station) = (state.modem.clone(), Station::of(&state));
     let requested = port.clone();
+    // A panic drops the guard as it unwinds, so the lock is free again.
     let result =
         tokio::task::spawn_blocking(move || super::run(&prober, &station, &requested, serial))
-            .await
-            .unwrap_or(Ok(Outcome::unavailable(Unavailable::Io)));
+            .await;
     match result {
-        Ok(outcome) => Json(Probed { port, outcome }).into_response(),
-        Err(refusal) => refusal.into_response(),
+        Ok(Ok(outcome)) => Json(Probed { port, outcome }).into_response(),
+        Ok(Err(refusal)) => refusal.into_response(),
+        Err(e) => failed(PROBE_PATH, &e, PROBE_FAILED),
     }
 }

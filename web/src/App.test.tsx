@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { resetAuth } from './auth/session.ts'
+import { REDIRECTED_KEY } from './setup/redirect.ts'
 import type { Snapshot } from './feed.ts'
 import {
   configStatus,
@@ -70,6 +71,9 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
   // Signed in: the Configuration row is for signed-in users (decision 53).
   resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
+  // These tests stay on the dashboard of an invalid config: this tab was
+  // sent to setup before (#127, setup/entry.test.tsx).
+  sessionStorage.setItem(REDIRECTED_KEY, '1')
 })
 
 function mockFetch(routes: Record<string, unknown>) {
@@ -185,8 +189,8 @@ describe('live feed', () => {
     expect(within(rows[0]!).getByText('N0CALL')).toBeInTheDocument()
     expect(within(rows[0]!).getByText('DMR TS2')).toBeInTheDocument()
     expect(within(rows[0]!).getByText(/On air/)).toBeInTheDocument()
-    expect(within(rows[0]!).getByRole('button')).toHaveAccessibleName(/^[\d:]+ N0CALL\s*\d* DMR TS2 to\s*TG 91 RF On air\s*\d/)
-    expect(within(rows[1]!).getByText('Net')).toBeInTheDocument()
+    expect(within(rows[0]!).getByRole('button')).toHaveAccessibleName(/^[\d:]+ N0CALL\s*(ID \d+)?\s*DMR TS2 to\s*TG 91 RF On air\s*\d/)
+    expect(within(rows[1]!).getByTitle('Network')).toHaveTextContent('Network')
     expect(within(rows[1]!).getByText('6.9 s')).toBeInTheDocument()
     expect(within(rows[1]!).getByText('Lost')).toBeInTheDocument()
     // Loss and BER are in the call's detail sheet.

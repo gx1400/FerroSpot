@@ -73,6 +73,12 @@ async function open() {
 
 const startup = () => getIn(editor.get().draft, ['ysf', 'startup'])
 const listbox = () => screen.getByRole('listbox', { name: 'Reflectors and rooms' })
+/** The picker's own status line; the page's (i) tips are live regions too. */
+const pickerStatus = () => {
+  const own = screen.getAllByRole('status').filter((s) => !s.classList.contains('toggletip-live') && !s.closest('.cfg-login'))
+  expect(own).toHaveLength(1)
+  return own[0]
+}
 const activeOption = (box: HTMLElement) => document.getElementById(box.getAttribute('aria-activedescendant') ?? '')
 
 describe('StartupPicker', () => {
@@ -97,7 +103,7 @@ describe('StartupPicker', () => {
     // What was typed, then the match.
     const opts = within(lb).getAllByRole('option')
     expect(opts.map((o) => o.textContent)).toEqual(['Use “kansas” as typed', 'US-KCWide 32453 · Kansas City Wide'])
-    expect(screen.getByRole('status')).toHaveTextContent('1 match')
+    expect(pickerStatus()).toHaveTextContent('1 match')
     expect(box).not.toHaveAttribute('aria-activedescendant')
     fireEvent.keyDown(box, { key: 'ArrowDown' })
     fireEvent.keyDown(box, { key: 'ArrowDown' })
@@ -154,7 +160,7 @@ describe('StartupPicker', () => {
   it('keeps a reflector the list doesn\'t have, typed or already saved', async () => {
     const box = await open()
     fireEvent.change(box, { target: { value: 'XX-Private' } })
-    expect(screen.getByRole('status')).toHaveTextContent('No reflector or room matches. Press Enter to use what you typed.')
+    expect(pickerStatus()).toHaveTextContent('No reflector or room matches. Press Enter to use what you typed.')
     fireEvent.keyDown(box, { key: 'Enter' })
     expect(startup()).toBe('XX-Private')
     expect(screen.getByText(/Not in the host file\. It is kept as typed/)).toBeInTheDocument()
@@ -224,7 +230,7 @@ describe('StartupPicker', () => {
     await screen.findByText(/900 YSF reflectors and 3,001 FCS rooms/)
     fireEvent.keyDown(box, { key: 'ArrowDown' })
     expect(within(listbox()).getAllByRole('option')).toHaveLength(81)
-    expect(screen.getByRole('status')).toHaveTextContent('Showing 80 of 3,901 matches. Type more to narrow them.')
+    expect(pickerStatus()).toHaveTextContent('Showing 80 of 3,901 matches. Type more to narrow them.')
   })
 
   it('says when the YSF list is missing, broken or old, with a link to Host files', async () => {
