@@ -38,7 +38,7 @@ use super::State;
 pub(super) const PATH: &str = "/api/v1/hostfiles/ysf-reflectors";
 
 /// The snapshot's generation time, beside the host files (`seed-hostfiles`).
-const GENERATED_AT_FILE: &str = "GENERATED_AT";
+pub(super) const GENERATED_AT_FILE: &str = "GENERATED_AT";
 
 /// A file's modification time and size, `None` when it can't be read.
 pub(super) type Stamp = Option<(SystemTime, u64)>;
@@ -138,7 +138,7 @@ impl Body {
 /// `GENERATED_AT` as written by the host-file publisher: one RFC 3339 UTC
 /// time. Anything else (or none) is left out, and the page falls back to the
 /// file's modification time.
-fn generated_at(hostfiles_dir: &Path) -> Option<String> {
+pub(super) fn generated_at(hostfiles_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(hostfiles_dir.join(GENERATED_AT_FILE)).ok()?;
     let text = text.trim();
     let b = text.as_bytes();

@@ -1,4 +1,4 @@
-gateway: answer plain ECHO and INFO, and OpenRTX's #ECHO/#INFO
+gateway: answer plain ECHO and INFO as gateway commands
 
 FerroSpot patch for jancona/m17 at 7dbe80e78df780b393d34ea53c17840bb2521cdf
 (v0.11.7); see container/m17/README.md and FerroSpot's docs/decisions.md
@@ -7,10 +7,11 @@ FerroSpot patch for jancona/m17 at 7dbe80e78df780b393d34ea53c17840bb2521cdf
 - ECHO and INFO as plain base-40 text are commands next to /ECHO, #ECHO,
   /INFO and #INFO. The M17 specification listed these two addresses for a
   gateway's echo and info from 2022 until September 2024; its current text
-  reserves no command address, but OpenRTX still treats them as special.
-  So is the address OpenRTX transmits for #ECHO and #INFO (its encoder
-  counts '#' as a space). Before, a stream to either was sent on to the
-  reflector as an ordinary destination (gx1400/FerroSpot#697).
+  reserves no command address. An OpenRTX radio set to ECHO (its screen
+  shows "M17 #ECHO"; the '#' is only its display prefix) sends plain ECHO.
+  The text after one leading space is accepted too (harmless: no callsign
+  starts with a space). Before, a stream to plain ECHO or INFO was sent on
+  to the reflector as an ordinary destination (gx1400/FerroSpot#697).
 - An echo whose recording has no last frame is played back with one.
 
 diff --git a/cmd/m17-gateway/audio.go b/cmd/m17-gateway/audio.go
@@ -58,14 +59,14 @@ index 0000000..f653fb5
 +//
 +//   - ECHO and INFO as plain base-40 text (0x0000000ED87D and 0x0000000ECDB9).
 +//     The M17 specification listed these for a gateway's echo and info from
-+//     2022 until September 2024, its current text reserves none, and OpenRTX
-+//     still treats them as special;
++//     2022 until September 2024 and its current text reserves none. OpenRTX
++//     sends this form for a destination set to ECHO (shown as "M17 #ECHO");
 +//   - /ECHO and /INFO;
 +//   - #ECHO and #INFO as this library encodes them, above the callsign range;
-+//   - #ECHO and #INFO as OpenRTX encodes them. Its encoder has no '#': it
-+//     counts the character as 0, a space, so the address is the command's
-+//     text after one leading space (0x00000251D388 and 0x0000025024E8). No
-+//     callsign or reflector name starts with a space.
++//   - ECHO and INFO after one leading space (0x00000251D388 and
++//     0x0000025024E8). No radio is known to send these (OpenRTX's '#' is
++//     only its display prefix), but no callsign or reflector name starts
++//     with a space, so answering them is harmless.
 +func commandFor(dst m17.EncodedCallsign) rfCommand {
 +	switch dst.Callsign() {
 +	case "ECHO", "/ECHO", "#ECHO", " ECHO":
@@ -96,11 +97,11 @@ index 0000000..5e72c17
 +	// until September 2024 (its current text reserves no command address).
 +	plainECHO = m17.EncodedCallsign{0x00, 0x00, 0x00, 0x0e, 0xd8, 0x7d}
 +	plainINFO = m17.EncodedCallsign{0x00, 0x00, 0x00, 0x0e, 0xcd, 0xb9}
-+	// What OpenRTX transmits for a destination typed as #ECHO or #INFO: its
-+	// encoder (Callsign::operator call_t) multiplies by 40 for the '#' and
-+	// adds nothing.
-+	openRTXHashECHO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x51, 0xd3, 0x88}
-+	openRTXHashINFO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x50, 0x24, 0xe8}
++	// The text after one leading space. No radio is known to send it
++	// (OpenRTX's "M17 #" is only its display prefix); it is answered
++	// anyway, since no callsign starts with a space.
++	spaceECHO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x51, 0xd3, 0x88}
++	spaceINFO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x50, 0x24, 0xe8}
 +)
 +
 +// openRTXEncode encodes call as OpenRTX does (Callsign::operator call_t,
@@ -140,8 +141,8 @@ index 0000000..5e72c17
 +	}{
 +		{"ECHO", plainECHO},
 +		{"INFO", plainINFO},
-+		{"#ECHO", openRTXHashECHO},
-+		{"#INFO", openRTXHashINFO},
++		{" ECHO", spaceECHO},
++		{" INFO", spaceINFO},
 +	} {
 +		if got := openRTXEncode(tt.typed); got != tt.want {
 +			t.Errorf("OpenRTX encodes %q as %x, want %x", tt.typed, got[:], tt.want[:])
@@ -157,8 +158,8 @@ index 0000000..5e72c17
 +	}{
 +		{"plain ECHO", plainECHO, echoCommand},
 +		{"plain INFO", plainINFO, infoCommand},
-+		{"OpenRTX #ECHO", openRTXHashECHO, echoCommand},
-+		{"OpenRTX #INFO", openRTXHashINFO, infoCommand},
++		{"leading space ECHO", spaceECHO, echoCommand},
++		{"leading space INFO", spaceINFO, infoCommand},
 +		{"OpenRTX /ECHO", openRTXEncode("/ECHO"), echoCommand},
 +		{"/ECHO", encoded(t, "/ECHO"), echoCommand},
 +		{"#ECHO", encoded(t, "#ECHO"), echoCommand},
@@ -171,7 +172,7 @@ index 0000000..5e72c17
 +		{"a reflector", encoded(t, "M17-M17 C"), noCommand},
 +		{"ECHO with a module", encoded(t, "ECHO A"), noCommand},
 +		{"ECHOS", encoded(t, "ECHOS"), noCommand},
-+		{"two leading spaces", openRTXEncode("##ECHO"), noCommand},
++		{"two leading spaces", openRTXEncode("  ECHO"), noCommand},
 +		{"UNLINK", encoded(t, "UNLINK"), noCommand},
 +		{"the reserved address 0", m17.EncodedCallsign{}, noCommand},
 +	} {
@@ -229,7 +230,7 @@ index 0000000..5e72c17
 +		dst  m17.EncodedCallsign
 +	}{
 +		{"plain ECHO", plainECHO},
-+		{"OpenRTX #ECHO", openRTXHashECHO},
++		{"leading space ECHO", spaceECHO},
 +		{"/ECHO", encoded(t, "/ECHO")},
 +		{"#ECHO", encoded(t, "#ECHO")},
 +	} {
@@ -263,7 +264,7 @@ index 0000000..5e72c17
 +// TestEchoPacketStaysLocal: a text message to an echo address comes back
 +// and is not sent to the reflector.
 +func TestEchoPacketStaysLocal(t *testing.T) {
-+	for _, dst := range []m17.EncodedCallsign{plainECHO, openRTXHashECHO} {
++	for _, dst := range []m17.EncodedCallsign{plainECHO, spaceECHO} {
 +		g, m, refl := linkedGateway(t, true)
 +		p, err := m17.NewPacket("@ALL", "W1AW", m17.PacketTypeSMS, append([]byte("test"), 0))
 +		if err != nil {
@@ -299,7 +300,7 @@ index 0000000..5e72c17
 +		dst  m17.EncodedCallsign
 +	}{
 +		{"plain INFO", plainINFO},
-+		{"OpenRTX #INFO", openRTXHashINFO},
++		{"leading space INFO", spaceINFO},
 +	} {
 +		t.Run(tt.name, func(t *testing.T) {
 +			g, m, refl := linkedGateway(t, true)
@@ -335,7 +336,7 @@ index 0000000..5e72c17
 +// TestInfoPacketStaysLocal: a text message to an info address is answered
 +// with the link status and is not sent to the reflector.
 +func TestInfoPacketStaysLocal(t *testing.T) {
-+	for _, dst := range []m17.EncodedCallsign{plainINFO, openRTXHashINFO} {
++	for _, dst := range []m17.EncodedCallsign{plainINFO, spaceINFO} {
 +		g, m, refl := linkedGateway(t, true)
 +		p, err := m17.NewPacket("@ALL", "W1AW", m17.PacketTypeSMS, append([]byte("info?"), 0))
 +		if err != nil {

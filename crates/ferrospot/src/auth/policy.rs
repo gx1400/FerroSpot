@@ -101,6 +101,13 @@ pub const ROUTES: &[Rule] = &[
     rule("GET", "/api/v1/hostfiles/ysf-reflectors", Access::SignedIn),
     // The DMR talkgroup picker's names (#603), part of the link control.
     rule("GET", "/api/v1/hostfiles/dmr-talkgroups", Access::SignedIn),
+    // The D-Star and M17 reflector pickers' lists (#603), likewise.
+    rule(
+        "GET",
+        "/api/v1/hostfiles/dstar-reflectors",
+        Access::SignedIn,
+    ),
+    rule("GET", "/api/v1/hostfiles/m17-reflectors", Access::SignedIn),
     // GPS (#284): viewers get the position only as precisely as
     // `[gps] location_precision` allows; the settings and the connection
     // test (which connects to a host the caller names) need a session.

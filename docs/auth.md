@@ -117,6 +117,7 @@ router answers has a row.
 | `GET`/`PUT /api/v1/config`, `GET /api/v1/config/status`, `/config/schema`, `POST /config/validate`, `/config/preview` | Signed in |
 | `GET /api/v1/hostfiles/ysf-reflectors` (the YSF startup picker's list, #353) | Signed in |
 | `GET /api/v1/hostfiles/dmr-talkgroups` (BrandMeister talkgroup names, #603) | Signed in |
+| `GET /api/v1/hostfiles/dstar-reflectors`, `/m17-reflectors` (the D-Star and M17 reflector pickers' lists, #603) | Signed in |
 | `GET /api/v1/config/band-plan` (the band plan the Radio page pairs frequencies from, #172) | Signed in |
 | `GET /api/v1/gps` | Viewers get the position only as `[gps] location_precision` allows (default the 6-character locator) and no device path; signed-in users all of it (#284) |
 | `GET /api/v1/modem/ports`, `POST /api/v1/modem/probe` (the first-run setup's modem probe, #127, decision 93: it opens serial hardware; `config.radio:write` once scopes land) | Signed in |

@@ -58,6 +58,18 @@ already writes the credit, licence and "modified" note into each file: a
 comment block in `M17Hosts.txt`, `_attribution`, `_license` and `_modified`
 fields in the JSON files (and `ATTRIBUTION.txt` on the site).
 
+**What the web's reflector pickers read (#603).** The D-Star and M17
+pickers get their lists from the hotspot, never from DVRef or the site:
+`GET /api/v1/hostfiles/dstar-reflectors` and `/m17-reflectors`
+([architecture](architecture.md)). Both are read from the snapshot already
+on the hotspot (`reflectors.json`: `lists.urf` and `lists.m17`; for M17, the
+names are those in `M17Hosts.txt`), and add a reflector's listed name,
+country, description and modules to its name. DVRef's M17 descriptions are
+HTML (`<p>More info on <a …>`); the server sends them as plain text, with
+the tags dropped, and the web shows them as text. No user counts, online
+state or last-heard time are sent: the snapshot has none that mean it
+(`last_verified_at` is DVRef's own check date).
+
 ## FCS rooms (YSFGateway)
 
 **What for.** YSFGateway adds every room in its FCS rooms file to the list a
