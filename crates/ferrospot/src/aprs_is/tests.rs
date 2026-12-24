@@ -9,7 +9,10 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, timeout};
 
-use super::{DEV_TOCALL, MAX_LINE, Settings, Timing, doubled, packet_ok, printable, run, verified};
+use super::{
+    BEACON_INTERVAL, DEV_TOCALL, MAX_LINE, Settings, Timing, doubled, packet_ok, printable, run,
+    verified,
+};
 
 const WAIT: Duration = Duration::from_secs(5);
 const LOGRESP: &[u8] = b"# logresp N0CALL verified, server FAKE\r\n";
@@ -23,8 +26,11 @@ fn timing() -> Timing {
         backoff_min: Duration::from_millis(50),
         backoff_max: Duration::from_millis(200),
         stable: Duration::from_secs(60),
+        beacon: Duration::from_secs(60),
     }
 }
+
+const BEACON: &str = "N0CALL>APZFSP,TCPIP*:!3836.25N\\09012.50W&438.800MHz DMR CC1";
 
 fn settings(port: u16) -> Settings {
     Settings {
@@ -35,6 +41,7 @@ fn settings(port: u16) -> Settings {
         tls: false,
         filter: "r/38.6/-90.2/50".into(),
         ca_file: None,
+        beacon: None,
     }
 }
 
@@ -335,12 +342,15 @@ async fn logs_in_over_tls_with_the_server_certificate_checked() {
     );
 }
 
-/// The passcode never shows in `{:?}` (fs-qa on #561).
+/// The passcode never shows in `{:?}` (fs-qa on #561), nor does the
+/// beacon's position.
 #[test]
-fn debug_leaves_the_passcode_out() {
+fn debug_leaves_the_passcode_and_the_position_out() {
     let mut s = settings(14580);
+    s.beacon = Some(BEACON.into());
     let debug = format!("{s:?}");
     assert!(!debug.contains("13023"), "{debug}");
+    assert!(!debug.contains("3836"), "{debug}");
     assert!(debug.contains("passcode: Some(\"[redacted]\")"), "{debug}");
     assert!(
         debug.contains("N0CALL") && debug.contains("127.0.0.1"),
@@ -351,17 +361,23 @@ fn debug_leaves_the_passcode_out() {
 }
 
 #[test]
-fn settings_take_the_passcode_from_the_config() {
+fn settings_take_the_passcode_and_the_beacon_from_the_config() {
     let example = include_str!("../../../../examples/ferrospot.toml");
     let mut config = ferrospot_config::load_toml(example).unwrap();
     config.aprs.enabled = true;
     config.aprs.passcode = Some("13023".into());
     let s = Settings::from_config(&config).unwrap();
-    assert_eq!(s.passcode, Some(13023));
+    assert_eq!((s.passcode, s.beacon.as_deref()), (Some(13023), None));
+    config.aprs.beacon.enabled = true;
+    config.station.latitude = 38.6;
+    config.station.longitude = -90.2;
+    let s = Settings::from_config(&config).unwrap();
+    let beacon = s.beacon.unwrap();
     assert!(
-        s.login_line()
-            .starts_with(&format!("user {} pass 13023 vers ", s.callsign))
+        beacon.starts_with(&format!("{}>{DEV_TOCALL},TCPIP*:!", s.callsign)),
+        "{beacon}"
     );
+    assert!(packet_ok(&beacon));
 }
 
 #[test]
@@ -391,28 +407,92 @@ fn only_a_verified_logresp_counts() {
     }
 }
 
-/// A passcode the server doesn't verify sends no packet: nothing of it
-/// would reach APRS-IS.
-#[tokio::test]
-async fn an_unverified_login_sends_no_packet() {
+#[test]
+fn beacons_are_30_minutes_apart() {
+    assert_eq!(BEACON_INTERVAL.as_secs(), 1800);
+    assert_eq!(Timing::default().beacon, BEACON_INTERVAL);
+}
+
+/// A fake server and a client with a beacon, `interval` apart.
+async fn beaconing(
+    interval: Duration,
+    passcode: Option<u16>,
+) -> (
+    TcpListener,
+    watch::Sender<Option<Settings>>,
+    mpsc::Sender<String>,
+) {
     let mut t = timing();
+    t.beacon = interval;
     t.idle = WAIT;
-    let (listener, _config, packets) = client(Some(13023), t).await;
-    let mut conn = Conn::accept(&listener).await;
-    assert!(conn.line().await.unwrap().contains(" pass 13023 "));
-    conn.writer
-        .write_all(b"# logresp N0CALL unverified, server FAKE\x1b[2J\r\n")
-        .await
-        .unwrap();
-    packets
-        .send("N0CALL>APZFSP,TCPIP*:>test".into())
-        .await
-        .unwrap();
-    let mut line = String::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut s = settings(listener.local_addr().unwrap().port());
+    s.beacon = Some(BEACON.into());
+    s.passcode = passcode;
+    let (config, config_rx) = watch::channel(Some(s));
+    let (packets, outbound) = mpsc::channel(4);
+    tokio::spawn(run(config_rx, outbound, t));
+    (listener, config, packets)
+}
+
+/// One beacon after a verified login, the next one an interval later.
+#[tokio::test]
+async fn beacons_after_a_verified_login_and_again_after_the_interval() {
+    let interval = Duration::from_millis(300);
+    let (listener, _config, _packets) = beaconing(interval, Some(13023)).await;
+    let mut conn = Conn::login(&listener).await;
+    assert_eq!(conn.line().await.unwrap(), format!("{BEACON}\r\n"));
+    let first = Instant::now();
+    assert_eq!(conn.line().await.unwrap(), format!("{BEACON}\r\n"));
+    assert!(first.elapsed() >= interval.saturating_sub(Duration::from_millis(50)));
+}
+
+/// A reconnect or a config apply never brings the next beacon forward:
+/// the new connection waits out the interval since the last one.
+#[tokio::test]
+async fn a_reconnect_or_an_apply_does_not_beacon_sooner() {
+    let interval = Duration::from_millis(600);
+    let (listener, config, _packets) = beaconing(interval, Some(13023)).await;
+    let mut conn = Conn::login(&listener).await;
+    assert_eq!(conn.line().await.unwrap(), format!("{BEACON}\r\n"));
+    let first = Instant::now();
+    // The server closes: logged in again within the backoff, no beacon.
+    drop(conn);
+    let conn = Conn::login(&listener).await;
+    // An apply that changes the settings: a new login, still no beacon.
+    config.send_modify(|s| s.as_mut().unwrap().filter = "r/1/2/3".into());
+    let mut conn2 = Conn::login(&listener).await;
+    drop(conn);
     assert!(
-        timeout(Duration::from_millis(300), conn.lines.read_line(&mut line))
-            .await
-            .is_err(),
-        "it sent {line:?}"
+        first.elapsed() < interval,
+        "both logins came before the beacon was due"
     );
+    assert_eq!(conn2.line().await.unwrap(), format!("{BEACON}\r\n"));
+    assert!(first.elapsed() >= interval.saturating_sub(Duration::from_millis(50)));
+}
+
+/// A login the server doesn't verify, or one without a passcode, sends no
+/// beacon and no packet.
+#[tokio::test]
+async fn an_unverified_login_sends_no_beacon_and_no_packet() {
+    for (passcode, login) in [(Some(13023), "pass 13023 "), (None, "pass -1 ")] {
+        let (listener, _config, packets) = beaconing(Duration::from_millis(50), passcode).await;
+        let mut conn = Conn::accept(&listener).await;
+        assert!(conn.line().await.unwrap().contains(login));
+        conn.writer
+            .write_all(b"# logresp N0CALL unverified, server FAKE\x1b[2J\r\n")
+            .await
+            .unwrap();
+        packets
+            .send("N0CALL>APZFSP,TCPIP*:>test".into())
+            .await
+            .unwrap();
+        let mut line = String::new();
+        assert!(
+            timeout(Duration::from_millis(400), conn.lines.read_line(&mut line))
+                .await
+                .is_err(),
+            "eight beacon intervals, and it sent {line:?}"
+        );
+    }
 }

@@ -11,8 +11,10 @@
 //! Without `[aprs] passcode` it logs in receive-only (`pass -1`), and every
 //! packet handed to it is dropped, so the only lines it sends are the login
 //! line and keepalive comments. The same holds after a login the server
-//! didn't verify. Nothing hands it packets yet: the station beacon is the
-//! next part of #236.
+//! didn't verify. With a verified login it sends the station beacon
+//! ([`beacon`]) when `[aprs.beacon]` is on: once after login, then every
+//! 30 minutes, and never sooner than 30 minutes after the last one, across
+//! reconnects and config applies.
 //!
 //! The passcode is a secret: it is in the login line and nowhere else, and
 //! neither is ever logged ([`Settings`]' `Debug` leaves it out).
@@ -31,16 +33,13 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
 
+pub mod beacon;
 #[cfg(test)]
 mod tests;
 
 /// The device ID (tocall) FerroSpot's packets go to while `APFSP?` waits
 /// for allocation (aprsorg/aprs-deviceid#469). Only the generic `APZ*`
 /// "Experimental" entry of `tocalls.yaml` matches it (checked 2026-12-21).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the station beacon (#236 part 2b) sends to it")
-)]
 pub const DEV_TOCALL: &str = "APZFSP";
 
 /// Longest line either way, without CR LF (the APRS-IS limit is 512 bytes
@@ -49,6 +48,10 @@ pub const MAX_LINE: usize = 510;
 
 /// Packets waiting to be sent; more wait for room.
 const OUTBOUND_QUEUE: usize = 16;
+
+/// The time between station beacons: the APRS-IS minimum for a fixed
+/// station.
+pub const BEACON_INTERVAL: Duration = Duration::from_mins(30);
 
 /// Longest part of a server's line that is logged.
 const LOG_CHARS: usize = 120;
@@ -66,6 +69,8 @@ pub struct Settings {
     /// The CAs to check the server's certificate against; `None`: the
     /// system's. Only tests set it.
     pub ca_file: Option<PathBuf>,
+    /// The station beacon's packet ([`beacon::packet`]); `None`: no beacon.
+    pub beacon: Option<String>,
 }
 
 /// The passcode is a secret: `{:?}` says only whether there is one.
@@ -79,6 +84,7 @@ impl std::fmt::Debug for Settings {
             .field("tls", &self.tls)
             .field("filter", &self.filter)
             .field("ca_file", &self.ca_file)
+            .field("beacon", &self.beacon.is_some())
             .finish()
     }
 }
@@ -95,6 +101,7 @@ impl Settings {
             tls: aprs.tls,
             filter: aprs.filter.clone(),
             ca_file: None,
+            beacon: beacon::packet(config),
         })
     }
 
@@ -132,6 +139,8 @@ pub struct Timing {
     pub backoff_max: Duration,
     /// A connection that lasted this long starts the backoff afresh.
     pub stable: Duration,
+    /// Between station beacons ([`BEACON_INTERVAL`]; shorter in tests).
+    pub beacon: Duration,
 }
 
 impl Default for Timing {
@@ -144,6 +153,7 @@ impl Default for Timing {
             backoff_min: Duration::from_secs(5),
             backoff_max: Duration::from_secs(300),
             stable: Duration::from_secs(60),
+            beacon: BEACON_INTERVAL,
         }
     }
 }
@@ -184,7 +194,7 @@ pub fn verified(logresp: &str) -> bool {
 
 /// Start the client: idle until `[aprs] enabled`.
 pub fn start(state: &crate::app::State) {
-    // The station beacon (#236 part 2b) will take the sender.
+    // The position relay (#236 part 3) will take the sender.
     let (_packets, outbound) = mpsc::channel(OUTBOUND_QUEUE);
     tokio::spawn(run(state.aprs.subscribe(), outbound, Timing::default()));
 }
@@ -196,11 +206,14 @@ pub async fn run(
     mut outbound: mpsc::Receiver<String>,
     timing: Timing,
 ) {
+    // When the last station beacon went out: kept across reconnects and
+    // settings changes, so nothing makes them come faster.
+    let mut beaconed = None;
     loop {
         let current = settings.borrow_and_update().clone();
         if let Some(s) = current {
             tokio::select! {
-                () = connect_forever(&s, &mut outbound, timing) => {}
+                () = connect_forever(&s, &mut outbound, timing, &mut beaconed) => {}
                 changed = settings.changed() => if changed.is_err() { return },
             }
         } else if settings.changed().await.is_err() {
@@ -209,11 +222,16 @@ pub async fn run(
     }
 }
 
-async fn connect_forever(s: &Settings, outbound: &mut mpsc::Receiver<String>, timing: Timing) {
+async fn connect_forever(
+    s: &Settings,
+    outbound: &mut mpsc::Receiver<String>,
+    timing: Timing,
+    beaconed: &mut Option<Instant>,
+) {
     let mut wait = timing.backoff_min;
     loop {
         let started = Instant::now();
-        let error = match session(s, outbound, timing).await {
+        let error = match session(s, outbound, timing, beaconed).await {
             Ok(never) => match never {},
             Err(e) => e,
         };
@@ -236,6 +254,7 @@ async fn session(
     s: &Settings,
     outbound: &mut mpsc::Receiver<String>,
     timing: Timing,
+    beaconed: &mut Option<Instant>,
 ) -> Result<std::convert::Infallible, String> {
     // A plain connect: no proxy (AGENTS.md, no vendor proxy).
     let tcp = timeout(
@@ -246,7 +265,7 @@ async fn session(
     .map_err(|_| "connect timed out".to_owned())? // coverage: ignore needs an address that never answers
     .map_err(|e| format!("connecting: {e}"))?;
     if !s.tls {
-        return talk(tcp, s, outbound, timing).await;
+        return talk(tcp, s, outbound, timing, beaconed).await;
     }
     let config = crate::feed::tls::client_config(s.ca_file.as_deref()).await?;
     let name = ServerName::try_from(s.server.clone())
@@ -258,7 +277,7 @@ async fn session(
     .await
     .map_err(|_| "TLS handshake timed out".to_owned())? // coverage: ignore needs a server that stalls mid-handshake
     .map_err(|e| format!("TLS handshake: {e}"))?;
-    talk(tls, s, outbound, timing).await
+    talk(tls, s, outbound, timing, beaconed).await
 }
 
 /// Log in, then keep the connection until it fails.
@@ -267,6 +286,7 @@ async fn talk<S>(
     s: &Settings,
     outbound: &mut mpsc::Receiver<String>,
     timing: Timing,
+    beaconed: &mut Option<Instant>,
 ) -> Result<std::convert::Infallible, String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -297,6 +317,8 @@ where
         );
         tracing::warn!("{msg}");
     }
+    let beacon = s.beacon.as_deref().filter(|_| may_send);
+    let mut beacon_due = beaconed.map_or_else(Instant::now, |at| at + timing.beacon);
     let mut heard = Instant::now();
     let mut said = Instant::now();
     let mut open = true;
@@ -319,6 +341,15 @@ where
                     said = Instant::now();
                 }
             },
+            // The position is in the packet: it is never logged.
+            () = sleep_until(beacon_due), if beacon.is_some() => {
+                let packet = beacon.unwrap_or_default();
+                send(&mut writer, &format!("{packet}\r\n"), timing).await?;
+                said = Instant::now();
+                *beaconed = Some(said);
+                beacon_due = said + timing.beacon;
+                tracing::info!("APRS-IS station beacon sent");
+            }
             () = sleep_until(said + timing.keepalive) => {
                 send(&mut writer, "# keepalive\r\n", timing).await?;
                 said = Instant::now();

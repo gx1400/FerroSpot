@@ -2,8 +2,16 @@
   "$defs": {
     "Aprs": {
       "additionalProperties": false,
-      "description": "The APRS-IS connection (`[aprs]`, #236). **Off by default.**\n\nAPRS-IS is public and archived (aprs.fi and others keep what it carries).\nWithout a `passcode` FerroSpot logs in receive-only and sends nothing but\nits login line and keepalive comments. With one the server can verify\nthe login; nothing sends packets yet (the station beacon comes next).",
+      "description": "The APRS-IS connection (`[aprs]`, #236). **Off by default.**\n\nAPRS-IS is public and archived (aprs.fi and others keep what it carries).\nWithout a `passcode` FerroSpot logs in receive-only and sends nothing but\nits login line and keepalive comments. With one it can send the station\nbeacon (`[aprs.beacon]`).",
       "properties": {
+        "beacon": {
+          "$ref": "#/$defs/Beacon",
+          "default": {
+            "enabled": false,
+            "ssid": ""
+          },
+          "description": "The station beacon (`[aprs.beacon]`)."
+        },
         "enabled": {
           "default": false,
           "description": "Connect to APRS-IS. Off by default.",
@@ -71,6 +79,23 @@
           "type": "string"
         }
       ]
+    },
+    "Beacon": {
+      "additionalProperties": false,
+      "description": "The station beacon (`[aprs.beacon]`, #236). **Off by default.**\n\nOne APRS position packet for the hotspot itself, after each verified\nlogin and then every 30 minutes, never sooner: the `[station]` position\nas `[gps] location_precision` allows, with the frequency, the offset and\nthe modes that are on in the comment. Needs `[aprs] enabled`, a\n`passcode`, and a `[station]` latitude and longitude.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Send the station beacon. Off by default.",
+          "type": "boolean"
+        },
+        "ssid": {
+          "default": "",
+          "description": "The SSID the beacon is sent under, after `station.callsign` and a\nhyphen (`10` sends as `N0CALL-10`): 1 or 2 upper-case letters or\ndigits, 9 characters at most with the callsign and hyphen. Empty\n(the default): the callsign alone.",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "BeaconMode": {
       "description": "When MMDVM-Host sends DMR roaming beacons.",
@@ -1426,6 +1451,10 @@
     "aprs": {
       "$ref": "#/$defs/Aprs",
       "default": {
+        "beacon": {
+          "enabled": false,
+          "ssid": ""
+        },
         "enabled": false,
         "filter": "",
         "passcode": null,

@@ -154,3 +154,7 @@ server = "rotate.aprs2.net"
 port = 14580
 tls = false
 filter = ""
+
+[aprs.beacon]
+enabled = false
+ssid = ""

@@ -115,8 +115,8 @@ enabled = true
 # sky_card = false              # optional Satellites card on the dashboard
 
 # APRS-IS (#236, docs/aprs.md): FerroSpot's own connection to the public,
-# archived APRS-IS network. Without a passcode it logs in receive-only. It
-# sends no packets yet. Off by default; these are the other defaults.
+# archived APRS-IS network. Without a passcode it logs in receive-only and
+# sends no packets. Off by default; these are the other defaults.
 # [aprs]
 # enabled = true
 # passcode = "12345"            # for station.callsign; a secret, never shown again
@@ -124,6 +124,13 @@ enabled = true
 # port = 14580
 # tls = false                   # only for a server that offers TLS on port
 # filter = ""                   # server filter, e.g. "r/38.6/-90.2/50"
+#
+# The station beacon: this hotspot's position ([station] latitude/longitude,
+# as [gps] location_precision allows), frequency, offset and modes, every
+# 30 minutes. Off by default; needs the passcode.
+# [aprs.beacon]
+# enabled = true
+# ssid = ""                     # "10" sends as CALLSIGN-10
 
 # Update check on the About page (decision 49): asks GitHub directly, only
 # when you press "Check for updates", or once a day with check_daily. These

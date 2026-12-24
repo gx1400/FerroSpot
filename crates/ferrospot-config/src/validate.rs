@@ -169,6 +169,7 @@ pub fn validate(config: &Config) -> Vec<ValidationError> {
     errors.extend(validate_https(&config.web.tls));
     crate::gps::validate(&config.gps, is_host, &mut errors);
     crate::aprs::validate(&config.aprs, is_host, &mut errors);
+    crate::aprs::validate_beacon(config, &mut errors);
     errors.extend(crate::proxy::validate_web(&config.web));
 
     errors
