@@ -8,6 +8,14 @@
 //!   The setup does this once its apply succeeds, and when it is started
 //!   again from System (*Run setup again*).
 //!
+//! **Any successful apply drops it too** ([`forget_after_apply`]), whoever
+//! made it: Settings, the setup, a link, another client. An apply makes the
+//! draft out of date, and setup opens by itself on a hotspot without a valid
+//! config, where an old draft would come back as changes to apply. Every
+//! change to the file (a save, a removal, the removal after an apply) is
+//! made under one lock, so a save already under way when an apply ends is
+//! dropped with it, never left behind.
+//!
 //! A draft ([`Draft`]) is the step the user is on and the settings so far,
 //! as the web app's settings editor holds them (the config's tables as
 //! JSON). It is checked as JSON only: the settings in it may still have
@@ -28,7 +36,7 @@
 //! is read on each request and never cached (NFR-1).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{DefaultBodyLimit, State as AxState};
@@ -55,6 +63,15 @@ pub const BODY_LIMIT: usize = 64 * 1024;
 
 /// Longest step id.
 pub const MAX_STEP_LEN: usize = 32;
+
+/// Held for every change to the draft file: [`write`], [`remove`] and
+/// [`forget_after_apply`]. One per process, as the server has one draft
+/// file. Held only while a file is written or removed, in blocking code.
+static CHANGING: Mutex<()> = Mutex::new(());
+
+fn changing() -> MutexGuard<'static, ()> {
+    CHANGING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// A draft, as stored and sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -142,6 +159,7 @@ pub async fn write(path: PathBuf, draft: &Draft) -> Result<(), String> {
     let mut text = serde_json::to_vec(draft).map_err(|e| e.to_string())?; // coverage: ignore serialising JSON values can't fail
     text.push(b'\n');
     tokio::task::spawn_blocking(move || {
+        let _changing = changing();
         crate::apply::write_private(&path, &text).map_err(|e| e.to_string())
     })
     .await
@@ -149,15 +167,40 @@ pub async fn write(path: PathBuf, draft: &Draft) -> Result<(), String> {
 }
 
 /// Remove the draft in `path`; a draft that isn't there is already gone.
-/// Looked for first: on a read-only `/config`, Linux refuses to remove even a
-/// file that doesn't exist (`EROFS`, not `ENOENT`).
 pub async fn remove(path: &Path) -> std::io::Result<()> {
-    if !tokio::fs::try_exists(path).await? {
+    let path = path.to_owned();
+    tokio::task::spawn_blocking(move || remove_now(&path))
+        .await
+        .map_err(std::io::Error::other)? // coverage: ignore only if the blocking task panics
+}
+
+/// [`remove`], in blocking code. Looked for first: on a read-only `/config`,
+/// Linux refuses to remove even a file that doesn't exist (`EROFS`, not
+/// `ENOENT`).
+fn remove_now(path: &Path) -> std::io::Result<()> {
+    let _changing = changing();
+    if !path.try_exists()? {
         return Ok(());
     }
-    match tokio::fs::remove_file(path).await {
+    match std::fs::remove_file(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
+    }
+}
+
+/// Drop the draft beside `config` once a config has been applied there
+/// (`crate::apply::apply`, every client's way to apply). Called after the
+/// config is written, under the lock every save takes: a save under way
+/// ends first and is dropped with the rest. A save that comes after it is a
+/// new draft, kept; the setup sends none after its apply (its saves go one
+/// at a time, and its `forget` cancels the waiting ones). No draft is fine.
+/// A draft that can't be removed is logged at warn and the apply still
+/// succeeds: the config is already applied, and the draft is only the
+/// setup's progress.
+pub fn forget_after_apply(config: &Path) {
+    let path = file(config);
+    if let Err(e) = remove_now(&path) {
+        tracing::warn!(file = %path.display(), error = %e, "cannot remove the draft after an apply");
     }
 }
 

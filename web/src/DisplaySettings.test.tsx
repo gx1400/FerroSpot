@@ -132,7 +132,6 @@ describe('display settings', () => {
     'Show the duck': /^Now and then a rubber-duck antenna/,
     'Open on problems': /^A folded card opens by itself/,
     'Announce new calls': /At most once every 10 seconds/,
-    'Satellites card': /^When the hotspot offers it/,
   }
   const TIPS = Object.entries(TIP)
   const lines = () => [...sheet().querySelectorAll('p.detail')].map((p) => p.textContent)
@@ -157,7 +156,7 @@ describe('display settings', () => {
     }
     // Esc closes the tip, not the sheet around it.
     fireEvent.keyDown(document.activeElement ?? document, { key: 'Escape' })
-    expect(within(sheet()).queryByText(TIP['Satellites card'])).toBeNull()
+    expect(within(sheet()).queryByText(TIP['Announce new calls'])).toBeNull()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).toBeNull()
   })
@@ -176,7 +175,8 @@ describe('display settings', () => {
     )
     expect(within(sheet()).getByRole('checkbox', { name: 'Show the duck' })).toHaveAccessibleDescription(TIP['Show the duck'])
     expect(within(sheet()).getByRole('group', { name: 'Open on problems' })).toHaveAccessibleDescription(TIP['Open on problems'])
-    expect(within(sheet()).getByRole('group', { name: 'Satellites card' })).toHaveAccessibleDescription(TIP['Satellites card'])
+    // The Satellites card's group is gone: Edit layout hides and folds it (#296 part B).
+    expect(within(sheet()).queryByRole('group', { name: 'Satellites card' })).toBeNull()
     expect(within(sheet()).getByRole('checkbox', { name: 'Announce new calls' })).toHaveAccessibleDescription(
       /^Screen readers say the caller when a call starts\. They also say/,
     )

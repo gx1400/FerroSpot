@@ -45,6 +45,28 @@ test('the (i) opens from the keyboard, closes on Esc and keeps focus', { annotat
   await expect(page.getByText(TIP)).toHaveCount(0)
 })
 
+test('Host files: the talkgroup names (i) opens on Enter and Space, then come the switch and the URL', {
+  annotation: issue(615),
+}, async ({ page }) => {
+  const tip =
+    "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+    'other networks keep the number alone. When off, the file already on the hotspot is still used.'
+  await page.goto(`${TARGETS.sim}/settings/hostfiles`)
+  const button = page.getByRole('button', { name: 'About Download talkgroup names' })
+  await button.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(tip)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(tip)).toHaveCount(0)
+  await expect(button).toBeFocused()
+  await page.keyboard.press(' ')
+  await expect(page.getByText(tip)).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('switch', { name: 'Download talkgroup names' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('textbox', { name: 'Download the talkgroup names from' })).toBeFocused()
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`an open tip has no axe findings (${scheme})`, { annotation: issue(569) }, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme })

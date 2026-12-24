@@ -1,5 +1,17 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #615 (Host files → Talkgroup names, fs-ux's UI criteria lines 13
+and 14) on 2026-12-24 from `vite build --mode demo` of the branch on `main` @
+`3930997f`, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, signed in, Help text at its
+default (Brief), light, 1280×800 at 2×, clock 2026-12-19 12:02:30Z, as the
+shot had before. Retaken: `settings-hostfiles-desktop` (the new help line and
+the (i) beside *Download talkgroup names*; it also picks up main's shorter
+demo notice and sidebar). New: `settings-hostfiles-tip-desktop` (that (i)
+focused, opened with Space after Enter and Esc, focus ring on it). axe (WCAG
+2.x A/AA plus `target-size`) found nothing with the tip closed (light) or open
+(light and dark).
+
 Taken for #130 part 2 (the phone tab bar's marker and the pressed states,
 fs-ux's UI criteria lines 32 to 38) on 2026-12-23 from `vite build --mode demo`
 of the branch on `main` @ `f303d74b`, Playwright 1.66 (Chromium, the pinned
@@ -808,6 +820,21 @@ RadioID / listed for N0CALX), and `settings-networks-id-missing-*` and
 `settings-networks-id-other-*` (Settings › Networks, BM's own ID 310000101
 with the same two warnings).
 
+Added for #296 part B (card registry, Add card) on 2026-12-21: demo build,
+interim per #461. `npm run build:demo` with Playwright 1.66 (Chromium),
+reduced motion, signed in, desktop (1280×800, 2×) and Pixel 7, light and
+dark: `dashboard-edit-add-card-*` (edit mode with a card hidden, the *Add
+card* chip), `dashboard-edit-unavailable-desktop-*` (desktop only: the
+*Unavailable on this hotspot* line, the demo's `sky_card` rewritten to off
+in the tab) and `display-settings-no-satellites-desktop-*` (the Display
+settings sheet's end, without the Satellites group). All were re-taken on
+2026-12-23 after merging main (the pencil *Edit layout*, the new status
+bar), the same way, with an axe pass (WCAG 2.2 AA tags plus `target-size`)
+clean on each. Re-taken on 2026-12-24 for the PR #659 review round 1, the
+same way but 390×844 touch at 2×: `display-settings-mobile-scrolled-{light,dark}`
+(the sheet scrolled to its end, now without the Satellites group; axe clean).
+They replace `display-settings-no-satellites-mobile-*`, which were deleted.
+
 Added for #127 part B2 (first-run setup) on 2026-12-21: demo build,
 interim per #461. `npm run build:demo` with Playwright 1.66 (Chromium),
 reduced motion, signed in, desktop (1280×800, 2×) and Pixel 7, light and
@@ -951,3 +978,14 @@ build of this branch, Playwright 1.66 (Chromium, the pinned image,
 height: `system-desktop`, `system-mobile` (dark) and their `-light`. System
 now ends with the *Station setup* card (*Run setup again*); the demo banner
 is main's shorter one.
+
+Re-taken for #738 part A on 2026-12-24: demo build of this branch,
+Playwright 1.66 (Chromium, the pinned image, `--disable-dev-shm-usage`),
+reduced motion, signed in, clock 12:02:30Z. The modem type reads *MMDVM
+modem (GPIO hat or USB)* and the port's help *Usually /dev/ttyAMA0 for a
+GPIO hat, or /dev/serial/by-id/… for USB.*, with an (i) on *Port*:
+`station-setup-modem-desktop-{light,dark}` (1280×800 at 2×, from
+`/setup?again`, then *Next*), `station-setup-modem-mobile-{light,dark}`
+(Pixel 7, scrolled to the modem type), `settings-radio-desktop`,
+`settings-radio-mobile` (390×844 touch at 2×). New:
+`settings-radio-port-tip-mobile-light` (390×844), the port's (i) tapped open.

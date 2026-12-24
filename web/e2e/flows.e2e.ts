@@ -9,6 +9,7 @@ import {
   CALL_ROWS,
   expectRoute,
   openRoute,
+  stayOnDashboard,
   waitForActivity,
   LOG_ROWS,
   waitForCalls,
@@ -21,11 +22,14 @@ import { hostPort, issue, TARGETS } from './targets.ts'
 
 test.describe('first start with no config', () => {
   test('the dashboard loads and reports that nothing is configured', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.fresh)
     await expect(page.getByTestId('config')).toContainText(/not configured/i)
   })
 
   test('says what to do next, with a way to do it from this device', async ({ page }) => {
+    // Back from the setup the dashboard sent the tab to once (#127, setup.e2e.ts).
+    await stayOnDashboard(page)
     await page.goto(TARGETS.fresh)
     // A prominent call to action, not a row in a folded card.
     const cta = page.getByRole('link', { name: /set up|get started|configure/i }).or(
@@ -39,6 +43,7 @@ test.describe('first start with no config', () => {
 test.describe(`first start on a ${BUDGETS.device.narrowWidthPx} px phone`, () => {
   test.use({ viewport: { width: BUDGETS.device.narrowWidthPx, height: 640 } })
   test('the way to set up is above the fold, and nothing scrolls sideways', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.fresh)
     // #109: on the smallest phone the call to action is on the first screen, whole.
     const cta = page.getByRole('link', { name: /set up|get started|configure/i })
@@ -68,11 +73,13 @@ test.describe('applying a config', () => {
 
 test.describe('invalid config', () => {
   test('the dashboard flags the config as invalid', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.invalid)
     await expect(page.getByTestId('config')).toContainText(/invalid/i)
   })
 
   test('shows the line and column of the mistake and how to fix it', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.invalid)
     const row = page.getByTestId('config')
     await expect(row).toContainText(/line \d+, column \d+/i)

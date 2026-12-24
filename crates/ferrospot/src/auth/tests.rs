@@ -458,6 +458,11 @@ impl IdentitySource for Counting {
     fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
         self.inner.create_admin(username, password) // coverage: ignore the admin is made directly
     }
+    fn change_password(&self, name: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        self.hashes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.change_password(name, current, new)
+    }
 }
 
 fn counting_auth() -> (Arc<Auth>, Arc<std::sync::atomic::AtomicUsize>) {
@@ -670,6 +675,9 @@ impl IdentitySource for GatedSource {
     }
     fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
         self.0.hash(|a| a.create_admin(username, password))
+    }
+    fn change_password(&self, name: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        self.0.hash(|a| a.change_password(name, current, new))
     }
 }
 
@@ -1115,6 +1123,9 @@ impl IdentitySource for Racing {
     }
     fn create_admin(&self, _: &str, _: &str) -> Result<Identity, AuthError> {
         Err(AuthError::AdminExists)
+    }
+    fn change_password(&self, _: &str, _: &str, _: &str) -> Result<bool, AuthError> {
+        Ok(false)
     }
 }
 
@@ -1926,3 +1937,5 @@ async fn health_tells_under_voltage_to_who_sees_the_dashboard() {
     let viewer = send(&app, health("192.168.1.9:4000", None)).await;
     assert_eq!(viewer.body["under_voltage"], "seen");
 }
+
+mod password;

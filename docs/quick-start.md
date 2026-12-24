@@ -259,6 +259,7 @@ name = "BM"
 address = "3102.master.brandmeister.network"  # your nearest BrandMeister master
 password = "<hotspot password>"               # from BrandMeister SelfCare
 essid = 1                                     # hotspot suffix 01-99: logs in as 123456701; leave out to log in with dmr_id
+# api_key = "<BrandMeister API key>"          # optional, from SelfCare; only checked for now (decision 116)
 pass_all_tg = [1, 2]
 pass_all_pc = [1, 2]
 

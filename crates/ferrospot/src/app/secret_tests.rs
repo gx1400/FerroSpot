@@ -205,6 +205,60 @@ async fn no_endpoint_returns_a_stored_secret() {
     assert_no_secret("the log", &super::security_tests::take_logs());
 }
 
+/// The `BrandMeister` API key check in `GET /api/v1/links` (#508): a
+/// signed-in client gets its status, an anonymous viewer doesn't, and
+/// neither gets the key. The fixture's API is a closed local port, so the
+/// check answers `unreachable`.
+#[tokio::test]
+async fn the_links_show_the_key_check_but_never_the_key() {
+    super::security_tests::capture_logs();
+    let t = applied("leak-links-key");
+    let auth = Arc::new(crate::auth::Auth::new(Box::new(
+        crate::auth::LocalAccounts::in_memory(crate::auth::PasswordParams::TEST),
+    )));
+    let admin = auth
+        .identities
+        .create_admin("Admin", "correct horse battery")
+        .unwrap();
+    let (session, _) = auth.sessions.create(admin).unwrap();
+    let state = State::with_shutdown(
+        t.paths.clone(),
+        Arc::new(Recorder::default()),
+        tokio::sync::watch::channel(false).1,
+        Arc::clone(&auth),
+    );
+    assert!(auth.anonymous_reads(), "the anonymous view is on");
+    let mut reports = state.bm_key.report.subscribe();
+    crate::bm_api::start(&state);
+    reports.wait_for(Option::is_some).await.unwrap();
+    let app = router(state);
+    let signed_in = Request::get("/api/v1/links")
+        .header(
+            header::COOKIE,
+            format!("{}={session}", crate::auth::http::SESSION_COOKIE),
+        )
+        .body(Body::empty())
+        .unwrap();
+    for (who, req, want) in [
+        ("signed in", signed_in, Some("unreachable")),
+        ("a viewer", get("/api/v1/links"), None),
+    ] {
+        let (status, body) = call(app.clone(), req).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {body}");
+        assert_no_secret(who, &body);
+        let list: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let dmr = list["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["mode"] == "dmr")
+            .unwrap();
+        let key = &dmr["capabilities"]["targets"]["api_key"];
+        assert_eq!(key["status"].as_str(), want, "{who}: {body}");
+    }
+    assert_no_secret("the log", &super::security_tests::take_logs());
+}
+
 /// The typed event stream (`config` and `apply` events) after a good
 /// apply and one refused for a bad key.
 #[tokio::test]

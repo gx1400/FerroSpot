@@ -107,11 +107,39 @@ image_gzip_bytes_armv7 = 48593101
 # 225515 here.
 # Raised by talkgroups per slot (#510, decision 107): the slot groups, their
 # review rows and the English `settings.networks.tg*` messages, with the
-# *Radio and web* (i) tip, all in the main bundle (about 2 KB). Main had
-# grown to about 242 KiB since the last measurement (#599 raises the
-# baseline for that). No dependency added. Measured locally with
-# `scripts/size-check.sh web web/dist`: 249877.
-web_gzip_bytes = 249877
+# *Radio and web* (i) tip, all in the main bundle (about 2 KB). No
+# dependency added. Measured locally with `scripts/size-check.sh web
+# web/dist`: 249877.
+# That raise also took in main's growth since 225515 (#614): about 22 KiB
+# over some 60 merged PRs (#396 until #609), none of which had raised the
+# baseline (#599's own raise was dropped when it merged). Builds of every
+# main merge from 2969607 (where 225515 was measured) to #609, in node 26.15
+# with the same lockfile, go from 224693 to 249055 bytes: +24.3 KB, of which
+# #609 itself is 1.4 KB and the rest is main's growth before it. Split:
+# main bundle +12.4 KB (135048 to 147421), Settings chunk +8.9 KB with its
+# CSS (15389 to 24300), the new ProgramRadio chunk 1.2 KB, main CSS +0.9 KB,
+# other chunks +0.9 KB. No dependency changed. Steps per merge, largest
+# first: the Radio page frequencies (#396, 4.8 KB), Program your radio
+# (#548, 2.0 KB), Settings → Screen (#520, 1.8 KB), #510's slot talkgroups
+# (#609, 1.4 KB), the expanded pager (#462, 1.3 KB), per-network login help
+# (#455, 1.1 KB), DMR static-talkgroup help (#417, 1.0 KB) and the status
+# bar (#479, 1.0 KB); every other merge is under 1 KB. The English text
+# that ships (en.json without its @ translator notes, which stripNotes()
+# drops) grew from 12086 to 17155 bytes gzipped (616 to 836 messages), so
+# about two fifths of the main bundle's growth; the rest is dashboard and
+# shell code (status bar, pager, station-ID and parrot checks, link state).
+# Decision 60 puts English in the main bundle whole. Intended growth: the
+# Pi serves these files from the binary (24 KB of a 54 MB image) and the
+# phone's first load grows 9 %. Keeping page-only English out of the first
+# load is #624, not part of this ratchet.
+# Raised by the web app manifest (#713 part D): its three icons from
+# img/brand/png (icon-192, icon-512, icon-maskable-512: 6902, 18148 and 9120
+# bytes gzip; a PNG barely compresses) and the manifest (276). They are
+# fetched only when a browser installs the app or adds it to a home screen,
+# never on a page load. No dependency added. Main measured 270938 here (8.4 %
+# over the old value); with the manifest, measured locally with
+# `scripts/size-check.sh web web/dist`: 305384.
+web_gzip_bytes = 305384
 # Translations (docs/i18n.md, decision 75): each web/src/i18n/<lang>.json is
 # its own chunk, assets/i18n-<lang>-<hash>.js, loaded only when that
 # language is shown. They are left out of web_gzip_bytes, so a new language

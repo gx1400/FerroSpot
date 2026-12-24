@@ -111,6 +111,9 @@ pub trait IdentitySource: Send + Sync + std::fmt::Debug {
     fn verify_password(&self, username: &str, password: &str) -> Option<Identity>;
     /// Create the first admin account. Refuses once an admin exists.
     fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError>;
+    /// Replace `username`'s password with `new` when `current` is their
+    /// password now. `Ok(false)` for a wrong `current`, and nothing changes.
+    fn change_password(&self, username: &str, current: &str, new: &str) -> Result<bool, AuthError>;
 }
 
 /// The login state of the server.
@@ -240,6 +243,29 @@ impl Auth {
         ok
     }
 
+    /// Change the password of the account behind a session (#701): check
+    /// `current`, store `new`, end every session of the account and start a
+    /// new one for the caller. `Ok(None)` for a wrong `current`. Blocks; the
+    /// caller runs all of it in one blocking task, so a request that goes
+    /// away can't leave the old sessions alive beside the new password.
+    pub fn change_password(
+        &self,
+        identity: Identity,
+        current: &str,
+        new: &str,
+        client: &str,
+    ) -> Result<Option<(String, Session)>, AuthError> {
+        if !(self.identities).change_password(&identity.username, current, new)? {
+            return Ok(None);
+        }
+        // As after a sign-in: the caller has shown the password.
+        self.by_address.clear(client);
+        self.by_account
+            .clear(&identity.username.to_ascii_lowercase());
+        tracing::info!(username = %identity.username, %client, "password changed, other sessions ended");
+        self.sessions.replace_user(identity).map(Some)
+    }
+
     /// The setup code is used up once the admin exists.
     pub fn finish_setup(&self) {
         *lock(&self.setup) = None;
@@ -299,6 +325,11 @@ pub fn check_new_credentials(username: &str, password: &str) -> Result<(), AuthE
             "The user name may only use letters, digits, dots, dashes and underscores.",
         ));
     }
+    check_new_password(password)
+}
+
+/// Check a new password against the rules.
+pub fn check_new_password(password: &str) -> Result<(), AuthError> {
     if password.chars().count() < MIN_PASSWORD_CHARS {
         return Err(AuthError::Invalid(
             "The password must be at least 12 characters long.",

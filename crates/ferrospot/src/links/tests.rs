@@ -41,6 +41,9 @@ struct Bed {
     t: TempLayout,
     cookie: String,
     csrf: String,
+    /// The `BrandMeister` API key check's reports, running when the config
+    /// has a key.
+    key_reports: watch::Receiver<Option<crate::bm_api::Report>>,
 }
 
 impl Bed {
@@ -76,6 +79,10 @@ impl Bed {
             Arc::clone(&auth),
         );
         let feed = Arc::clone(&state.feed);
+        let key_reports = state.bm_key.report.subscribe();
+        if config.contains("api_key") {
+            crate::bm_api::start(&state);
+        }
         let shared = Arc::new(crate::app::State::with_shutdown(
             t.paths.clone(),
             Arc::new(Recorder::default()),
@@ -115,6 +122,7 @@ impl Bed {
             t,
             cookie,
             csrf: body["csrf_token"].as_str().unwrap().to_owned(),
+            key_reports,
         }
     }
 
@@ -828,6 +836,57 @@ async fn dmr_lists_each_kind_of_brandmeister_group_per_slot() {
     assert_eq!(server.count(), 1);
 }
 
+/// The API key end to end (#508): checked with `getRepeater` on a fake
+/// `BrandMeister`, shown to a session only, and never in the answer.
+#[tokio::test]
+async fn the_api_key_check_is_shown_signed_in_without_the_key() {
+    let key = "planted-links-key-508";
+    let server = Server::start(move |_, head| {
+        if !head.contains("getrepeater") {
+            ok(PROFILE, "\"x\"")
+        } else if head.contains(&format!("authorization: bearer {key}")) {
+            status(200, "")
+        } else {
+            status(401, "")
+        }
+    })
+    .await;
+    let config = bm_with(&server.url("/v2/"), true).replace(
+        "id = 319257703\n",
+        &format!("id = 319257703\napi_key = \"{key}\"\n"),
+    );
+    let mut bed = Bed::new("links-api-key", &config).await;
+    let report = bed
+        .key_reports
+        .wait_for(Option::is_some)
+        .await
+        .unwrap()
+        .clone();
+    assert_eq!(report.unwrap().status, crate::bm_api::KeyStatus::Valid);
+    let list = bed.list().await;
+    let shown = &provider(&list, "dmr")["capabilities"]["targets"]["api_key"];
+    assert_eq!(shown["network"], "BM");
+    assert_eq!(shown["status"], "valid");
+    assert!(shown["checked_at"].as_u64().unwrap() > 1_700_000_000);
+    assert!(!list.to_string().contains(key));
+    // A viewer (the anonymous view) doesn't learn about the key.
+    let (_, viewed) = bed
+        .send(Request::get(PATH).body(Body::empty()).unwrap())
+        .await;
+    let targets = &provider(&viewed, "dmr")["capabilities"]["targets"];
+    assert!(
+        targets["slots"].is_array() && targets["api_key"].is_null(),
+        "{viewed}"
+    );
+    let asked: Vec<String> = (0..server.count()).map(|i| server.request(i)).collect();
+    assert!(
+        asked
+            .iter()
+            .any(|h| h.starts_with("get /v2/device/319257703/action/getrepeater ")),
+        "{asked:?}"
+    );
+}
+
 /// A `groups.txt` the user put there in the line form (docs/nextion.md)
 /// names the statics too.
 #[tokio::test]
@@ -1315,6 +1374,7 @@ fn m17_state_reads_the_feeds_link_when_there_is_one() {
         config_text: ctx_text,
         paths: &paths,
         profile: None,
+        api_key: None,
     };
     let request = LinkRequest {
         action: Action::Unlink,

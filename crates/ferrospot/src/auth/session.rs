@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{AuthError, Identity, hex, lock, random_bytes};
@@ -24,6 +25,8 @@ pub struct Sessions {
     max_age: Duration,
     capacity: usize,
     map: Mutex<HashMap<[u8; 32], Session>>,
+    /// Counts password changes; only changed while `map` is locked.
+    epoch: AtomicU64,
 }
 
 fn key(id: &str) -> [u8; 32] {
@@ -40,20 +43,48 @@ impl Sessions {
             max_age,
             capacity,
             map: Mutex::new(HashMap::new()),
+            epoch: AtomicU64::new(0),
         }
     }
 
-    /// Start a session: returns its new ID (for the cookie) and the session.
-    /// A fresh ID at every login, so a planted cookie is useless.
-    pub fn create(&self, identity: Identity) -> Result<(String, Session), AuthError> {
-        self.create_at(identity, Instant::now())
+    /// Read before a password is checked, for [`Sessions::create_since`].
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::SeqCst)
     }
 
-    pub fn create_at(
+    /// Start a session (a fresh ID at every login, so a planted cookie is
+    /// useless) for a sign-in whose password check began at `epoch`, or
+    /// `None` when a password changed since: the check may have passed
+    /// with the old password, and that sign-in must not outlive the change.
+    pub fn create_since(
         &self,
         identity: Identity,
-        now: Instant,
-    ) -> Result<(String, Session), AuthError> {
+        epoch: u64,
+    ) -> Result<Option<(String, Session)>, AuthError> {
+        let now = Instant::now();
+        let (id, session) = Self::fresh(identity, now)?;
+        let mut map = lock(&self.map);
+        if self.epoch() != epoch {
+            return Ok(None);
+        }
+        self.insert(&mut map, &id, session.clone(), now);
+        Ok(Some((id, session)))
+    }
+
+    /// End every session of `identity`'s account and start a new one for it
+    /// (after a password change), in one step.
+    pub fn replace_user(&self, identity: Identity) -> Result<(String, Session), AuthError> {
+        let now = Instant::now();
+        let (id, session) = Self::fresh(identity, now)?;
+        let mut map = lock(&self.map);
+        self.epoch.fetch_add(1, Ordering::SeqCst);
+        let name = &session.identity.username;
+        map.retain(|_, s| !s.identity.username.eq_ignore_ascii_case(name));
+        self.insert(&mut map, &id, session.clone(), now);
+        Ok((id, session))
+    }
+
+    fn fresh(identity: Identity, now: Instant) -> Result<(String, Session), AuthError> {
         let id = hex(&random_bytes::<32>()?);
         let session = Session {
             identity,
@@ -61,15 +92,35 @@ impl Sessions {
             created: now,
             last_seen: now,
         };
-        let mut map = lock(&self.map);
-        self.expire(&mut map, now);
+        Ok((id, session))
+    }
+
+    fn insert(&self, map: &mut HashMap<[u8; 32], Session>, id: &str, s: Session, now: Instant) {
+        self.expire(map, now);
         while map.len() >= self.capacity {
             let Some(oldest) = map.iter().min_by_key(|(_, s)| s.last_seen).map(|(k, _)| *k) else {
                 break; // coverage: ignore unreachable with capacity > 0
             };
             map.remove(&oldest);
         }
-        map.insert(key(&id), session.clone());
+        map.insert(key(id), s);
+    }
+
+    /// Start a session whatever the epoch: returns its new ID (for the
+    /// cookie) and the session.
+    #[cfg(test)]
+    pub fn create(&self, identity: Identity) -> Result<(String, Session), AuthError> {
+        self.create_at(identity, Instant::now())
+    }
+
+    #[cfg(test)]
+    pub fn create_at(
+        &self,
+        identity: Identity,
+        now: Instant,
+    ) -> Result<(String, Session), AuthError> {
+        let (id, session) = Self::fresh(identity, now)?;
+        self.insert(&mut lock(&self.map), &id, session.clone(), now);
         Ok((id, session))
     }
 
@@ -163,6 +214,29 @@ mod tests {
             "idle"
         );
         assert!(s.get_at("nope", t0).is_none());
+    }
+
+    #[test]
+    fn a_password_change_ends_that_accounts_sessions_and_stale_sign_ins() {
+        let s = Sessions::new(Duration::from_secs(10), Duration::from_secs(25), 8);
+        let other = Identity {
+            username: "other".into(),
+            ..admin()
+        };
+        let (mine, _) = s.create(admin()).unwrap();
+        let (theirs, _) = s.create(other.clone()).unwrap();
+        let before = s.epoch();
+        let renamed = Identity {
+            username: "Admin".into(),
+            ..admin()
+        };
+        let (new, _) = s.replace_user(renamed).unwrap();
+        assert!(!s.is_live(&mine) && s.is_live(&theirs) && s.is_live(&new));
+        // A sign-in checked before the change starts no session.
+        assert!(s.create_since(other.clone(), before).unwrap().is_none());
+        let (late, _) = s.create_since(other, s.epoch()).unwrap().unwrap();
+        assert!(s.is_live(&late));
+        assert_eq!(s.len(), 3);
     }
 
     #[test]

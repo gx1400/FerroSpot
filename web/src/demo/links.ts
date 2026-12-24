@@ -6,6 +6,7 @@
 // *Radio and web* (#510), slot 1 passes every talkgroup, as a BrandMeister
 // hotspot with one such rule would.
 import type { Snapshot } from '../feed.ts'
+import { demoM17Change, demoM17Provider } from './m17Links.ts'
 import { demoReflectors } from './reflectors.ts'
 import { snapshotAt } from './scenario.ts'
 
@@ -138,11 +139,44 @@ function linkDmr(body: Body): Response {
   return json({ mode: 'dmr', action: 'link', how: 'live', sent: [`DynTG 2 ${tg}`] }, 202)
 }
 
+/** A mode that is off on this hotspot, as `GET /api/v1/links` lists it. */
+const off = (mode: string, callMode: string) => ({
+  mode,
+  call_mode: callMode,
+  capabilities: {
+    how: 'unavailable',
+    reason: `${callMode} is off on this hotspot. Turn it on in Settings → Modes to change its links.`,
+    actions: [],
+    targets: null,
+  },
+  state: { linked: null },
+})
+
+/** The M17 hotspot (`?demo-m17`, #704): M17 only, changed through a restart. */
+function m17LinksResponse(method: string, mode: string | undefined, now: number, body?: string): Response | undefined {
+  if (method === 'GET' && !mode) return json({ providers: [off('ysf', 'YSF'), off('dmr', 'DMR'), demoM17Provider(now)] })
+  if (method !== 'POST' || !mode) return undefined
+  if (mode === 'ysf' || mode === 'dmr') {
+    return json({ error: `${mode.toUpperCase()} is off on this hotspot. Turn it on in Settings → Modes first.` }, 409)
+  }
+  return mode === 'm17' ? demoM17Change(body, now) : undefined
+}
+
 /** The demo's answer for a link control request, or `undefined` for any
- * other path. */
-export function demoLinksResponse(method: string, path: string, now: number, body?: string): Response | undefined {
-  if (method === 'GET' && path === '/api/v1/links') return json(providers(now))
+ * other path. `hotspot` is the one the demo simulates. */
+export function demoLinksResponse(
+  method: string,
+  path: string,
+  now: number,
+  body?: string,
+  hotspot: 'mmdvm' | 'm17' = 'mmdvm',
+): Response | undefined {
   const mode = /^\/api\/v1\/links\/([a-z0-9]+)$/.exec(path)?.[1]
+  if (hotspot === 'm17' && (mode || path === '/api/v1/links')) {
+    const answer = m17LinksResponse(method, mode, now, body)
+    if (answer) return answer
+  }
+  if (method === 'GET' && path === '/api/v1/links') return json(providers(now))
   if (method !== 'POST' || !mode) return undefined
   if (mode !== 'ysf' && mode !== 'dmr') {
     return json({ error: "This hotspot can't change links for that mode. Choose YSF or DMR." }, 404)

@@ -6,6 +6,7 @@
 //! - `POST /api/v1/auth/setup`: create the first admin with the setup code
 //!   from the container log, and sign in.
 //! - `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`.
+//! - `POST /api/v1/auth/password`: change your own password (#701).
 //!
 //! [`require_login`] applies [`policy::ROUTES`] to every API request.
 
@@ -26,7 +27,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::policy::{self, Access, RouterExt as _};
-use super::{Auth, AuthError, Principal, Session, check_new_credentials, constant_time_eq};
+use super::{
+    Auth, AuthError, Principal, Session, check_new_credentials, check_new_password,
+    constant_time_eq,
+};
 use crate::app::State;
 
 /// The session cookie.
@@ -42,6 +46,7 @@ pub fn routes() -> Router<Arc<State>> {
         .api_route("/api/v1/auth/setup", post(setup))
         .api_route("/api/v1/auth/login", post(login))
         .api_route("/api/v1/auth/logout", post(logout))
+        .api_route("/api/v1/auth/password", post(change_password))
         .api_route(
             super::settings::PATH,
             get(super::settings::get).put(super::settings::put),
@@ -85,13 +90,7 @@ pub async fn require_login(
         None if access == Access::Viewer && reads && state.auth.anonymous_reads() => {
             Principal::Viewer
         }
-        None => {
-            return (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({ "error": "Sign in first.", "login_required": true })),
-            )
-                .into_response();
-        }
+        None => return login_required(),
     };
     req.extensions_mut().insert(principal);
     next.run(req).await
@@ -228,6 +227,14 @@ fn session_body(session: &Session) -> serde_json::Value {
     })
 }
 
+fn login_required() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({ "error": "Sign in first.", "login_required": true })),
+    )
+        .into_response()
+}
+
 fn error(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
 }
@@ -279,19 +286,24 @@ fn bad_body(rejection: &JsonRejection) -> Response {
 }
 
 /// Start a session for `identity`: 200 (or `status`) with the cookie.
+/// `epoch` is [`super::Sessions::epoch`] from before the password check: if
+/// a password changed since (#701), no session starts and the client is
+/// told to try again, which then checks against the new password.
 fn sign_in(
     auth: &Auth,
     identity: super::Identity,
     client: &Client,
     status: StatusCode,
+    epoch: u64,
 ) -> Response {
-    match auth.sessions.create(identity) {
-        Ok((id, session)) => {
+    match auth.sessions.create_since(identity, epoch) {
+        Ok(Some((id, session))) => {
             let mut res = (status, Json(session_body(&session))).into_response();
             res.headers_mut()
                 .insert(header::SET_COOKIE, cookie(&id, super::SESSION_MAX, client));
             res
         }
+        Ok(None) => busy(),
         // coverage: ignore-start needs a failing system random source
         Err(e) => {
             tracing::error!(error = %e, "cannot start a session");
@@ -335,6 +347,7 @@ async fn setup(
     body: Result<Json<SetupBody>, JsonRejection>,
 ) -> Response {
     let auth = Arc::clone(&state.auth);
+    let epoch = auth.sessions.epoch();
     if !auth.setup_required() {
         return error(
             StatusCode::CONFLICT,
@@ -378,7 +391,7 @@ async fn setup(
         Ok(Ok(identity)) => {
             auth.finish_setup();
             auth.by_address.clear(&key);
-            sign_in(&auth, identity, &client, StatusCode::CREATED)
+            sign_in(&auth, identity, &client, StatusCode::CREATED, epoch)
         }
         Ok(Err(AuthError::AdminExists)) => error(
             StatusCode::CONFLICT,
@@ -436,6 +449,7 @@ async fn login(
     }
     let addr_key = client.key();
     let account_key = body.username.to_ascii_lowercase();
+    let epoch = auth.sessions.epoch();
     // The attempt is counted when it starts, under each limiter's lock, so
     // requests sent in parallel can't all pass before the first failure is
     // recorded (#564). A success clears both; a request that never reaches
@@ -469,7 +483,7 @@ async fn login(
         auth.by_address.clear(&addr_key);
         auth.by_account.clear(&account_key);
         tracing::info!(username = %identity.username, client = %addr_key, "signed in");
-        sign_in(&auth, identity, &client, StatusCode::OK)
+        sign_in(&auth, identity, &client, StatusCode::OK, epoch)
     } else {
         crate::metrics::global().login_failed(crate::metrics::LoginFailure::Password);
         // Already counted by the reservations above.
@@ -497,6 +511,108 @@ async fn logout(
     res.headers_mut()
         .insert(header::SET_COOKIE, cookie("", Duration::ZERO, &client));
     res
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PasswordBody {
+    current_password: String,
+    new_password: String,
+}
+
+/// `403` with a flag: the CSRF check answers `403` too, and `401` would
+/// mean the session ended.
+fn wrong_password() -> Response {
+    crate::metrics::global().login_failed(crate::metrics::LoginFailure::Password);
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({ "error": "That isn't your current password.", "wrong_password": true })),
+    )
+        .into_response()
+}
+
+/// Change the signed-in account's password (#701). A wrong current password
+/// counts against the sign-in limits; on success every session of the
+/// account ends and this browser gets a new one (`204` with the cookie; its
+/// CSRF token is in `GET /api/v1/auth/session`).
+async fn change_password(
+    AxState(state): AxState<Arc<State>>,
+    client: Client,
+    headers: HeaderMap,
+    body: Result<Json<PasswordBody>, JsonRejection>,
+) -> Response {
+    let auth = Arc::clone(&state.auth);
+    // `require_login` checked the session and its CSRF token.
+    let Some(session) = current_session(&auth, &headers) else {
+        return login_required();
+    };
+    let Json(body) = match body {
+        Ok(b) => b,
+        Err(e) => return bad_body(&e),
+    };
+    if let Err(AuthError::Invalid(message)) = check_new_password(&body.new_password) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, message);
+    }
+    if body.current_password.len() > super::MAX_PASSWORD_BYTES {
+        return wrong_password();
+    }
+    let addr_key = client.key();
+    let account_key = session.identity.username.to_ascii_lowercase();
+    // Counted before the hash and shared with sign-in, as there (#564).
+    let by_address = match auth.by_address.reserve(&addr_key) {
+        Ok(r) => r,
+        Err(wait) => return too_many(wait),
+    };
+    let by_account = match auth.by_account.reserve(&account_key) {
+        Ok(r) => r,
+        Err(wait) => {
+            auth.by_address.release(&addr_key, by_address);
+            return too_many(wait);
+        }
+    };
+    let Some(slots) = hash_slots(&auth).await else {
+        auth.by_address.release(&addr_key, by_address);
+        auth.by_account.release(&account_key, by_account);
+        return busy();
+    };
+    let (a, key) = (Arc::clone(&auth), addr_key.clone());
+    // The whole change runs in the blocking task: once the password is
+    // stored, the other sessions end even if this request has gone away.
+    let changed = tokio::task::spawn_blocking(move || {
+        let _slots = slots;
+        a.change_password(
+            session.identity,
+            &body.current_password,
+            &body.new_password,
+            &key,
+        )
+    })
+    .await;
+    match changed {
+        Ok(Ok(Some((id, _)))) => {
+            let mut res = StatusCode::NO_CONTENT.into_response();
+            res.headers_mut()
+                .insert(header::SET_COOKIE, cookie(&id, super::SESSION_MAX, &client));
+            res
+        }
+        Ok(Ok(None)) => {
+            tracing::warn!(client = %addr_key, "wrong current password");
+            wrong_password()
+        }
+        Ok(Err(AuthError::Invalid(message))) => error(StatusCode::UNPROCESSABLE_ENTITY, message), // coverage: ignore checked above
+        Ok(Err(e)) => {
+            tracing::error!(error = %e, "cannot change the password");
+            error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Cannot save the new password; see the server log.",
+            )
+        }
+        // coverage: ignore-start only if the blocking task panics
+        Err(e) => {
+            tracing::error!(error = %e, "password task failed");
+            error(StatusCode::INTERNAL_SERVER_ERROR, "internal server error")
+        } // coverage: ignore-end
+    }
 }
 
 #[cfg(test)]

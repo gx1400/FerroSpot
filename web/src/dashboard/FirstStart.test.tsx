@@ -12,6 +12,7 @@ import { t } from '../i18n/index.ts'
 import { plainLanguageProblems } from '../plain-language.ts'
 import schema from '../fixtures/config-schema.json'
 import { resetEditor } from '../settings/store.ts'
+import { REDIRECTED_KEY } from '../setup/redirect.ts'
 import { SETUP_PATH } from './firstStartText.ts'
 
 /** The card's English, from the catalogue (dashboard.firstStart.*). */
@@ -92,6 +93,9 @@ const asked = () => vi.mocked(fetch).mock.calls.map((c) => String(c[0]))
 beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
   window.localStorage.clear()
+  // This tab was sent to the setup once already (#127) and came back: the
+  // dashboard stays, with the card.
+  window.sessionStorage.setItem(REDIRECTED_KEY, '1')
   window.history.replaceState(null, '', '/')
 })
 
@@ -135,16 +139,11 @@ describe('first start, signed in', () => {
     expect(within(tile).getAllByRole('link')).toEqual([link])
     expect(link).toHaveAttribute('href', SETUP_PATH)
 
-    // The link goes to the settings, in place, with the station first.
+    // The link opens the first-run setup (#127), in place, at Station.
     fireEvent.click(link)
-    expect(window.location.pathname).toBe(SETUP_PATH)
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(/settings|set ?up/i)
-    const pages = within(screen.getByRole('navigation', { name: t('settings.nav') })).getAllByRole('link')
-    expect(pages[0]).toHaveAccessibleName(new RegExp(`^${t('settings.page.station')}`))
-
-    // On a fresh install the Station page starts the first config.
-    fireEvent.click(pages[0]!)
-    expect(await screen.findByText(t('settings.load.missing'))).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/setup')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(t('setup.title'))
+    expect(await screen.findByRole('heading', { level: 2, name: t('setup.step.station') })).toBeInTheDocument()
   })
 
   it('shows on the phone pages too, between the toolbar and the cards', async () => {

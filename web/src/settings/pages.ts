@@ -203,7 +203,7 @@ export const PAGES: readonly PageSpec[] = [
               null: 'settings.radio.modemNull',
             },
           },
-          { path: 'modem.port', label: 'settings.radio.port', help: 'settings.radio.portHelp', mono: true },
+          { path: 'modem.port', label: 'settings.radio.port', help: 'settings.radio.portHelp', tip: 'settings.radio.portTip', mono: true },
           { path: 'modem.speed', label: 'settings.radio.speed', unit: 'settings.unit.baud' },
         ],
       },
@@ -368,7 +368,12 @@ export const PAGES: readonly PageSpec[] = [
       {
         title: 'settings.hostfiles.talkgroupsTitle',
         fields: [
-          { path: 'hostfiles.talkgroups.enabled', label: 'settings.hostfiles.talkgroups', help: 'settings.hostfiles.talkgroupsHelp' },
+          {
+            path: 'hostfiles.talkgroups.enabled',
+            label: 'settings.hostfiles.talkgroups',
+            help: 'settings.hostfiles.talkgroupsHelp',
+            tip: 'settings.hostfiles.talkgroupsTip',
+          },
           { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true },
         ],
       },

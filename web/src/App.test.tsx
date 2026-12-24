@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { resetAuth } from './auth/session.ts'
+import { REDIRECTED_KEY } from './setup/redirect.ts'
 import type { Snapshot } from './feed.ts'
 import {
   configStatus,
@@ -70,6 +71,9 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource)
   // Signed in: the Configuration row is for signed-in users (decision 53).
   resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
+  // These tests stay on the dashboard of an invalid config: this tab was
+  // sent to setup before (#127, setup/entry.test.tsx).
+  sessionStorage.setItem(REDIRECTED_KEY, '1')
 })
 
 function mockFetch(routes: Record<string, unknown>) {

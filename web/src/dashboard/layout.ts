@@ -3,9 +3,11 @@
 // desktop grid's order, and the phone/tablet pages. Saved per device and per
 // device class in localStorage. Pure helpers, unit-tested.
 import type { DeviceClass } from '../deviceClass.ts'
+import type { MessageKey } from '../i18n/index.ts'
 
-/** Every card, in the default order. */
-export const CARD_IDS = ['now', 'activity', 'radio', 'modes', 'networks', 'services', 'health'] as const
+/** Every card, in the default order. Optional cards (with `needs`) come
+ * last: a layout saved before one existed gets it at the end. */
+export const CARD_IDS = ['now', 'activity', 'radio', 'modes', 'networks', 'services', 'health', 'satellites'] as const
 
 export type CardId = (typeof CARD_IDS)[number]
 
@@ -16,6 +18,16 @@ export interface Layout {
 
 export type Variant = 'compact' | 'full'
 
+/** What the hotspot offers that optional cards can depend on (#296). */
+export interface Features {
+  /** `[gps] sky_card`: the hotspot sends the satellites. */
+  'gps.sky_card': boolean
+}
+
+/** When an optional card is available: a feature the hotspot offers. Later
+ * cards add conditions here (a mode that is on, a radio kind). */
+export type CardCondition = { feature: keyof Features }
+
 export interface CardSpec {
   title: string
   /** Where the card appears and how; `null` leaves it out (it stays
@@ -23,6 +35,10 @@ export interface CardSpec {
   variants: { phone: Variant | null; tablet: Variant | null; desktop: Variant }
   /** Share of a phone page it takes (a page holds PAGE_CAPACITY). */
   phoneSize: number
+  /** An optional card: shown only while `needs` holds. While it doesn't,
+   * the card isn't drawn or offered and keeps its place in the layout, and
+   * Add card says `hint`: what to turn on for it. */
+  optional?: { needs: CardCondition; hint: MessageKey }
 }
 
 export const CARDS: Readonly<Record<CardId, CardSpec>> = {
@@ -42,7 +58,23 @@ export const CARDS: Readonly<Record<CardId, CardSpec>> = {
   },
   services: { title: 'Services', variants: { phone: null, tablet: 'compact', desktop: 'full' }, phoneSize: 2 },
   health: { title: 'System health', variants: { phone: null, tablet: 'full', desktop: 'full' }, phoneSize: 2 },
+  // The first optional card (#284).
+  satellites: {
+    title: 'Satellites',
+    variants: { phone: 'full', tablet: 'full', desktop: 'full' },
+    phoneSize: 2,
+    optional: { needs: { feature: 'gps.sky_card' }, hint: 'dashboard.addCard.needsSkyCard' },
+  },
 }
+
+/** Whether card `id` can be shown with the hotspot's `features`. */
+export const isAvailable = (id: CardId, features: Features): boolean => {
+  const optional = CARDS[id].optional
+  return optional === undefined || features[optional.needs.feature]
+}
+
+/** The cards that can be shown with `features`, in the default order. */
+export const availableCards = (features: Features): CardId[] => CARD_IDS.filter((id) => isAvailable(id, features))
 
 /** The variant of a card on a device class, or `null` if it isn't shown there. */
 export const variantOf = (id: CardId, device: DeviceClass): Variant | null => CARDS[id].variants[device]
@@ -121,9 +153,10 @@ export function moveTo(order: readonly CardId[], id: CardId, to: number): CardId
   return [...rest.slice(0, at), id, ...rest.slice(at)]
 }
 
-/** Move `id` by `delta` places among the visible cards (hidden ones keep their slots). */
-export function moveBy(layout: Layout, id: CardId, delta: number): CardId[] {
-  const visible = layout.order.filter((c) => !layout.hidden.includes(c))
+/** Move `id` by `delta` places among the visible cards (hidden and
+ * unavailable ones keep their slots). */
+export function moveBy(layout: Layout, id: CardId, delta: number, available: readonly CardId[] = CARD_IDS): CardId[] {
+  const visible = layout.order.filter((c) => !layout.hidden.includes(c) && available.includes(c))
   const i = visible.indexOf(id)
   const target = visible[Math.max(0, Math.min(visible.length - 1, i + delta))]
   return target === undefined ? layout.order : moveTo(layout.order, id, layout.order.indexOf(target))

@@ -7,11 +7,21 @@
 //! marks the secret keys as it reads; [`report`] lists every source key
 //! with what the import did with it, and never holds a value (NFR-4).
 //!
+//! An uploaded backup is a zip: [`archive`] checks it in memory, within
+//! limits, before anything is inflated, and [`adapter`] picks the one
+//! tool that recognises it and inflates the files that tool reads (#497).
+//! The adapters themselves are #499 and #500.
+//!
 //! This part maps nothing: later parts (#494–#498) fill the report in.
 //! Formats come from the tools' own sources only (clean room, AGENTS.md).
 
+pub mod adapter;
+pub mod archive;
 pub mod reader;
 pub mod report;
+
+pub use adapter::{Adapter, Backup, BackupFile, unpack};
+pub use archive::{Archive, ArchiveError};
 
 pub use reader::{
     Duplicate, Entry, IniFile, MAX_FILE_BYTES, MAX_LINE_BYTES, ReadError, Section, read,

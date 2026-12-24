@@ -153,6 +153,13 @@ export async function waitForRouteData(page: Page, route: Route) {
   else if (route.path.startsWith('/about')) await waitForLoaded(page)
 }
 
+/** Keep a signed-in tab on the dashboard of an instance with no config or
+ * a broken one: the dashboard sends each tab to the setup once (#127,
+ * setup.e2e.ts), and this marks the trip as made. Call before `goto`. */
+export async function stayOnDashboard(page: Page) {
+  await page.addInitScript(() => sessionStorage.setItem('ferrospot.setup.redirected', '1'))
+}
+
 /** Record a number on the test so it shows in the HTML and JSON reports. */
 export function report(name: string, value: number | string, unit = '') {
   const v = typeof value === 'number' ? Math.round(value) : value

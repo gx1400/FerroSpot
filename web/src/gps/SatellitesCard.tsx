@@ -1,12 +1,12 @@
 // The optional Satellites card (#284, decision 67): the fix, satellites used
 // and visible, DOPs, position, locator and the clock offset, with a small
-// sky plot drawn here as SVG (no chart library). Shown while the hotspot
-// offers it (`[gps] sky_card`) and this browser's display settings keep it
-// (prefs/display.ts `satellites`). Until the card catalogue (#296) it sits
-// after the desktop grid's cards; the catalogue would list it instead.
+// sky plot drawn here as SVG (no chart library). A layout card (#296 part
+// B, dashboard/layout.ts): available while the hotspot offers it (`[gps]
+// sky_card`), moved, hidden and folded like the others. This module is its
+// own chunk (dashboard/live.tsx), loaded only once the card is drawn.
 import { memo, useId } from 'react'
 import { t } from '../i18n/index.ts'
-import { useDisplayPrefs } from '../prefs/display.ts'
+import { useCardCollapse } from '../dashboard/collapse.ts'
 import Pill from '../tiles/Pill.tsx'
 import StatusChip from '../tiles/StatusChip.tsx'
 import Tile from '../tiles/Tile.tsx'
@@ -21,7 +21,6 @@ import {
   plotPoint,
   positionText,
   useGps,
-  useSkyCardOffered,
   type Gps,
   type Satellite,
 } from './gps.ts'
@@ -210,20 +209,19 @@ export function SatellitesCard({ gps, folded, toggle }: { gps: Gps; folded: bool
   )
 }
 
-/** The card with its data, or nothing while the hotspot doesn't offer it or
- * this browser hides it. Renders only for `gps` changes. */
+/** Before the first `gps` data: the card waits for gpsd, keeping its
+ * place and height in the grid. */
+const WAITING: Gps = { enabled: true, sky_card: true, precision: 'grid6' }
+
+/** The card with its data, folded like the other cards. Renders only for
+ * `gps` and fold changes. */
 function LiveSatellites() {
-  const offered = useSkyCardOffered()
-  const [prefs, update] = useDisplayPrefs()
-  const gps = useGps()
-  if (!offered || prefs.satellites === 'hidden' || !gps) return null
-  const folded = prefs.satellites === 'folded'
+  const gps = useGps() ?? WAITING
+  const { collapsed, toggle } = useCardCollapse('satellites')
   return (
-    <div className="card-slot slot-satellites" data-card="satellites">
-      <TileBoundary title={t('gps.card.title')} resetKey={gps}>
-        <SatellitesCard gps={gps} folded={folded} toggle={() => update({ satellites: folded ? 'shown' : 'folded' })} />
-      </TileBoundary>
-    </div>
+    <TileBoundary title={t('gps.card.title')} resetKey={gps}>
+      <SatellitesCard gps={gps} folded={collapsed} toggle={toggle} />
+    </TileBoundary>
   )
 }
 

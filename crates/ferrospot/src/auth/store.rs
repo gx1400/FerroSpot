@@ -10,7 +10,8 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AuthError, Identity, IdentitySource, Role, check_new_credentials, hex, lock, random_bytes,
+    AuthError, Identity, IdentitySource, Role, check_new_credentials, check_new_password, hex,
+    lock, random_bytes,
 };
 
 /// Argon2id cost for new hashes. Verification uses the cost stored in each
@@ -224,6 +225,32 @@ impl IdentitySource for LocalAccounts {
             role: Role::Admin,
             source: "local",
         })
+    }
+
+    fn change_password(&self, username: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        check_new_password(new)?;
+        let found = lock(&self.accounts)
+            .iter()
+            .find(|a| a.username.eq_ignore_ascii_case(username))
+            .cloned();
+        let Some(old) = found.filter(|a| verify(&a.password_hash, current)) else {
+            return Ok(false);
+        };
+        let password_hash = self.hash(new)?;
+        let mut accounts = lock(&self.accounts);
+        let mut next = accounts.clone();
+        // The hash `current` was checked against must still be the stored
+        // one: another change may have finished while this one hashed.
+        let Some(account) = next
+            .iter_mut()
+            .find(|a| a.username == old.username && a.password_hash == old.password_hash)
+        else {
+            return Ok(false); // coverage: ignore needs two changes racing past the check
+        };
+        account.password_hash = password_hash;
+        self.save(&next)?;
+        *accounts = next;
+        Ok(true)
     }
 }
 

@@ -11,9 +11,9 @@ import { resetLayoutSync, SAVE_DELAY_MS } from '../dashboard/layoutSync.ts'
 import { deviceClass } from '../deviceClass.ts'
 import type { Call, Snapshot } from '../feed.ts'
 import { WIRE } from '../gps/fixture.ts'
-import { gpsStore, setGps } from '../gps/gps.ts'
+import { decodeGps, gpsStore, setGps } from '../gps/gps.ts'
 import { setStationLookup } from '../lookupSite.ts'
-import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
+import { DISPLAY_DEFAULTS, DISPLAY_KEY, displayPref } from '../prefs/display.ts'
 
 // A tile that crashes while drawing: the feed's decoders stop bad data before
 // it reaches a tile (#62), so a component that throws stands in for a bug.
@@ -94,6 +94,7 @@ afterEach(() => {
     displayPref.set(DISPLAY_DEFAULTS)
     setStationLookup(undefined)
   })
+  act(() => gpsStore.set(undefined))
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   FakeEventSource.last = undefined
@@ -728,6 +729,33 @@ describe('desktop layout manager', () => {
     expect(screen.queryByRole('button', { name: 'Reset layout' })).toBeNull()
   })
 
+  it('keeps the keyboard focus when a Show chip goes: next chip, previous chip, the card, then Done', () => {
+    render(<App />)
+    feed()
+    edit()
+    const show = (name: string) => {
+      const chip = screen.getByRole('button', { name: `Show ${name}` })
+      chip.focus()
+      fireEvent.click(chip)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Modes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Services' }))
+    // The next chip in Add card.
+    show('Modes')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Services' }))
+    // The last chip: the one before it.
+    show('Services')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Radio' }))
+    // None left: the shown card's own Hide button.
+    show('Radio')
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Radio' }))
+    expect(within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')).toHaveTextContent(
+      'Radio added to the dashboard',
+    )
+  })
+
   it('hands the focus of Hide on, next card, previous card, then its Show chip, and says where the card went (#480)', () => {
     render(<App />)
     feed()
@@ -742,19 +770,19 @@ describe('desktop layout manager', () => {
     // The next card's Hide button.
     hide('Radio')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
-    expect(status()).toHaveTextContent('Radio hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Radio hidden. Show it again from Add card')
     // The last card: the one before it.
     hide('System health')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Services' }))
-    expect(status()).toHaveTextContent('System health hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('System health hidden. Show it again from Add card')
     // The last card left: its new Show chip.
     for (const name of ['Now', 'Activity', 'Modes', 'Networks']) hide(name)
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Services' }))
     hide('Services')
     expect(document.activeElement).toBe(
-      within(screen.getByRole('group', { name: 'Hidden cards' })).getByRole('button', { name: 'Show Services' }),
+      within(screen.getByRole('group', { name: 'Add card' })).getByRole('button', { name: 'Show Services' }),
     )
-    expect(status()).toHaveTextContent('Services hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Services hidden. Show it again from Add card')
     // Done empties the status line, and the next edit session starts silent.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(status()).toHaveTextContent(/^$/)
@@ -803,6 +831,149 @@ describe('desktop layout manager', () => {
     fireEvent.pointerUp(handle)
     expect(handle.closest('[data-card]')).not.toHaveAttribute('data-dragging')
     expect(JSON.parse(window.localStorage.getItem(layoutKey('desktop')) ?? '{}').order[1]).toBe('services')
+  })
+})
+
+describe('optional cards and Add card (#296 part B)', () => {
+  const titles = () => [...document.querySelectorAll('.grid > .card-slot')].map((el) => (el as HTMLElement).dataset.card)
+  const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+  const offer = (skyCard: boolean) => act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: skyCard })))
+
+  it('draws Satellites while the hotspot offers it, and keeps its slot while it does not', async () => {
+    window.localStorage.setItem(layoutKey('desktop'), JSON.stringify({ order: ['now', 'satellites', 'activity'], hidden: [] }))
+    render(<App />)
+    feed()
+    // Not offered: not drawn, and its chunk is not loaded.
+    expect(titles()).toEqual(['now', 'activity', 'radio', 'modes', 'networks', 'services', 'health'])
+    expect(screen.queryByRole('region', { name: 'Satellites' })).toBeNull()
+    edit()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent(
+      'Unavailable on this hotspot: Satellites: turn on the Satellites card in Settings → GPS',
+    )
+    expect(screen.queryByRole('button', { name: 'Show Satellites' })).toBeNull()
+    // Moving past its slot keeps it in place.
+    fireEvent.click(screen.getByRole('button', { name: 'Move Activity up' }))
+    expect(JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!).order.slice(0, 3)).toEqual([
+      'activity',
+      'now',
+      'satellites',
+    ])
+    // Offered again: back where it was, with its own move and hide buttons.
+    offer(true)
+    expect(titles().slice(0, 3)).toEqual(['activity', 'now', 'satellites'])
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    expect(screen.queryByTestId('cards-unavailable')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Hide Satellites' })).toBeInTheDocument()
+    offer(false)
+    expect(titles().slice(0, 2)).toEqual(['activity', 'now'])
+  })
+
+  it('draws the offered card waiting for gpsd, keeping its height, before any fix or connection', async () => {
+    act(() => gpsStore.set(decodeGps({ ...WIRE, connection: undefined, fix: undefined, clock: undefined, satellites: undefined })))
+    render(<App />)
+    feed()
+    const card = await screen.findByRole('region', { name: 'Satellites' })
+    expect(card).toHaveTextContent('Waiting for gpsd.')
+    expect(within(card).getByTestId('satellites-fix')).toHaveTextContent('No fix')
+    edit()
+    expect(screen.getByRole('button', { name: 'Hide Satellites' }).closest('[data-card]')).toContainElement(card)
+  })
+
+  it('says each add again, even with the same words', async () => {
+    render(<App />)
+    feed()
+    edit()
+    const said = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    const first = said()
+    expect(first).toHaveTextContent('Radio added to the dashboard')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    // The same region, its text changed, so screen readers say it again.
+    expect(said()).toBe(first)
+    const second = first.textContent
+    expect(second).toMatch(/^Radio added to the dashboard\u00a0$/)
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Radio' }))
+    expect(said()).toBe(first)
+    expect(first.textContent).toBe('Radio added to the dashboard')
+    expect(first.textContent).not.toBe(second)
+  })
+
+  it('offers a hidden card in Add card, and says when it is back', async () => {
+    offer(true)
+    render(<App />)
+    feed()
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    edit()
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Satellites' }))
+    expect(screen.queryByRole('region', { name: 'Satellites' })).toBeNull()
+    expect(screen.getByRole('group', { name: 'Add card' })).toBeInTheDocument()
+    // Hidden and not offered: neither added nor said to be unavailable twice.
+    offer(false)
+    expect(screen.queryByRole('group', { name: 'Add card' })).toBeNull()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent('Satellites')
+    offer(true)
+    expect(screen.getByRole('group', { name: 'Add card' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Satellites' }))
+    expect(await screen.findByRole('region', { name: 'Satellites' })).toBeInTheDocument()
+    const said = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
+    expect(said()).toHaveTextContent('Satellites added to the dashboard')
+    // Said in edit mode only.
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    expect(said()).toHaveTextContent('')
+  })
+
+  it('turns the old Satellites display setting into the layout before it is read', () => {
+    offer(true)
+    window.localStorage.setItem(DISPLAY_KEY, JSON.stringify({ satellites: 'hidden' }))
+    render(<App />)
+    expect(titles()).not.toContain('satellites')
+    expect(window.localStorage.getItem(DISPLAY_KEY)).toBeNull()
+    edit()
+    expect(screen.getByRole('button', { name: 'Show Satellites' })).toBeInTheDocument()
+  })
+
+  it('leaves Satellites out of a phone\'s pages while the hotspot does not offer it, and says so while editing', () => {
+    mockViewport(390)
+    offer(false)
+    render(<App />)
+    feed()
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    expect(screen.getByTestId('cards-unavailable')).toHaveTextContent(
+      'Unavailable on this hotspot: Satellites: turn on the Satellites card in Settings → GPS',
+    )
+  })
+
+  it('puts Satellites on a phone\'s last page while offered, and brings a hidden one back from Add card', async () => {
+    mockViewport(390)
+    offer(true)
+    render(<App />)
+    feed()
+    const pages = () => [...screen.getByTestId('pager').querySelectorAll('.pager-page')]
+    expect(pages().at(-1)!.querySelector('[data-card]')).toHaveAttribute('data-card', 'satellites')
+    expect(await screen.findByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+    expect(screen.queryByTestId('cards-unavailable')).toBeNull()
+    // Its edit controls are on its own page, out of reach until that page is
+    // turned to: from the keyboard, the arrow keys on the page tabs.
+    const sky = () => document.querySelector('.pager-page:has(> [data-card="satellites"])')!
+    expect(sky()).toHaveAttribute('inert')
+    const skyTab = screen.getByRole('tab', { name: /: Satellites$/ })
+    for (let i = 0; i < 8 && skyTab.getAttribute('aria-selected') !== 'true'; i++) {
+      fireEvent.keyDown(screen.getByRole('tab', { selected: true }), { key: 'ArrowRight' })
+    }
+    expect(skyTab).toHaveAttribute('aria-selected', 'true')
+    expect(sky()).not.toHaveAttribute('inert')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Satellites' }))
+    expect(document.querySelector('[data-card="satellites"]')).toBeNull()
+    expect(JSON.parse(window.localStorage.getItem(layoutKey('phone'))!).hidden).toEqual(['satellites'])
+    fireEvent.click(within(screen.getByRole('group', { name: 'Add card' })).getByRole('button', { name: 'Show Satellites' }))
+    expect(pages().at(-1)!.querySelector('[data-card]')).toHaveAttribute('data-card', 'satellites')
   })
 })
 
@@ -902,6 +1073,43 @@ describe('phone dashboard: curated pages', () => {
     expect(tabs()[2]).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('keeps the page it turns to while its own scroll passes the pages between', () => {
+    mockViewport(390)
+    HTMLElement.prototype.scrollTo = vi.fn()
+    render(<App />)
+    feed()
+    const track = screen.getByTestId('pager')
+    Object.defineProperty(track, 'clientWidth', { configurable: true, value: 360 })
+    const panel = (i: number) => document.getElementById(`dash-page-${i}`)!
+    tabs()[0]!.focus()
+    fireEvent.keyDown(tabs()[0]!, { key: 'ArrowRight' })
+    fireEvent.keyDown(tabs()[1]!, { key: 'ArrowRight' })
+    fireEvent.keyDown(tabs()[2]!, { key: 'ArrowRight' })
+    expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+    // The smooth scroll passes pages 2 and 3 on its way: the last page stays
+    // the shown one, so it never turns inert under the keyboard focus.
+    for (const left of [180, 360, 720, 900]) {
+      track.scrollLeft = left
+      fireEvent.scroll(track)
+      expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+      expect(panel(3)).not.toHaveAttribute('inert')
+    }
+    track.scrollLeft = 1080
+    fireEvent.scroll(track)
+    expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
+    // Arrived: the user's own swipes are followed again.
+    track.scrollLeft = 360
+    fireEvent.scroll(track)
+    expect(tabs()[1]).toHaveAttribute('aria-selected', 'true')
+    // A swipe that interrupts the turn is followed at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    expect(tabs()[2]).toHaveAttribute('aria-selected', 'true')
+    fireEvent.touchStart(track)
+    track.scrollLeft = 0
+    fireEvent.scroll(track)
+    expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('edits the phone layout: between pages, within a page, hide and show, saved apart from desktop', () => {
     mockViewport(390)
     render(<App />)
@@ -918,8 +1126,14 @@ describe('phone dashboard: curated pages', () => {
     expect(tabs()).toHaveLength(4)
     fireEvent.click(screen.getByRole('button', { name: 'Hide Activity' }))
     expect(screen.queryByRole('region', { name: 'Activity' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Show Activity' }))
+    // The card comes back on the last page, which isn't shown (inert): the
+    // focus the chip had goes to Done.
+    const chip = screen.getByRole('button', { name: 'Show Activity' })
+    chip.focus()
+    fireEvent.click(chip)
     expect(screen.getByRole('region', { name: 'Activity' })).toBeInTheDocument()
+    expect(document.querySelector('[data-card="activity"]')!.closest('.pager-page')).toHaveAttribute('inert')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }))
     expect(window.localStorage.getItem(layoutKey('desktop'))).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Reset layout' }))
     expect(tabs()).toHaveLength(4)
@@ -947,7 +1161,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     phone([['now'], ['modes', 'networks'], ['radio']], ['activity'], 1)
     hide('Modes')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Networks' }))
-    expect(status()).toHaveTextContent('Modes hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Modes hidden. Show it again from Add card')
   })
 
   it('skips a next card on a page that isn’t shown (inert) for the one before', () => {
@@ -955,7 +1169,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     hide('Networks')
     expect(document.querySelector('[data-card="radio"]')!.closest('.pager-page')).toHaveAttribute('inert')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
-    expect(status()).toHaveTextContent('Networks hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Networks hidden. Show it again from Add card')
   })
 
   it('goes to the new Show chip after the last card', () => {
@@ -965,7 +1179,7 @@ describe('phone dashboard: focus after Hide (#480)', () => {
     hide('Now')
     expect(document.querySelector('[data-card]')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show Now' }))
-    expect(status()).toHaveTextContent('Now hidden. Show it again from Hidden cards')
+    expect(status()).toHaveTextContent('Now hidden. Show it again from Add card')
   })
 })
 
@@ -1018,7 +1232,7 @@ describe('layouts on the hotspot (#296)', () => {
 
   it('draws this browser’s layout first, then the account’s, without the cards it doesn’t know', async () => {
     window.localStorage.setItem(layoutKey('desktop'), JSON.stringify({ order: ['health'], hidden: [] }))
-    hotspot({ version: 1, desktop: { order: ['activity', 'satellites', 'now'], hidden: ['m17-messages'] } })
+    hotspot({ version: 1, desktop: { order: ['activity', 'aprs', 'now'], hidden: ['m17-messages'] } })
     signedIn()
     render(<App />)
     expect(titles()[0]).toBe('System health')
@@ -1028,7 +1242,7 @@ describe('layouts on the hotspot (#296)', () => {
 
   it('sends a moved card to the account, keeping the cards it doesn’t know', async () => {
     vi.useFakeTimers()
-    const fetchMock = hotspot({ version: 1, desktop: { order: ['activity', 'satellites', 'now'], hidden: [] } })
+    const fetchMock = hotspot({ version: 1, desktop: { order: ['activity', 'aprs', 'now'], hidden: [] } })
     signedIn()
     render(<App />)
     await act(async () => {})
@@ -1036,7 +1250,7 @@ describe('layouts on the hotspot (#296)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Radio up' }))
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
-    expect(JSON.parse(put![1]!.body as string).desktop.order.slice(0, 4)).toEqual(['activity', 'satellites', 'radio', 'now'])
+    expect(JSON.parse(put![1]!.body as string).desktop.order.slice(0, 4)).toEqual(['activity', 'aprs', 'radio', 'now'])
     vi.useRealTimers()
   })
 
@@ -1173,6 +1387,41 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
       expect(bodyOf('activity')).not.toHaveAttribute('role')
     })
 
+    it('packs a card again when it draws into its slot (the lazy Satellites card)', async () => {
+      mockViewport(360)
+      act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: true })))
+      // Packed while its slot was empty (its chunk still loading). No size
+      // change is reported for it: the observer's callbacks are never called
+      // here, as a slot bounded to its empty height doesn't resize.
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100, satellites: 0 }
+      bounded(heights)
+      render(<App />)
+      feed()
+      expect(labels().at(-1)).toMatch(/Networks & Satellites$/)
+      // The card draws into the slot (done by hand: the chunk may already be
+      // loaded by an earlier test).
+      heights.satellites = 500
+      act(() => slotOf('satellites').append(document.createElement('div')))
+      await waitFor(() => expect(labels().at(-1)).toMatch(/: Satellites$/))
+    })
+
+    it('packs a late card by its content also when the pager was touched first', async () => {
+      mockViewport(360)
+      act(() => gpsStore.set(decodeGps({ ...WIRE, sky_card: true })))
+      const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100, satellites: 0 }
+      bounded(heights)
+      render(<App />)
+      feed()
+      expect(labels().at(-1)).toMatch(/Networks & Satellites$/)
+      // Touched before the chunk arrives: the pager is frozen with the empty
+      // slot's 0, which the card's arrival must replace (decision 90 keeps
+      // only heights measured with content).
+      fireEvent.pointerDown(screen.getByTestId('pager'))
+      heights.satellites = 500
+      act(() => slotOf('satellites').append(document.createElement('div')))
+      await waitFor(() => expect(labels().at(-1)).toMatch(/: Satellites$/))
+    })
+
     it('repacks on growth until the pager is touched, and again once its size changes', () => {
       mockViewport(390)
       const heights = { now: 300, activity: 250, radio: 250, modes: 100, networks: 100 }
@@ -1212,20 +1461,18 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     })
   })
 
-  it('repacks when the lazy Satellites card arrives', async () => {
+  it('packs the Satellites card by its slot, before and after its chunk arrives', async () => {
     mockViewport(390)
     mockLayout(600, { now: 300, activity: 300, radio: 300, modes: 100, networks: 100, satellites: 300 })
     render(<App />)
     feed()
     act(() => setGps(WIRE))
-    // The first test to offer it: before its chunk loads the card takes no
-    // room and shares Radio's page.
-    expect(labels().at(-1)).toBe('Page 3 of 3: Radio & Modes & Networks & Satellites')
-    // Once it has loaded (and taken its room), it has a page of its own.
-    await waitFor(() => expect(labels().at(-1)).toBe('Page 4 of 4: Satellites'))
+    // A layout card: its slot is there (and measured) at once, with a page of its own.
+    expect(labels().at(-1)).toBe('Page 4 of 4: Satellites')
     expect(screen.getByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
+    // While editing, the stored pages: Satellites is a layout card with a page of its own.
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
-    expect(labels()).toHaveLength(4)
+    expect(labels()).toHaveLength(5)
   })
 
   it('puts the Satellites card last in the pager while the hotspot offers it', async () => {
@@ -1236,7 +1483,8 @@ describe('pages by height and the tall, wide viewport (decision 81)', () => {
     expect(labels().at(-1)).toBe('Page 5 of 5: Satellites')
     expect(await screen.findByRole('region', { name: 'Satellites', hidden: true })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
-    expect(labels()).toHaveLength(4)
+    expect(labels()).toHaveLength(5)
+    expect(labels().at(-1)).toBe('Page 5 of 5: Satellites')
   })
 
   it('shows the grid on a tall, wide tablet viewport (a phone in desktop mode)', () => {

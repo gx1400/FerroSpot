@@ -13,6 +13,7 @@ import { demoLogHistory, demoLogsBetween } from './logs.ts'
 import { demoModemPorts, demoModemProbe } from './modem.ts'
 import { demoReflectors } from './reflectors.ts'
 import { m17HourAt, m17SnapshotAt } from './m17.ts'
+import { demoM17Request, setDemoM17Variant, withDemoM17Link } from './m17Links.ts'
 import { DEMO_RADIO_ID, hourAt, snapshotAt, waitsAt } from './scenario.ts'
 import { demoSystem } from './system.ts'
 import { decodeSetupDraft, type SetupDraft } from '../setup/api.ts'
@@ -126,7 +127,9 @@ function withDemoOff(s: Snapshot): Snapshot {
  * addresses for a viewer, as the server does (`auth/viewer.rs`), and
  * without the config's station facts on first start. */
 export function demoSnapshot(now: number): Snapshot {
-  const scripted = withDemoOff(demoHotspot === 'm17' ? m17SnapshotAt(now) : withDemoLinks(snapshotAt(now), now))
+  const scripted = withDemoOff(
+    demoHotspot === 'm17' ? withDemoM17Link(m17SnapshotAt(now), now) : withDemoLinks(snapshotAt(now), now),
+  )
   const { station: _station, ...unconfigured } = scripted
   const s: Snapshot = demoFresh ? unconfigured : scripted
   if (demoAuth === 'signed-in') return s
@@ -334,10 +337,28 @@ export function demoResponse(method: string, path: string, now = Date.now(), bod
   if (path.startsWith('/api/v1/links')) {
     const viewer = demoAuth === 'signed-out' && demoAnonymous && m === 'GET'
     if (demoAuth !== 'signed-in' && !viewer) return json({ error: 'Sign in first.' }, 401)
-    const links = demoLinksResponse(m, path, now, body)
+    const links = demoLinksResponse(m, path, now, body, demoHotspot)
     if (links) return links
   }
   return json({ error: 'Not available in the demo' }, 404)
+}
+
+/** The M17 hotspot's `POST /api/v1/links/m17` (#704), which a hotspot may
+ * hold while M17 is busy: checked first, so a bad request is refused at
+ * once; a valid change is held, then saved (`waited: true`), or refused as
+ * busy when the call outlasts the hold. Rejects when the page stops
+ * waiting, and nothing is changed. `undefined` for any other request, which
+ * is answered as usual. */
+export async function demoHold(
+  method: string,
+  path: string,
+  body?: string,
+  signal?: AbortSignal,
+  now: () => number = Date.now,
+  sleep?: (ms: number) => Promise<unknown>,
+): Promise<Response | undefined> {
+  const held = demoHotspot === 'm17' && demoAuth === 'signed-in' && method.toUpperCase() === 'POST' && path === '/api/v1/links/m17'
+  return held ? demoM17Request(body, now, signal, sleep) : undefined
 }
 
 /** One typed stream event (decision 44). */
@@ -594,7 +615,10 @@ export function installDemo() {
   if (params.has('demo-viewer')) setDemoAuth('signed-out')
   if (params.has('demo-login')) setDemoAuth('signed-out', false)
   if (params.has('demo-setup')) setDemoAuth('setup')
-  if (params.has('demo-m17')) setDemoHotspot('m17')
+  if (params.has('demo-m17')) {
+    setDemoHotspot('m17')
+    setDemoM17Variant(params.get('demo-m17'))
+  }
   if (params.has('demo-fresh')) setDemoFresh(true)
   if (params.has('demo-off')) setDemoOff((params.get('demo-off') ?? '').split(',').filter(Boolean))
   const realFetch = window.fetch.bind(window)
@@ -605,8 +629,9 @@ export function installDemo() {
       const method = init?.method ?? req?.method ?? 'GET'
       const body = typeof init?.body === 'string' ? init.body : undefined
       // The settings pages' config API (#40) lives in its own module.
-      return demoConfigResponse(method, url, body, Date.now, init?.signal ?? undefined).then(
-        (r) => r ?? demoResponse(method, url.pathname, Date.now(), body),
+      const signal = init?.signal ?? undefined
+      return demoConfigResponse(method, url, body, Date.now, signal).then(
+        async (r) => r ?? (await demoHold(method, url.pathname, body, signal)) ?? demoResponse(method, url.pathname, Date.now(), body),
       )
     }
     return realFetch(input, init)

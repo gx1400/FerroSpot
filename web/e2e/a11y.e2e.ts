@@ -14,6 +14,7 @@ import {
   CALL_ROWS,
   openRoute,
   report,
+  stayOnDashboard,
   waitForActivity,
   waitForCalls,
   waitForRouteData,
@@ -81,11 +82,13 @@ for (const scheme of ['light', 'dark'] as const) {
       })
     }
     test('first start (no config)', async ({ page }) => {
+      await stayOnDashboard(page)
       await page.goto(TARGETS.fresh)
       await expect(page.getByTestId('config')).toHaveAttribute('aria-busy', 'false')
       await axe(page)
     })
     test('invalid config', async ({ page }) => {
+      await stayOnDashboard(page)
       await page.goto(TARGETS.invalid)
       await expect(page.getByTestId('config')).toHaveAttribute('aria-busy', 'false')
       await axe(page)
@@ -214,6 +217,7 @@ test.describe('accessible names', () => {
     })
   }
   test('first start and invalid config', async ({ page }) => {
+    await stayOnDashboard(page)
     for (const target of [TARGETS.fresh, TARGETS.invalid]) {
       await page.goto(target)
       await expect(page.getByTestId('config')).toHaveAttribute('aria-busy', 'false')

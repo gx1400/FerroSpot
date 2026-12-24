@@ -143,8 +143,13 @@ describe('Radio (UI criteria 1 to 5, #570)', () => {
     }
   })
 
-  it('keeps the port help', () => {
-    expect(shown('radio', 'modem.port').help).toBe('For example /dev/ttyAMA0 for a hat, or /dev/serial/by-id/… for USB.')
+  it('names the GPIO hat port first and the stable USB name, with the UART note behind (i) (#738)', () => {
+    const port = shown('radio', 'modem.port')
+    expect(port.help).toBe('Usually /dev/ttyAMA0 for a GPIO hat, or /dev/serial/by-id/… for USB.')
+    expect(port.help).not.toMatch(/ttyUSB/)
+    expect(port.tip).toBe(
+      '/dev/serial0 is another name for /dev/ttyAMA0. On a Pi 3, Pi 4 or Zero 2 W, the hat answers only once Bluetooth is moved off that port: see Host preparation.',
+    )
   })
 
   it('has the duplex, region and band-check words of the criteria', () => {
@@ -181,8 +186,33 @@ describe('GPS (UI criterion 7, #570)', () => {
     expect(shown('gps', 'gps.device')).toMatchObject({ help: 'Only when gpsd serves several receivers. Empty uses any.', tip: null })
     expect(shown('gps', 'gps.sky_card')).toMatchObject({
       help: null,
-      tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still fold or hide it in its display settings.',
+      tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still move, fold or hide it on its dashboard, with Edit layout.',
     })
     expect(shown('gps', 'gps.location_precision').help).toBe('Signed-in users always see it exactly.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  it('has exactly the line and tip of the criteria, within 100 and 240 characters', () => {
+    const tg = shown('hostfiles', 'hostfiles.talkgroups.enabled')
+    expect(tg).toEqual({
+      label: 'Download talkgroup names',
+      help: 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.',
+      tip:
+        "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+        'other networks keep the number alone. When off, the file already on the hotspot is still used.',
+    })
+    expect(tg.help!.length).toBeLessThanOrEqual(100)
+    expect(tg.tip!.length).toBeLessThanOrEqual(240)
+    // Unchanged: the heading and the URL field (criterion 5).
+    expect(sectionOf('hostfiles', 'settings.hostfiles.talkgroupsTitle')).toBeDefined()
+    expect(t('settings.hostfiles.talkgroupsTitle')).toBe('Talkgroup names')
+    expect(shown('hostfiles', 'hostfiles.talkgroups.url')).toEqual({
+      label: 'Download the talkgroup names from',
+      help: null,
+      tip: null,
+    })
+    // The DMR ID line is still over 100 characters (criterion 11).
+    expect(NOT_CONVERTED).toContain('hostfiles')
   })
 })
