@@ -180,7 +180,15 @@ starts. The list is `BrandMeister`'s, so only a slot whose talkgroups reach
 
 Anything else keeps its number alone (a talkgroup on TGIF or DMR+, a slot
 two networks share, a talkgroup the list doesn't have, such as TG 313136).
-Calls already listed are not renamed when the list or the config changes.
+So with `BrandMeister` on one slot and another network on the other, only
+the `BrandMeister` slot is named. A `tg_rewrite`, `type_rewrite` or
+`src_rewrite` rule on a slot turns naming off for that slot, even one that
+maps a talkgroup to itself; a dynamic rule leaves the slot named except
+for its radio-side talkgroup. A file of your own is read like a downloaded
+one, but names only `BrandMeister` slots: with the download off and a
+TGIF-only hotspot, nothing is named.
+A call is named only by the message that starts it: calls already listed
+are not renamed when the list or the config changes.
 The names are held in memory only while a slot qualifies: 24 bytes plus
 the name per talkgroup, under 100 KB for the 1,852 names of 2026.
 

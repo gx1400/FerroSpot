@@ -321,12 +321,27 @@ impl Snapshot {
     }
 
     /// [`Snapshot::apply`], naming callers from the DMR ID database `ids`.
+    #[cfg(test)]
     pub fn apply_with(
         &mut self,
         service: &str,
         payload: &[u8],
         now: &str,
         ids: Option<&dyn Lookup>,
+    ) -> bool {
+        self.apply_named(service, payload, now, ids, None)
+    }
+
+    /// [`Snapshot::apply_with`], naming the talkgroup of a DMR group call
+    /// this message starts from `naming` (#425). Only the message that
+    /// starts a call names it: one already listed keeps what it has.
+    fn apply_named(
+        &mut self,
+        service: &str,
+        payload: &[u8],
+        now: &str,
+        ids: Option<&dyn Lookup>,
+        naming: Option<&Naming>,
     ) -> bool {
         if !KNOWN_SERVICES.contains(&service) {
             return false;
@@ -370,7 +385,7 @@ impl Snapshot {
                     }
                 }
                 "DMR" if service == "mmdvm-host" => {
-                    if self.dmr(body, &ts, ids) {
+                    if self.dmr(body, &ts, ids, naming) {
                         changed = true;
                     }
                 }
@@ -442,19 +457,6 @@ impl Snapshot {
         changed
     }
 
-    /// Name the talkgroup of the DMR call that just started, if `naming`
-    /// has it (#425). Only the newest call: the ones behind it were heard
-    /// under the config and the list of their time.
-    fn name_talkgroup(&mut self, naming: &Naming) {
-        if let Some(call) = self
-            .last_heard
-            .front_mut()
-            .filter(|c| c.mode == "DMR" && c.state == "start" && c.to_name.is_none())
-        {
-            call.to_name = naming.name(call.slot, &call.to).map(sanitize_str);
-        }
-    }
-
     fn start(&mut self, mut call: Call, ids: Option<&dyn Lookup>) {
         if let Some(ids) = ids {
             call.resolve(ids);
@@ -490,7 +492,13 @@ impl Snapshot {
         true
     }
 
-    fn dmr(&mut self, body: &Value, ts: &str, ids: Option<&dyn Lookup>) -> bool {
+    fn dmr(
+        &mut self,
+        body: &Value,
+        ts: &str,
+        ids: Option<&dyn Lookup>,
+        naming: Option<&Naming>,
+    ) -> bool {
         let slot = body
             .get("slot")
             .and_then(Value::as_u64)
@@ -507,6 +515,13 @@ impl Snapshot {
                     .and_then(Value::as_u64)
                     .unwrap_or_default();
                 let group = raw_str_of(body, "group") == Some("yes");
+                let to = if group {
+                    format!("TG {dst}")
+                } else {
+                    dst.to_string()
+                };
+                // Named here, from the naming of the moment the call starts.
+                let to_name = naming.and_then(|n| n.name(slot, &to)).map(sanitize_str);
                 self.start(
                     Call {
                         mode: "DMR".into(),
@@ -518,11 +533,7 @@ impl Snapshot {
                         name: None,
                         location: None,
                         lookup: None,
-                        to: if group {
-                            format!("TG {dst}")
-                        } else {
-                            dst.to_string()
-                        },
+                        to,
                         started: ts.to_owned(),
                         duration_s: None,
                         ber_pct: None,
@@ -530,7 +541,7 @@ impl Snapshot {
                         rssi_dbm: None,
                         state: "start".into(),
                         late_entry: action == "late_entry",
-                        to_name: None,
+                        to_name,
                         position: None,
                     },
                     ids,
@@ -931,13 +942,7 @@ impl Feed {
         crate::metrics::global().feed_message(service);
         let ids = self.callers();
         let naming = self.talkgroups();
-        self.update(|s| {
-            let changed = s.apply_with(service, payload, now, ids.as_deref());
-            if changed && let Some(naming) = naming.as_deref() {
-                s.name_talkgroup(naming);
-            }
-            changed
-        });
+        self.update(|s| s.apply_named(service, payload, now, ids.as_deref(), naming.as_deref()));
         if service != "mmdvm-host" {
             return;
         }

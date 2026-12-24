@@ -156,6 +156,11 @@ async fn the_feed_names_calls_as_they_start_and_sends_the_name() {
     feed.set_talkgroups(Some(Arc::new(naming())));
     // The call already listed keeps its number alone.
     assert_eq!(feed.snapshot().last_heard[0].to_name, None);
+    // Nor does a later message name it: only the one that starts a call.
+    let mode = r#"{"MMDVM":{"timestamp":"t1","mode":"DMR"}}"#;
+    feed.apply("mmdvm-host", mode.as_bytes(), "now");
+    assert_eq!(feed.snapshot().last_heard[0].state, "start");
+    assert_eq!(feed.snapshot().last_heard[0].to_name, None);
     feed.apply("mmdvm-host", dmr_start(2, 3100, "yes").as_bytes(), "now");
     let s = feed.snapshot();
     assert_eq!(s.last_heard[0].to, "TG 3100");
