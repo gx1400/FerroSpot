@@ -292,7 +292,9 @@ dependencies stay cached.
 path is documentation (`docs/**`, any `*.md`, `img/**`), the Rust, cargo-deny,
 web, diff-coverage and image jobs are skipped. `CI OK` counts a job skipped
 this way as passed, and any other skip as a failure, so auto-merge still
-works. Lint and the secret scan always run. Pushes to `main`, the merge queue
+works (the rule is `scripts/ci-ok.sh`, see
+[The UX suite is required](#the-ux-suite-is-required)). Lint and the secret
+scan always run. Pushes to `main`, the merge queue
 and the schedule always run everything; so does an empty or failed diff.
 Image, UX and Resources were already limited to code paths by their own
 `paths` filters.
@@ -316,6 +318,40 @@ suite (moved from `ux.yml`, which keeps the weekly soak) and *Image size
 it and `docker load` it. The scan in `image.yml` still builds its own,
 because it bundles the verified host-file snapshot, and Resources builds
 arm64 natively and armv7.
+
+### The UX suite is required
+
+`CI OK` is the one required check on `main`, and since #256 it waits for the
+UX suite too. Before, the suite ran on pull requests but `CI OK` ignored it:
+of the last 150 CI runs on pull requests (2026-12-22 to 12-24), 12 had a
+failed UX suite, and in 10 of those `CI OK` was green, so branch protection
+would have let them merge (#211 merged that way with a real regression).
+
+- **The rule** is `scripts/ci-ok.sh`, with its cases in
+  `scripts/shell-tests.sh`. The `CI OK` job hands it one `job=result` pair per
+  job it needs. A job passes when it succeeded. A skip passes only where it is
+  meant: the docs-only fast path for the code jobs; for the UX suite also a
+  pull request that changes none of its inputs (`scripts/ci-changes.sh`,
+  output `ux`), and every event that isn't a pull request. Any other skip, a
+  failure, a cancelled job or a missing output fails. A shell test checks
+  that every job in the workflow's `needs` list is handed over.
+- **No setting changes.** The ruleset already requires `CI OK`.
+- **Two shards.** The suite runs as two jobs, `UX suite 1/2` and `2/2`
+  (`--shard`), each on its own runner with its own instances, so the timing
+  tests still run one at a time. Playwright splits by test file, in order.
+  Reason: the suite's median was 17.4 minutes in those 150 runs, and
+  everything else `CI OK` waits for is done in about 8.5 (image build 3.2,
+  then the smoke test 4.8), so requiring it unsplit would have more than
+  doubled the time to green. Reports are the artifacts `playwright-report-1`
+  and `playwright-report-2`.
+- **No retries, no changed budgets.** A failure from runner noise (#671: the
+  first-load budget on a slow runner, about 1 run in 20 in that sample) is
+  handled by re-running the failed shard, and fixed in the page, not in the
+  check.
+- **Not in the merge queue.** A merge group skips the suite, as before; it ran
+  on the pull request's head. To run it there too, drop the
+  `github.event_name == 'pull_request'` test from the job's `if` and the
+  matching rule in `scripts/ci-ok.sh`.
 
 ### Merge queue
 
@@ -480,9 +516,11 @@ the run as the `rust-lcov` and `web-lcov` artifacts (14 days).
 The end-to-end UX suite (#95; NFR-1, NFR-11) runs the real image with the
 simulator and drives it with headless Chromium (Playwright). CI runs it on
 every PR that touches `web/`, `crates/`, `rootfs/` or the `Dockerfile`
-(`ci.yml`, job `ux`, on the image that workflow builds once), and a 10-minute
-memory run weekly (`.github/workflows/ux.yml`); the Playwright report is
-uploaded as the `playwright-report` artifact.
+(`ci.yml`, job `ux`, in two shards on the image that workflow builds once;
+[required](#the-ux-suite-is-required) through `CI OK`), and a 10-minute
+memory run weekly (`.github/workflows/ux.yml`); the Playwright reports are
+uploaded as the artifacts `playwright-report-1` and `playwright-report-2`
+(`playwright-report` for the weekly run).
 
 Run it locally (Docker or Podman; Node only for `npm ci`):
 

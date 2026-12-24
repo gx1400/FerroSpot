@@ -330,14 +330,21 @@ jobs:
   # use the image above: performance budgets, smooth updates, page memory,
   # accessibility, keyboard use, key flows and the headless operator journey
   # (scripts/ux-test.sh, budgets in web/e2e/budgets.ts). Pull requests only,
-  # when its inputs change; not part of CI OK yet (#256). ux.yml keeps the
+  # when its inputs change, and then CI OK needs it (#256). Two shards, each
+  # with its own instances on its own runner, so the timing tests still run
+  # one at a time; Playwright splits by file, in order. ux.yml keeps the
   # weekly soak.
   ux:
-    name: UX suite (Playwright, simulator)
+    name: UX suite ${{ matrix.shard }}/2 (Playwright, simulator)
     needs: [changes, image]
     if: github.event_name == 'pull_request' && needs.changes.outputs.ux == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      # Both halves finish, so one push shows every failure.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -355,6 +362,7 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
         run: npm ci --no-fund --no-audit
       - name: Shell tests for run-when-configured
+        if: matrix.shard == 1
         run: scripts/run-when-configured-test.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -365,12 +373,13 @@ jobs:
       - name: Run the UX suite
         env:
           ENGINE: docker
-        run: scripts/ux-test.sh ferrospot:ci
+          SHARD: ${{ matrix.shard }}
+        run: scripts/ux-test.sh ferrospot:ci --shard "$SHARD/2"
       - name: Upload the Playwright report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             web/playwright-report/
             web/playwright-results.json
@@ -406,22 +415,32 @@ jobs:
   ci-ok:
     name: CI OK
     # Single required status check for branch protection and the merge queue.
-    # A job skipped by the docs-only fast path counts as passed; skipped for
-    # any other reason, it fails.
+    # scripts/ci-ok.sh holds the rule (tested in scripts/shell-tests.sh): every
+    # job below succeeded, or was skipped for its intended reason (the
+    # docs-only fast path; for the UX suite also unchanged inputs or an event
+    # other than a pull request). Any other skip fails. A job added to `needs`
+    # gets a result line below; a shell test checks that.
     if: always()
-    needs: [changes, rust, cargo-deny, web, diff-coverage, lint-misc, gitleaks, image, image-smoke]
+    needs: [changes, rust, cargo-deny, web, diff-coverage, lint-misc, gitleaks, image, image-smoke, ux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: All jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
-        run: |
-          echo "results: $RESULTS (code changed: ${CODE:-unknown})"
-          for r in $RESULTS; do
-            case "$r" in
-              success) ;;
-              skipped) [ "$CODE" = false ] || exit 1 ;;
-              *) exit 1 ;;
-            esac
-          done
+          UX: ${{ needs.changes.outputs.ux }}
+        run: >-
+          scripts/ci-ok.sh
+          changes=${{ needs.changes.result }}
+          rust=${{ needs.rust.result }}
+          cargo-deny=${{ needs.cargo-deny.result }}
+          web=${{ needs.web.result }}
+          diff-coverage=${{ needs.diff-coverage.result }}
+          lint-misc=${{ needs.lint-misc.result }}
+          gitleaks=${{ needs.gitleaks.result }}
+          image=${{ needs.image.result }}
+          image-smoke=${{ needs.image-smoke.result }}
+          ux=${{ needs.ux.result }}
