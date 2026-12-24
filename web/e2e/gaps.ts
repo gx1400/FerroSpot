@@ -3,8 +3,6 @@
 // instead of a test quietly passing. When the issue lands, remove the fixme.
 
 export const GAPS = {
-  /** First start says what to do next (#109). */
-  firstStart: 109,
   /** Config editor: enter settings, apply with progress and result (#40). */
   configEditor: 40,
   /** Log viewer (#28). */

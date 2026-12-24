@@ -115,7 +115,10 @@ describe('AnnounceSetting', () => {
     render(<AnnounceSetting />)
     const box = screen.getByRole('checkbox', { name: 'Announce new calls' })
     expect(box).not.toBeChecked()
-    expect(box).toHaveAccessibleDescription(/At most once every 10 seconds/)
+    expect(box).toHaveAccessibleDescription('Screen readers say the caller when a call starts.')
+    // The rate limit is behind the (i) (#572).
+    fireEvent.click(screen.getByRole('button', { name: 'About Announce new calls' }))
+    expect(screen.getByText(/At most once every 10 seconds/)).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Screen readers' })).toBeInTheDocument()
     fireEvent.click(box)
     expect(box).toBeChecked()

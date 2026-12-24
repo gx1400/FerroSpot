@@ -1,0 +1,145 @@
+# Literals that tokens.test.ts still accepts, as "<file>: <property>: <value>".
+# This list only shrinks (decision 103): remove a line when its literal goes,
+# and new entries are never added: a new declaration uses a token. The only
+# exception was literals already on main when their family's guard landed
+# (#585 parts A1 and A2), physical left/right properties included. Sorted; the
+# test fails on a stale or unsorted entry. #586 (part B) removes most of these.
+src/HelpDetails.css: font-weight: 500
+src/HelpDetails.css: padding-block: 0.15rem
+src/Toggletip.css: inset-block-end: 100%
+src/Toggletip.css: line-height: 1.4
+src/Toggletip.css: margin: -0.75rem -0.625rem
+src/auth/auth.css: font-size: 0.9em
+src/auth/auth.css: font-size: max(1rem, var(--text-md))
+src/auth/auth.css: font-weight: 500
+src/auth/auth.css: letter-spacing: 0.08em
+src/auth/auth.css: line-height: 1.2
+src/auth/auth.css: padding-block: 0.15rem
+src/dashboard/dstarNotice.css: margin-block-end: calc(1.8rem - var(--space-3))
+src/dashboard/dstarNotice.css: margin-block-start: 0.2rem
+src/demo/prototypes/prototypes.css: font-weight: 500
+src/demo/prototypes/prototypes.css: left: 0.2rem
+src/demo/prototypes/prototypes.css: padding: 0.05rem var(--space-2)
+src/dstar/callField.css: letter-spacing: 0.08em
+src/duck/Bubble.css: border-left-width: 0
+src/duck/Bubble.css: border-right-width: 0
+src/duck/Bubble.css: font: 600 var(--text-xs) / 1.5 var(--font-sans)
+src/duck/Bubble.css: left: 50%
+src/duck/Bubble.css: left: calc(var(--duck-size) * -0.09)
+src/duck/Bubble.css: left: calc(var(--duck-size) * 0.86)
+src/duck/Bubble.css: margin-top: calc(var(--duck-size) * -0.075)
+src/duck/Bubble.css: margin: 0 0 0 calc(var(--duck-size) * -0.075)
+src/duck/Bubble.css: padding: 0.33em 0.8em
+src/duck/Bubble.css: right: calc(var(--duck-size) * -0.09)
+src/duck/Bubble.css: right: calc(var(--duck-size) * 0.68)
+src/gps/gps.css: font-size: 9px
+src/gps/gps.css: gap: 0.3rem
+src/gps/gps.css: padding: 0.2rem var(--space-2) 0.2rem 0
+src/index.css: border-radius: 1em
+src/index.css: border-radius: 2px
+src/index.css: border-radius: 2px 2px 0 0
+src/index.css: font-weight: 500
+src/index.css: gap: 0 0.35em
+src/index.css: gap: 0.15rem 0.9rem
+src/index.css: gap: 0.2rem
+src/index.css: gap: 0.35em
+src/index.css: gap: 0.35rem
+src/index.css: gap: 0.3rem
+src/index.css: gap: 2px
+src/index.css: gap: var(--space-1) 0.6rem
+src/index.css: inset-block-start: 100%
+src/index.css: left: 0
+src/index.css: letter-spacing: 0.01em
+src/index.css: letter-spacing: 0.08em
+src/index.css: line-height: 1.25
+src/index.css: margin-left: auto
+src/index.css: margin-left: var(--space-1)
+src/index.css: opacity: 0.4
+src/index.css: opacity: 0.6
+src/index.css: padding: 0.12rem 0.55rem
+src/index.css: padding: 0.2rem
+src/index.css: padding: 0.2rem 0
+src/index.css: padding: 0.3rem 0
+src/index.css: padding: 0.45rem 0
+src/index.css: padding: 0.4rem 0
+src/index.css: padding: 0.6rem 0
+src/index.css: text-align: left
+src/index.css: text-align: right
+src/links/browse-grid.css: font-weight: 500
+src/pages/about.css: font-size: 0.8rem
+src/pages/about.css: font-size: 0.9em
+src/pages/about.css: font-weight: 500
+src/pages/about.css: margin-left: 0.2em
+src/pages/about.css: margin: 0.25lh 0
+src/pages/about.css: padding-block: 0.15rem
+src/pages/about.css: padding: 0 0.25em
+src/pages/about.css: padding: 0.15rem 0
+src/pages/activity.css: gap: 0.2rem
+src/pages/activity.css: left: 0
+src/pages/activity.css: line-height: 1.25
+src/pages/activity.css: margin-right: var(--space-2)
+src/pages/activity.css: padding-right: calc(var(--space-3) + var(--space-2) + 2.25rem)
+src/pages/activity.css: padding-right: calc(var(--space-3) + var(--space-2) + 2.75rem)
+src/pages/activity.css: padding: 0.2rem
+src/pages/activity.css: right: 0
+src/pages/activity.css: text-align: left
+src/pages/logs.css: font-weight: 500
+src/pages/logs.css: left: 0
+src/pages/logs.css: line-height: 1.35rem
+src/pages/logs.css: line-height: 1.75rem
+src/pages/logs.css: padding-inline-end: 0.625rem
+src/pages/logs.css: right: 0
+src/pages/security.css: font-size: 0.9em
+src/pages/security.css: padding-left: calc(1.375rem + var(--space-3))
+src/pages/system.css: padding-top: 0.6rem
+src/pages/system.css: padding: 0.6rem 0
+src/settings/settings.css: font-weight: 500
+src/settings/settings.css: gap: 0.1rem
+src/settings/settings.css: inset-block-start: 0.2rem
+src/settings/settings.css: inset-inline-start: 0.2rem
+src/settings/settings.css: letter-spacing: 0.02em
+src/settings/settings.css: margin-block-start: 0.15rem
+src/settings/settings.css: padding-block-end: var(--cfg-bar-h, 7rem)
+src/settings/ysf/picker.css: padding-inline-end: 3rem
+src/shell.css: border-radius: 0.15rem
+src/shell.css: border-radius: 0.35rem
+src/shell.css: border-radius: 0.3rem
+src/shell.css: border-radius: 0.55rem
+src/shell.css: border-right: 1px solid var(--border)
+src/shell.css: font-size: 0.7rem
+src/shell.css: font-weight: 500
+src/shell.css: gap: 0.2rem
+src/shell.css: gap: 0.35rem
+src/shell.css: gap: 0.3rem
+src/shell.css: left: var(--space-2)
+src/shell.css: letter-spacing: 0.02em
+src/shell.css: letter-spacing: 0.04em
+src/shell.css: margin-left: auto
+src/shell.css: margin-left: var(--space-1)
+src/shell.css: margin-top: 0.15em
+src/shell.css: opacity: 0.3
+src/shell.css: opacity: 0.55
+src/shell.css: opacity: 0.6
+src/shell.css: padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right))
+src/shell.css: padding-right: var(--space-3)
+src/shell.css: padding: 0 0.4rem
+src/shell.css: padding: 0 0.6rem
+src/shell.css: padding: 0.05rem 0.35rem
+src/shell.css: padding: 0.1rem var(--space-2)
+src/shell.css: padding: 12dvh var(--space-3) var(--space-3)
+src/shell.css: padding: env(safe-area-inset-top) max(1.25rem, env(safe-area-inset-right)) 0 max(1.25rem, env(safe-area-inset-left))
+src/shell.css: right: 0
+src/tiles/tiles.css: gap: 0.2rem
+src/tiles/tiles.css: gap: 0.35rem
+src/tiles/tiles.css: gap: var(--space-1) 0.3rem
+src/tiles/tiles.css: letter-spacing: 0.04em
+src/tiles/tiles.css: line-height: 1.375rem
+src/tiles/tiles.css: margin-block: -0.4375rem
+src/tiles/tiles.css: margin-left: 0
+src/tiles/tiles.css: margin-right: auto
+src/tiles/tiles.css: margin: -0.6875rem -0.6rem -0.6875rem 0
+src/tiles/tiles.css: opacity: 0.5
+src/tiles/tiles.css: padding-right: calc(1.65rem + var(--space-3))
+src/tiles/tiles.css: padding-right: calc(2.15rem + var(--space-3))
+src/tiles/tiles.css: padding: 0 0.45rem
+src/tiles/tiles.css: right: 0

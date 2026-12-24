@@ -1,10 +1,12 @@
 // A call's details, shared by the dashboard's Activity card and the
 // Activity page (docs/ux.md: tapping a call opens its detail sheet). Only
 // what was measured is listed (#178): BER and RSSI for RF calls, which the
-// hotspot measures itself, packet loss for network calls; no empty rows.
+// hotspot measures itself, packet loss for network calls; no empty rows. An
+// M17 RF call's RSSI reads "Not reported": m17-gateway never measures it.
 import type { ReactNode } from 'react'
 import type { Call } from '../feed.ts'
-import { age, callBer, callDuration, callLoss, callMode, callNote, callRssi, callerHint, isActive } from '../format.ts'
+import { age, callBer, callDuration, callLoss, callMode, callNote, callRssi, callerHint, isActive, rssiNotReported } from '../format.ts'
+import { t } from '../i18n/index.ts'
 import { useClock } from '../prefs/display.ts'
 import { direction } from '../statusBar.ts'
 import { useNow } from '../ticker.ts'
@@ -68,6 +70,8 @@ export default function CallDetail({ call, live }: { call: Call; live: boolean }
   if (call.late_entry) rows.push(['Heard', 'From the middle (late entry): the start was missed, so the duration is short'])
   if (rf && call.ber_pct !== undefined) rows.push(['BER', callBer(call)])
   if (rf && call.rssi_dbm !== undefined) rows.push(['RSSI', callRssi(call)])
+  // M17 never reports RSSI (#275): said once, so it doesn't look missing.
+  else if (rssiNotReported(call)) rows.push(['RSSI', t('format.rssiNotReported')])
   if (!rf && call.loss_pct !== undefined) rows.push(['Packet loss', callLoss(call)])
   return (
     <>

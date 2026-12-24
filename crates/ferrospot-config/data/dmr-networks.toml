@@ -1,0 +1,781 @@
+# FerroSpot's DMR network presets (#636). Loaded and checked by
+# `ferrospot-config` (`dmr_presets.rs`); its tests refuse a broken file.
+#
+# Facts: fs-analyst's sourced list on #636 (2026-12-22), every entry read on
+# `checked` from its `sources`. Nothing comes from QSO One or any other app.
+# Left out for now: DMR+ (no server list owned by the network), DVSPh (its
+# hotspot server is unconfirmed) and VKDMR (#636 part 3, after a rig test).
+#
+# password: "user"           asked from the user;
+#           "shared"         one public value, filled in (`shared_password`,
+#                            a server's own value wins);
+#           "shared-or-user" the public value unless the user set their own.
+# id_rule:  "suffix" = the station's DMR ID, or the DMR ID + 01..99 (#622).
+# recommend: "spread" = one server in the station's country is recommended,
+#           several are picked by DMR ID modulo their number. Without it, only
+#           a single server in the country is (or `recommended`, the address
+#           the network itself names). A server's country is its `number`'s
+#           first three digits, looked up in the table each hotspot builds
+#           from its own user.csv (decision 113).
+# prefix:   the preferred dial prefix when the network isn't the first one (a
+#           team convention, decision 111); the hotspot takes the next free
+#           digit when it's in use.
+# detect_suffix / detect_hosts: how a stored address is matched to the
+#           preset, besides its servers' addresses and aliases.
+schema = 1
+
+[[network]]
+id = "brandmeister"
+name = "BrandMeister"
+short_name = "BM"
+description = "Worldwide network with masters in 35 countries."
+port = 62031
+password = "user"
+password_help = "Your Hotspot Security password from BrandMeister SelfCare, not your SelfCare login."
+docs_site = "BrandMeister SelfCare"
+docs_url = "https://brandmeister.network/"
+id_rule = "suffix"
+recommend = "spread"
+prefix = 2
+detect_suffix = [".master.brandmeister.network"]
+checked = "2026-12-22"
+sources = ["https://api.brandmeister.network/v2/master", "https://help.brandmeister.network/dashboard/hotspot-security/", "https://help.brandmeister.network/hotspots/connecting-hotspots/pi-star-mmdvm/"]
+
+  [[network.server]]
+  label = "Greece 2022"
+  address = "2022.master.brandmeister.network"
+  number = 2022
+  aliases = ["185.4.134.95"]
+  [[network.server]]
+  label = "Netherlands 2041"
+  address = "2041.master.brandmeister.network"
+  number = 2041
+  aliases = ["44.137.42.20"]
+  [[network.server]]
+  label = "Belgium 2061"
+  address = "2061.master.brandmeister.network"
+  number = 2061
+  aliases = ["194.146.121.130"]
+  [[network.server]]
+  label = "France 2081"
+  address = "2081.master.brandmeister.network"
+  number = 2081
+  aliases = ["54.38.172.68"]
+  [[network.server]]
+  label = "France 2082"
+  address = "2082.master.brandmeister.network"
+  number = 2082
+  aliases = ["217.182.129.131"]
+  [[network.server]]
+  label = "Spain 2141"
+  address = "2141.master.brandmeister.network"
+  number = 2141
+  aliases = ["84.232.5.113"]
+  [[network.server]]
+  label = "Hungary 2162"
+  address = "2162.master.brandmeister.network"
+  number = 2162
+  aliases = ["185.187.75.192"]
+  [[network.server]]
+  label = "Italy 2222"
+  address = "2222.master.brandmeister.network"
+  number = 2222
+  aliases = ["31.14.134.183"]
+  [[network.server]]
+  label = "Romania 2262"
+  address = "2262.master.brandmeister.network"
+  number = 2262
+  aliases = ["94.176.6.38"]
+  [[network.server]]
+  label = "Switzerland 2282"
+  address = "2282.master.brandmeister.network"
+  number = 2282
+  aliases = ["185.46.59.78"]
+  [[network.server]]
+  label = "Czech Republic 2302"
+  address = "2302.master.brandmeister.network"
+  number = 2302
+  aliases = ["80.250.21.206"]
+  [[network.server]]
+  label = "Austria 2322"
+  address = "2322.master.brandmeister.network"
+  number = 2322
+  aliases = ["62.171.130.35"]
+  [[network.server]]
+  label = "United Kingdom 2341"
+  address = "2341.master.brandmeister.network"
+  number = 2341
+  aliases = ["51.68.220.36"]
+  [[network.server]]
+  label = "Denmark 2382"
+  address = "2382.master.brandmeister.network"
+  number = 2382
+  aliases = ["185.51.76.16"]
+  [[network.server]]
+  label = "Sweden 2402"
+  address = "2402.master.brandmeister.network"
+  number = 2402
+  aliases = ["44.5.24.178"]
+  [[network.server]]
+  label = "Norway 2421"
+  address = "2421.master.brandmeister.network"
+  number = 2421
+  aliases = ["80.89.46.242"]
+  [[network.server]]
+  label = "Finland 2441"
+  address = "2441.master.brandmeister.network"
+  number = 2441
+  aliases = ["85.188.1.107"]
+  [[network.server]]
+  label = "Russia 2502"
+  address = "2502.master.brandmeister.network"
+  number = 2502
+  aliases = ["44.32.144.132"]
+  [[network.server]]
+  label = "Russia 2503"
+  address = "2503.master.brandmeister.network"
+  number = 2503
+  aliases = ["164.215.71.108"]
+  [[network.server]]
+  label = "Poland 2602"
+  address = "2602.master.brandmeister.network"
+  number = 2602
+  aliases = ["195.26.76.59"]
+  [[network.server]]
+  label = "Germany 2621"
+  address = "2621.master.brandmeister.network"
+  number = 2621
+  aliases = ["87.106.126.49"]
+  [[network.server]]
+  label = "Germany 2622"
+  address = "2622.master.brandmeister.network"
+  number = 2622
+  aliases = ["178.238.234.72"]
+  [[network.server]]
+  label = "Portugal 2682"
+  address = "2682.master.brandmeister.network"
+  number = 2682
+  aliases = ["193.137.237.12"]
+  [[network.server]]
+  label = "Ireland 2721"
+  address = "2721.master.brandmeister.network"
+  number = 2721
+  aliases = ["44.155.254.5"]
+  [[network.server]]
+  label = "Bulgaria 2841"
+  address = "2841.master.brandmeister.network"
+  number = 2841
+  aliases = ["44.31.90.2"]
+  [[network.server]]
+  label = "Slovenia 2931"
+  address = "2931.master.brandmeister.network"
+  number = 2931
+  aliases = ["46.54.227.93"]
+  [[network.server]]
+  label = "Canada 3021"
+  address = "3021.master.brandmeister.network"
+  number = 3021
+  aliases = ["158.69.203.89"]
+  [[network.server]]
+  label = "United States 3102"
+  address = "3102.master.brandmeister.network"
+  number = 3102
+  aliases = ["74.91.114.19"]
+  [[network.server]]
+  label = "United States 3103"
+  address = "3103.master.brandmeister.network"
+  number = 3103
+  aliases = ["74.91.118.251"]
+  [[network.server]]
+  label = "United States 3104"
+  address = "3104.master.brandmeister.network"
+  number = 3104
+  aliases = ["162.248.88.117"]
+  [[network.server]]
+  label = "Mexico 3341"
+  address = "3341.master.brandmeister.network"
+  number = 3341
+  aliases = ["72.1.241.232"]
+  [[network.server]]
+  label = "Israel 4251"
+  address = "4251.master.brandmeister.network"
+  number = 4251
+  aliases = ["31.154.7.7"]
+  [[network.server]]
+  label = "South Korea 4501"
+  address = "4501.master.brandmeister.network"
+  number = 4501
+  aliases = ["211.60.41.188"]
+  [[network.server]]
+  label = "China 4602"
+  address = "4602.master.brandmeister.network"
+  number = 4602
+  aliases = ["43.129.83.124"]
+  [[network.server]]
+  label = "Malaysia 5021"
+  address = "5021.master.brandmeister.network"
+  number = 5021
+  aliases = ["103.197.58.171"]
+  [[network.server]]
+  label = "Australia 5051"
+  address = "5051.master.brandmeister.network"
+  number = 5051
+  aliases = ["103.230.158.71"]
+  [[network.server]]
+  label = "Philippines 5151"
+  address = "5151.master.brandmeister.network"
+  number = 5151
+  aliases = ["120.89.61.77"]
+  [[network.server]]
+  label = "South Africa 6551"
+  address = "6551.master.brandmeister.network"
+  number = 6551
+  aliases = ["154.66.196.131"]
+  [[network.server]]
+  label = "Brazil 7242"
+  address = "7242.master.brandmeister.network"
+  number = 7242
+  aliases = ["69.62.93.116"]
+  [[network.server]]
+  label = "Chile 7301"
+  address = "7301.master.brandmeister.network"
+  number = 7301
+  aliases = ["170.239.84.17"]
+
+[[network]]
+id = "tgif"
+name = "TGIF Network"
+short_name = "TGIF"
+description = "Worldwide network run from a single server."
+port = 62031
+password = "user"
+password_help = "Your Hotspot Security Key from TGIF Self-Care (User Security), not your website password."
+docs_site = "TGIF Self-Care"
+docs_url = "https://tgif.network/"
+id_rule = "suffix"
+prefix = 5
+detect_hosts = ["tgif.network"]
+checked = "2026-12-22"
+sources = ["https://prime.tgif.network/help_openspot.php", "https://tgif.network/help_dmrgateway.php", "https://tgif.network/help_hotspot_setup.php"]
+
+  [[network.server]]
+  label = "TGIF"
+  address = "tgif.network"
+
+[[network]]
+id = "hamthings"
+name = "HamThings"
+short_name = "HamThings"
+description = "Italian-run network joining DMR, D-STAR, C4FM and analog."
+port = 62031
+password = "shared-or-user"
+shared_password = "passw0rd"
+password_help = "Only if you set a password for this node on hamthings.it; otherwise leave it as it is."
+docs_site = "HamThings"
+docs_url = "https://hamthings.it/wiki.html#dmr-mmdvm"
+id_rule = "suffix"
+recommended = "2221.master.hamthings.it"
+prefix = 8
+detect_suffix = [".master.hamthings.it"]
+checked = "2026-12-22"
+sources = ["https://hamthings.it/masters.html", "https://hamthings.it/wiki.html#dmr-mmdvm"]
+
+  [[network.server]]
+  label = "Germany 2621"
+  address = "2621.master.hamthings.it"
+  number = 2621
+  aliases = ["82.165.190.163"]
+  [[network.server]]
+  label = "Italy 2221"
+  address = "2221.master.hamthings.it"
+  number = 2221
+  aliases = ["80.211.139.6"]
+  [[network.server]]
+  label = "Italy 2222"
+  address = "2222.master.hamthings.it"
+  number = 2222
+  aliases = ["93.186.255.121"]
+  [[network.server]]
+  label = "United States 3101"
+  address = "3101.master.hamthings.it"
+  number = 3101
+  aliases = ["212.227.239.240"]
+
+[[network]]
+id = "systemx"
+name = "System X"
+short_name = "SystemX"
+description = "FreeSTAR's network: UK, Europe, the Americas, New Zealand."
+port = 62031
+password = "shared"
+shared_password = "passw0rd"
+docs_site = "FreeSTAR"
+docs_url = "https://freestar.network/systemx-dmr/"
+id_rule = "suffix"
+prefix = 4
+checked = "2026-12-22"
+sources = ["https://freestar.network/systemx-dmr/", "https://europe.freestar.network/dashboard/index.php?p=wwservers"]
+
+  [[network.server]]
+  label = "California"
+  address = "california.freestar.network"
+  number = 3106
+  [[network.server]]
+  label = "CQ-UK (legacy server)"
+  address = "dmr.cq-uk.uk"
+  number = 2351
+  shared_password = "cqukdmr"
+  [[network.server]]
+  label = "England (Apollo)"
+  address = "apollo.dmr.uk.pe"
+  number = 2353
+  [[network.server]]
+  label = "Europe"
+  address = "europe.freestar.network"
+  number = 2040
+  [[network.server]]
+  label = "Greece"
+  address = "gr.freestar.network"
+  number = 2020
+  [[network.server]]
+  label = "Mexico"
+  address = "mx.freestar.network"
+  number = 3340
+  [[network.server]]
+  label = "New Zealand"
+  address = "nzdmr.freestar.network"
+  number = 5301
+  [[network.server]]
+  label = "Ohio"
+  address = "digital.irn.radio"
+  number = 3139
+  [[network.server]]
+  label = "Scotland"
+  address = "scotland.cq-uk.uk"
+  number = 2355
+  [[network.server]]
+  label = "Spain"
+  address = "es.freestar.network"
+  number = 2140
+  [[network.server]]
+  label = "United Kingdom"
+  address = "dmr.freestar.network"
+  number = 2342
+  [[network.server]]
+  label = "United States"
+  address = "usa.freestar.network"
+  number = 3180
+
+[[network]]
+id = "amcomm"
+name = "AmComm"
+short_name = "AmComm"
+description = "US network of ten regional servers; no sign-up."
+port = 62031
+password = "shared"
+shared_password = "Passw0rd"
+docs_site = "AmComm Wiki"
+docs_url = "https://wiki.amcomm.network/en/eget-connected"
+id_rule = "suffix"
+prefix = 8
+detect_suffix = [".amcomm.network"]
+checked = "2026-12-22"
+sources = ["https://amcomm.network/dashboards", "https://wiki.amcomm.network/en/servers", "https://wiki.amcomm.network/en/pi-star", "https://www.pistar.uk/downloads/DMR_Hosts.txt (shared password only)"]
+
+  [[network.server]]
+  label = "Alabama 3101"
+  address = "3101.amcomm.network"
+  number = 3101
+  [[network.server]]
+  label = "Arkansas 31051"
+  address = "31051.amcomm.network"
+  number = 31051
+  [[network.server]]
+  label = "Georgia (Atlanta) 3102"
+  address = "3102.amcomm.network"
+  number = 3102
+  [[network.server]]
+  label = "Illinois (Chicago) 3103"
+  address = "3103.amcomm.network"
+  number = 3103
+  [[network.server]]
+  label = "Texas (Dallas) 3104"
+  address = "3104.amcomm.network"
+  number = 3104
+  [[network.server]]
+  label = "Los Angeles 3105"
+  address = "3105.amcomm.network"
+  number = 3105
+  [[network.server]]
+  label = "Florida (Miami) 3106"
+  address = "3106.amcomm.network"
+  number = 3106
+  [[network.server]]
+  label = "New Jersey 3108"
+  address = "3108.amcomm.network"
+  number = 3108
+  [[network.server]]
+  label = "Washington DC 3109"
+  address = "3109.amcomm.network"
+  number = 3109
+  [[network.server]]
+  label = "Washington (Seattle) 31010"
+  address = "31010.amcomm.network"
+  number = 31010
+
+[[network]]
+id = "adn"
+name = "ADN Systems"
+short_name = "ADN"
+description = "Open network with servers in 29 countries."
+port = 62031
+password = "shared-or-user"
+shared_password = "passw0rd"
+password_help = "Only if you set a hotspot password in ADN SelfCare; otherwise leave it as it is."
+docs_site = "ADN SelfCare"
+docs_url = "https://selfcare.adn.systems"
+id_rule = "suffix"
+prefix = 8
+detect_suffix = [".adn.systems"]
+checked = "2026-12-22"
+sources = ["https://adn.systems/api/status", "https://adn.systems/docs/pistar", "https://adn.systems/docs/selfcare", "http://3105.adn.systems/index.php?p=self"]
+
+  [[network.server]]
+  label = "Andorra 2131"
+  address = "2131.adn.systems"
+  number = 2131
+  [[network.server]]
+  label = "Belgium 2061"
+  address = "2061.adn.systems"
+  number = 2061
+  [[network.server]]
+  label = "Brazil 7241"
+  address = "7241.adn.systems"
+  number = 7241
+  [[network.server]]
+  label = "Bulgaria 2841"
+  address = "2841.adn.systems"
+  number = 2841
+  [[network.server]]
+  label = "Bulgaria 2842"
+  address = "2842.adn.systems"
+  number = 2842
+  [[network.server]]
+  label = "Chile 7301"
+  address = "7301.adn.systems"
+  number = 7301
+  [[network.server]]
+  label = "Chile 7302"
+  address = "7302.adn.systems"
+  number = 7302
+  [[network.server]]
+  label = "Colombia 7321"
+  address = "7321.adn.systems"
+  number = 7321
+  [[network.server]]
+  label = "Costa Rica 7121"
+  address = "7121.adn.systems"
+  number = 7121
+  [[network.server]]
+  label = "Cuba 3681"
+  address = "3681.adn.systems"
+  number = 3681
+  [[network.server]]
+  label = "Dominican Republic 3701"
+  address = "3701.adn.systems"
+  number = 3701
+  [[network.server]]
+  label = "Ecuador 7401"
+  address = "7401.adn.systems"
+  number = 7401
+  [[network.server]]
+  label = "El Salvador 7061"
+  address = "7061.adn.systems"
+  number = 7061
+  [[network.server]]
+  label = "Estonia 2481"
+  address = "2481.adn.systems"
+  number = 2481
+  [[network.server]]
+  label = "France-Francophonie 2081"
+  address = "2081.adn.systems"
+  number = 2081
+  [[network.server]]
+  label = "France Digital 2082"
+  address = "2082.adn.systems"
+  number = 2082
+  [[network.server]]
+  label = "France Limousin 2087"
+  address = "2087.adn.systems"
+  number = 2087
+  [[network.server]]
+  label = "Greece 2021"
+  address = "2021.adn.systems"
+  number = 2021
+  [[network.server]]
+  label = "Greece Hellas Node 2022"
+  address = "2022.adn.systems"
+  number = 2022
+  [[network.server]]
+  label = "Italy 2221"
+  address = "2221.adn.systems"
+  number = 2221
+  [[network.server]]
+  label = "Italy Multi-Net 2224"
+  address = "2224.adn.systems"
+  number = 2224
+  [[network.server]]
+  label = "Italy Sardinia 2223"
+  address = "2223.adn.systems"
+  number = 2223
+  [[network.server]]
+  label = "Italy Sud 2222"
+  address = "2222.adn.systems"
+  number = 2222
+  [[network.server]]
+  label = "Macedonia 2941"
+  address = "2941.adn.systems"
+  number = 2941
+  [[network.server]]
+  label = "Mexico 3341"
+  address = "3341.adn.systems"
+  number = 3341
+  [[network.server]]
+  label = "Morocco 6041"
+  address = "6041.adn.systems"
+  number = 6041
+  [[network.server]]
+  label = "Nicaragua 7101"
+  address = "7101.adn.systems"
+  number = 7101
+  [[network.server]]
+  label = "Panama 7141"
+  address = "7141.adn.systems"
+  number = 7141
+  [[network.server]]
+  label = "Poland 2601"
+  address = "2601.adn.systems"
+  number = 2601
+  port = 55580
+  [[network.server]]
+  label = "Portugal 2681"
+  address = "2681.adn.systems"
+  number = 2681
+  [[network.server]]
+  label = "Reunion 6471"
+  address = "6471.adn.systems"
+  number = 6471
+  [[network.server]]
+  label = "Spain 2141"
+  address = "2141.adn.systems"
+  number = 2141
+  [[network.server]]
+  label = "Spain 2142"
+  address = "2142.adn.systems"
+  number = 2142
+  [[network.server]]
+  label = "Switzerland 2280"
+  address = "2280.adn.systems"
+  number = 2280
+  [[network.server]]
+  label = "Switzerland 2281"
+  address = "2281.adn.systems"
+  number = 2281
+  [[network.server]]
+  label = "Switzerland 2283"
+  address = "2283.adn.systems"
+  number = 2283
+  [[network.server]]
+  label = "Thailand 5201"
+  address = "5201.adn.systems"
+  number = 5201
+  [[network.server]]
+  label = "Turkey 2861"
+  address = "2861.adn.systems"
+  number = 2861
+  [[network.server]]
+  label = "USA Central 3103"
+  address = "3103.adn.systems"
+  number = 3103
+  [[network.server]]
+  label = "USA East 3102"
+  address = "3102.adn.systems"
+  number = 3102
+  [[network.server]]
+  label = "USA South 3104"
+  address = "3104.adn.systems"
+  number = 3104
+  [[network.server]]
+  label = "USA West 3105"
+  address = "3105.adn.systems"
+  number = 3105
+  [[network.server]]
+  label = "Venezuela 7341"
+  address = "7341.adn.systems"
+  number = 7341
+
+[[network]]
+id = "bctrbo"
+name = "BC-TRBO NextGen"
+short_name = "BC-TRBO"
+description = "British Columbia's repeater network. Needs a free account."
+port = 62031
+password = "user"
+password_help = "The password shown for this hotspot under My Hotspots on bctrbo.net."
+docs_site = "BC-TRBO My Hotspots"
+docs_url = "https://bctrbo.net/hotspots"
+id_rule = "suffix"
+prefix = 8
+detect_hosts = ["hs1.bctrbo.net"]
+checked = "2026-12-22"
+sources = ["https://bctrbo.net/docs", "https://bctrbo.net/hotspots", "https://bctrbo.net/about"]
+
+  [[network.server]]
+  label = "BC-TRBO"
+  address = "hs1.bctrbo.net"
+
+[[network]]
+id = "freedmr"
+name = "FreeDMR"
+short_name = "FreeDMR"
+description = "Open network of volunteer-run servers in about 18 countries."
+port = 62031
+password = "shared"
+shared_password = "passw0rd"
+docs_site = "FreeDMR"
+docs_url = "https://www.freedmr.uk/index.php/pi-star-settings-for-hotspots/"
+id_rule = "suffix"
+prefix = 8
+checked = "2026-12-22"
+sources = ["https://www.freedmr.uk/index.php/freedmr-hosts/ (list generated 2026-09-28)", "https://www.freedmr.uk/index.php/mmdvm-hotspot/", "https://www.freedmr.uk/index.php/pi-star-settings-for-hotspots/"]
+
+  [[network.server]]
+  label = "Australia-OZ-DMR 5052"
+  address = "australia.oz-dmr.network"
+  number = 5052
+  [[network.server]]
+  label = "Australia-3 5053"
+  address = "hot.vkfreedmr.org"
+  number = 5053
+  [[network.server]]
+  label = "Australia-VK44 5054"
+  address = "srv-dmr1.vk44.net"
+  number = 5054
+  [[network.server]]
+  label = "Bulgaria 2841"
+  address = "fdmrbg.ddns.net"
+  number = 2841
+  [[network.server]]
+  label = "Brasil 7242"
+  address = "freedmr.network365.com.br"
+  number = 7242
+  [[network.server]]
+  label = "EU 2349"
+  address = "freedmreu.gb7fr.org.uk"
+  number = 2349
+  [[network.server]]
+  label = "France 2082"
+  address = "alpes-grenoble.ovh"
+  number = 2082
+  [[network.server]]
+  label = "Germany 2621"
+  address = "178.254.30.151"
+  number = 2621
+  [[network.server]]
+  label = "Greece 2021"
+  address = "dmr.freedmr.gr"
+  number = 2021
+  [[network.server]]
+  label = "Italy 2221"
+  address = "hotspots.freedmr.it"
+  number = 2221
+  shared_password = "PASSWORD"
+  [[network.server]]
+  label = "Italy-Calabria 2226"
+  address = "freedmr.italynetwork.org"
+  number = 2226
+  [[network.server]]
+  label = "Italy-Sicily-1 2223"
+  address = "freedmrsicily1.duckdns.org"
+  number = 2223
+  [[network.server]]
+  label = "Macedonia 2941"
+  address = "free.dmr.net.mk"
+  number = 2941
+  [[network.server]]
+  label = "Maroc 6041"
+  address = "free.dmr-maroc.com"
+  number = 6041
+  [[network.server]]
+  label = "Mexico 3343"
+  address = "freedmr.xe1e.net"
+  number = 3343
+  [[network.server]]
+  label = "New Zealand 5301"
+  address = "freedmr.dvnz.nz"
+  number = 5301
+  [[network.server]]
+  label = "Nicaragua 7102"
+  address = "bridge.gremnic.org"
+  number = 7102
+  [[network.server]]
+  label = "Norway 2421"
+  address = "norway.freedmr.no"
+  number = 2421
+  [[network.server]]
+  label = "Reunion Island 6472"
+  address = "vmi946983.contaboserver.net"
+  number = 6472
+  [[network.server]]
+  label = "Sardinia 2224"
+  address = "freedmr-sardegna.ns0.it"
+  number = 2224
+  [[network.server]]
+  label = "Sweden 2401"
+  address = "2401.freedmrsweden.se"
+  number = 2401
+  [[network.server]]
+  label = "Turkey 2861"
+  address = "dashboard.tracadana.org.tr"
+  number = 2861
+  [[network.server]]
+  label = "United Kingdom 2341"
+  address = "hotspot.uk.freedmr.link"
+  number = 2341
+  [[network.server]]
+  label = "United Kingdom-CYMRU 2342"
+  address = "cy.freedmr.cymru"
+  number = 2342
+  [[network.server]]
+  label = "United Kingdom-OZ-DMR 2343"
+  address = "england.oz-dmr.network"
+  number = 2343
+  [[network.server]]
+  label = "United Kingdom-Scotland 2345"
+  address = "freedmr.m0xfn.radio"
+  number = 2345
+  [[network.server]]
+  label = "USA-New England 3102"
+  address = "155.138.154.33"
+  number = 3102
+  [[network.server]]
+  label = "USA-San Francisco 3103"
+  address = "us-sf.freedmr.cc"
+  number = 3103
+  [[network.server]]
+  label = "USA-South East 3104"
+  address = "usasoutheast.net"
+  number = 3104
+  [[network.server]]
+  label = "USA-Central 3105"
+  address = "usacentral.ddns.net"
+  number = 3105
+  [[network.server]]
+  label = "USA-Los Angeles 3107"
+  address = "socal-freedmr.ddns.net"
+  number = 3107
+  [[network.server]]
+  label = "USA-Florida 3109"
+  address = "freedmr.dvswitch.org"
+  number = 3109
+

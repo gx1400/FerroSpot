@@ -5,7 +5,7 @@
 import { Suspense } from 'react'
 import { lazyPage } from '../../chunk.ts'
 import { t } from '../../i18n/index.ts'
-import type { SectionProps } from '../Fields.tsx'
+import { SectionHeading, type SectionProps } from '../Fields.tsx'
 
 const StartupPicker = lazyPage(() => import('./StartupPicker.tsx'))
 
@@ -15,7 +15,7 @@ export default function StartupSection(props: SectionProps) {
     <Suspense
       fallback={
         <section className="cfg-section" aria-label={section.title ? t(section.title) : undefined}>
-          {section.title && <h2>{t(section.title)}</h2>}
+          {section.title && <SectionHeading>{t(section.title)}</SectionHeading>}
           <p className="detail">{t('settings.ysfPick.loading')}</p>
         </section>
       }

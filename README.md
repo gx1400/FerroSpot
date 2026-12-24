@@ -119,7 +119,9 @@ podman run -d --network host \
 
 `ferrospot-sim` (decision 8, layer 1) then publishes realistic DMR and YSF traffic
 (`FSP_SIM_SEED` picks the pattern, `FSP_SIM_SPEED` speeds it up; call durations scale with it;
-`FSP_SIM_SCENARIO=network-auth-failure` or `modem-fault` adds a fault)
+`FSP_SIM_SCENARIO=network-auth-failure` or `modem-fault` adds a fault, and `m17` simulates an
+M17 SX1255 hotspot instead: pair that one with `examples/sx1255.toml`, since with the null-modem
+config the feed ignores m17-gateway's traffic)
 (calls, modem state, RSSI/BER, YSF reflector link) on the embedded broker, and
 the dashboard's live feed picks it up. The same tool replays and validates captures:
 
@@ -226,7 +228,11 @@ which come from fixed-size buffers in the G4KLX programs:
 **Station identification.** `[station.cw_id]` makes the modem send the
 callsign in Morse code while the hotspot is idle (`enabled`, `interval_min`,
 `callsign`); most licences require a transmitting station to identify, usually
-at least every 10 minutes. The example config turns it on. A config written
+at least every 10 minutes. With a serial modem and the embedded broker, on a
+busy channel FerroSpot sends it between calls instead, and where there is no
+gap it makes one: once per interval new calls are held off for about 15 s
+while the ID goes out, and a call still on air at the limit is cut for it.
+The example config turns it on. A config written
 before this setting existed keeps CW ID off, as before, and the dashboard's
 Configuration row says "Needs attention: Station identification is off"
 until you set `enabled = true` (decision 34). `[dmr.beacons]` adds DMR
@@ -300,9 +306,10 @@ until its first download, a minute after it starts. Sources and checks:
 --lookup-dmr-id 3212661 W1AW` looks entries up by hand.
 
 **Talkgroup names on a Nextion.** With DMR on and a Nextion on screen layout
-3, FerroSpot downloads BrandMeister's talkgroup names once a week to
-`/data/hostfiles/groups.txt`, which the screen shows next to the number
-(#219). `[hostfiles.talkgroups]` has `enabled` (default `true`) and `url`
+3 or an enabled BrandMeister network, FerroSpot downloads BrandMeister's
+talkgroup names once a week to `/data/hostfiles/groups.txt`, which the
+screen shows next to the number (#219) and the server hands to the web
+(#603). `[hostfiles.talkgroups]` has `enabled` (default `true`) and `url`
 (default `https://api.brandmeister.network/v2/talkgroup`); see
 [docs/hostfiles.md](docs/hostfiles.md).
 
@@ -323,11 +330,10 @@ url = "https://api.github.com/repos/gx1400/FerroSpot"     # the default; a fork'
 
 The page doesn't install anything; updates arrive through Podman's
 auto-update or a pull ([quick start](docs/quick-start.md), step 8). The
-shipped quadlet doesn't turn auto-update on: add `AutoUpdate=registry` to your
-drop-in and enable `podman-auto-update.timer`, as the test beds do
-([host prep](docs/host-prep.md), step 7).
-[#190](https://github.com/gx1400/FerroSpot/issues/190) (*planned*) will make
-updates automatic.
+shipped quadlet is marked for auto-update and has a health check, so once
+`podman-auto-update.timer` is enabled ([host prep](docs/host-prep.md),
+step 7), each new image is pulled and rolled back if the new container
+doesn't turn healthy (#190; rollback not yet tried on hardware).
 
 Control characters are refused everywhere. A `#` is safe in a password: the G4KLX
 programs treat it as the start of a comment, so FerroSpot puts such values in
@@ -539,15 +545,24 @@ read-only. Environment overrides:
 |---|---|---|
 | `FSP_MQTT_BIND` | `127.0.0.1` | Listen address. A specific LAN IP adds a listener beside loopback; `0.0.0.0` listens everywhere. |
 | `FSP_MQTT_PORT` | `1883` | Listen port (change it if the host already runs a broker). |
-| `FSP_MQTT_ALLOW_ANONYMOUS` | `true` | Set `false` to require a login. |
+| `FSP_MQTT_ALLOW_ANONYMOUS` | `true` on loopback, `false` beyond it | Whether clients may read without a login. `true` with a LAN bind is the override that restores anonymous read (the broker logs a warning). |
 | `FSP_MQTT_ACL_FILE` | built-in read-only ACL | Your Mosquitto ACL, replacing the default. |
 | `FSP_MQTT_PASSWORD_FILE` | none | Your users, in `mosquitto_passwd` format. |
 
 `fsp-internal` is always added to the password file and appended to the ACL
 with full access, so a custom ACL can't lock out the hotspot's services and no
-other user can take over that name. If you bind beyond loopback, securing the
-broker (users, ACL) is up to you: without a login, anyone who can reach the port
-can read telemetry and logs (the broker logs a warning), though not publish.
+other user can take over that name. The hotspot's own services (the web UI's
+feed, MMDVM-Host, the display, the gateways) always log in with generated
+accounts, so a login requirement never locks them out.
+
+When `FSP_MQTT_BIND` is anything but `127.0.0.1`, `::1` or `localhost`, the
+broker requires a login (#594, SR-9): add your readers' users with
+`FSP_MQTT_PASSWORD_FILE` (until you do, the broker logs that only the
+hotspot's own services can connect). Setting `FSP_MQTT_ALLOW_ANONYMOUS=true`
+brings back anonymous read. Then anyone who can reach the port can read
+telemetry and logs, though not publish, and the broker logs a warning at every
+start. [Upgrade notes](docs/upgrade-notes.md) has the details for an existing
+install.
 
 MMDVM-Host and the gateways wait up to `FSP_BROKER_WAIT` seconds (default 15)
 for the broker in their config before they start: they connect only once, so a

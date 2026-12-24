@@ -148,6 +148,8 @@ struct FakePort {
 pub(super) struct Log {
     pub speeds: Vec<u32>,
     delivered: usize,
+    /// The next open panics (#517).
+    panic_next: bool,
 }
 
 impl Port for FakePort {
@@ -197,6 +199,9 @@ impl Opener for Script {
         if let Mode::Fails(why) = self.mode {
             return Err(why);
         }
+        // Taken before the panic, so the log's lock isn't poisoned.
+        let panics = std::mem::take(&mut self.log.lock().unwrap().panic_next);
+        assert!(!panics, "the fake port panicked (expected by this test)");
         let (script, inbox) = (self.clone(), VecDeque::new());
         Ok(Box::new(FakePort {
             script,
@@ -594,10 +599,12 @@ async fn lists_the_ports_and_probes_one() {
 async fn refuses_what_it_must_not_open() {
     let bed = Bed::new("modem-refuse", true, true).await;
     // Under s6 with no state to read, MMDVM-Host counts as running.
-    let in_use: Vec<_> = (bed.ports().await["ports"].as_array().unwrap().iter())
-        .map(|p| p["in_use"].as_bool().unwrap())
+    let ports = bed.ports().await;
+    let in_use: Vec<_> = (ports["ports"].as_array().unwrap().iter())
+        .map(|p| (p["in_use"].as_bool().unwrap(), p["reason"].as_str()))
         .collect();
-    assert_eq!(in_use, [true, true, false, true]);
+    let (held, gps) = ((true, Some("in_use")), (true, Some("assigned")));
+    assert_eq!(in_use, [held, held, (false, None), gps]);
     let refusals = [
         (bed.port("ttyAMA0"), StatusCode::CONFLICT, "in_use"),
         (bed.port("serial0"), StatusCode::CONFLICT, "in_use"),
@@ -643,12 +650,120 @@ async fn refuses_what_it_must_not_open() {
     drop(bed.t);
 }
 
+/// Each port's reason in the list, and each probe's refusal code and words.
+async fn refused_everywhere(bed: &Bed, code: &str, words: &str) {
+    let ports = bed.ports().await;
+    for port in ports["ports"].as_array().unwrap() {
+        assert_eq!(
+            (&port["in_use"], &port["reason"]),
+            (&json!(true), &json!(code))
+        );
+    }
+    for port in ["ttyACM0", "ttyUSB0", "serial0"] {
+        let (status, body) = bed.probe(&bed.port(port)).await;
+        let want = json!({ "code": code, "error": words });
+        assert_eq!((status, body), (StatusCode::CONFLICT, want), "{port}");
+    }
+}
+
+/// While MMDVM-Host may be up, a modem port that can't be read from the
+/// render refuses every port and opens none (#516).
+#[tokio::test]
+async fn an_unknown_modem_port_refuses_every_port() {
+    let bed = Bed::new("modem-unknown", true, false).await;
+    let ini = bed.t.paths.rendered_dir.join("MMDVM-Host.ini");
+    std::fs::remove_file(&ini).unwrap();
+    let words = http::MODEM_PORT_UNKNOWN;
+    refused_everywhere(&bed, "modem_port_unknown", words).await;
+    // Unreadable, to root too: a directory in its place.
+    std::fs::create_dir(&ini).unwrap();
+    refused_everywhere(&bed, "modem_port_unknown", words).await;
+    assert_eq!(bed.probed(), [0u32; 0]);
+}
+
+/// A config file that isn't TOML refuses every port, in its own words, not
+/// the screen and GPS ones (#516).
+#[tokio::test]
+async fn an_unreadable_config_refuses_every_port_in_its_own_words() {
+    let bed = Bed::new("modem-config", false, false).await;
+    std::fs::write(&bed.t.paths.config, "not toml").unwrap();
+    refused_everywhere(&bed, "config_unreadable", http::CONFIG_UNREADABLE).await;
+    assert_eq!(bed.probed(), [0u32; 0]);
+}
+
+fn assert_failed(status: StatusCode, body: &Value, words: &str) {
+    let want = json!({ "code": "failed", "error": words });
+    assert_eq!((status, body), (StatusCode::INTERNAL_SERVER_ERROR, &want));
+}
+
+/// A probe whose task panics is a `500` and a log line, not a `200`; the
+/// serial lock is free again afterwards (#517).
+#[tokio::test]
+async fn a_panicking_probe_is_500() {
+    crate::app::security_tests::capture_logs();
+    let bed = Bed::new("modem-panic", false, false).await;
+    bed.script.log.lock().unwrap().panic_next = true;
+    let (status, body) = bed.probe(&bed.port("ttyACM0")).await;
+    assert_failed(status, &body, http::PROBE_FAILED);
+    let logs = crate::app::security_tests::take_logs();
+    let line = "the modem probe's task panicked route=\"/api/v1/modem/probe\"";
+    assert!(logs.contains("ERROR") && logs.contains(line), "{logs}");
+    assert!(
+        !logs.contains("ttyACM0") && !logs.contains("expected"),
+        "{logs}"
+    );
+    // Not refused as busy: the lock went with the panic.
+    assert_eq!(bed.probe(&bed.port("ttyACM0")).await.0, StatusCode::OK);
+}
+
+/// A port list whose task panics is a `500`, not an empty list (#517).
+#[tokio::test]
+async fn a_panicking_port_list_is_500() {
+    crate::app::security_tests::capture_logs();
+    let t = crate::apply::tests::TempLayout::new("modem-list-panic");
+    let state = State::new(
+        t.paths.clone(),
+        Arc::new(crate::apply::tests::Recorder::default()),
+    );
+    let res = http::list_with(&state, |_, _| {
+        panic!("listing panicked (expected by this test)")
+    })
+    .await;
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_failed(status, &body, http::LIST_FAILED);
+    let logs = crate::app::security_tests::take_logs();
+    assert!(
+        logs.contains("the modem probe's task panicked route=\"/api/v1/modem/ports\""),
+        "{logs}"
+    );
+}
+
+/// A task cancelled as the server shuts down is a `500` too.
+#[tokio::test]
+async fn a_cancelled_task_is_500() {
+    crate::app::security_tests::capture_logs();
+    let task = tokio::spawn(std::future::pending::<()>());
+    task.abort();
+    let cancelled = task.await.unwrap_err();
+    let res = http::failed(http::PROBE_PATH, &cancelled, http::PROBE_FAILED);
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let logs = crate::app::security_tests::take_logs();
+    assert!(
+        logs.contains("the modem probe's task was cancelled"),
+        "{logs}"
+    );
+}
+
 /// The web app's copies of the server's words: the demo answers with them,
 /// and the plain-language test checks them.
 #[test]
 fn the_web_app_has_the_servers_words() {
     let demo = include_str!("../../../../web/src/demo/modem.ts");
-    for words in [http::IN_USE, http::ASSIGNED, http::CHOOSE_PORT, NO_ANSWER] {
+    let refusals = [http::IN_USE, http::ASSIGNED, http::CHOOSE_PORT];
+    let unknown = [http::MODEM_PORT_UNKNOWN, http::CONFIG_UNREADABLE];
+    for words in refusals.into_iter().chain(unknown).chain([NO_ANSWER]) {
         assert!(demo.contains(words), "{words}");
     }
     let checked = include_str!("../../../../web/src/modem/api.test.ts");
@@ -660,8 +775,9 @@ fn the_web_app_has_the_servers_words() {
     let reasons = reasons
         .into_iter()
         .chain([Unavailable::InUse, Unavailable::Io]);
-    let words = [UNKNOWN_PROTOCOL, http::BUSY]
+    let words = [UNKNOWN_PROTOCOL, http::BUSY, http::LIST_FAILED]
         .into_iter()
+        .chain([http::PROBE_FAILED])
         .chain(reasons.map(Unavailable::message));
     for words in words {
         assert!(checked.contains(words), "{words}");

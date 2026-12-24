@@ -131,8 +131,3 @@ export const PROFILES = [
   { name: 'Club net', detail: 'YSF, linked to DEMO-REFLECTOR', active: false },
 ]
 
-export const STEPS = ['Station', 'Modem', 'Modes & network', 'Review'] as const
-
-/** A callsign as the wizard accepts it: 3–8 letters and digits with a digit. */
-export const validCallsign = (s: string) => /^(?=.*\d)[A-Z0-9]{3,8}$/i.test(s.trim())
-

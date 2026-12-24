@@ -75,6 +75,10 @@ describe('Logs page', () => {
   it('shows the history, then new lines, info and up by default', () => {
     open()
     expect(screen.getByRole('heading', { level: 1, name: 'Logs' })).toBeInTheDocument()
+    // The only line under the h1 is the privacy fact (#575).
+    expect(screen.getByTestId('page-system-logs').querySelector('.page-summary')).toHaveTextContent(
+      /^Passwords and keys are hidden before a line leaves the hotspot\.$/,
+    )
     expect(screen.getByTestId('logs-state')).toHaveTextContent('Connecting')
     expect(screen.getByText('Loading the log…')).toBeInTheDocument()
     logStream().emit('snapshot', { status: {}, logs: HISTORY })
@@ -239,6 +243,22 @@ describe('Logs page', () => {
     expect(screen.getByTestId('logs-count')).toHaveTextContent("Times in this device's time zone.")
     fireEvent.click(screen.getByRole('button', { name: 'Change the time zone in Display settings' }))
     expect(displaySheet.get()).toBe(true)
+  })
+
+  it('keeps what the hotspot holds behind the (i) next to Download, inline with Help text: Detailed (#575)', () => {
+    const footer = /The hotspot keeps the last 300 lines of each service, in memory only/
+    const { unmount } = open()
+    expect(screen.queryByText(footer)).toBeNull()
+    const actions = screen.getByTestId('logs-download').parentElement!
+    const tip = within(actions).getByRole('button', { name: 'About Download' })
+    expect(screen.getByTestId('logs-download').nextElementSibling).toContainElement(tip)
+    fireEvent.click(tip)
+    expect(within(actions).getByText(footer)).toBeInTheDocument()
+    unmount()
+    window.localStorage.setItem(DISPLAY_KEY, JSON.stringify({ zone: 'utc', help: 'detailed' }))
+    open()
+    expect(screen.getByText(footer)).toHaveClass('logs-end')
+    expect(screen.queryByRole('button', { name: 'About Download' })).toBeNull()
   })
 
   it('is a page of its own under System, with a link from there', async () => {

@@ -497,7 +497,9 @@ describe('Show the duck', () => {
     render(<DisplaySettings />)
     const box = screen.getByRole('checkbox', { name: 'Show the duck' })
     expect(box).toBeChecked()
-    expect(box).toHaveAccessibleDescription(/rubber-duck antenna/)
+    // What it does is behind the (i) (#572).
+    fireEvent.click(screen.getByRole('button', { name: 'About Show the duck' }))
+    expect(screen.getByText(/rubber-duck antenna/)).toBeInTheDocument()
     fireEvent.click(box)
     expect(window.localStorage.getItem(DUCK_KEY)).toBe('off')
     expect(box).not.toBeChecked()

@@ -12,13 +12,16 @@ use tracing_subscriber::EnvFilter;
 mod about;
 mod app;
 mod apply;
+mod aprs_is;
 mod auth;
+mod bm_api;
 mod capabilities;
 mod cw_id;
 mod dmrid;
 mod dstar;
 mod feed;
 mod gps;
+mod healthcheck;
 mod host;
 mod info;
 mod layout;
@@ -28,6 +31,7 @@ mod modem_probe;
 mod power;
 mod proxy;
 mod radio;
+mod setup_draft;
 mod stream;
 mod supervise;
 mod system;
@@ -124,6 +128,13 @@ struct Args {
     /// container (`podman exec ferrospot ferrospot --wait-idle 600`, #179).
     #[arg(long, value_name = "SECONDS")]
     wait_idle: Option<u64>,
+
+    /// Check the running server, then exit: 0 when it answers and, with a
+    /// serial modem configured, the modem is open; 1 otherwise (asks again
+    /// every second for up to 20 s). The container's health check
+    /// (`HealthCmd=` in `deploy/ferrospot.container`, #190).
+    #[arg(long)]
+    health_check: bool,
 
     /// Write `DStarGateway`'s D-Star host files into this directory from
     /// the reflector snapshot in the host-files directory, then exit. The
@@ -335,10 +346,15 @@ fn start_followers(state: &app::State) {
     gps::start(state);
     // The CW ID timer (decision 92): idle unless `[station.cw_id] enabled`.
     cw_id::start(state);
+    // The APRS-IS client (#236): idle unless `[aprs] enabled`.
+    aprs_is::start(state);
+    // The BrandMeister API key check (#508): idle without a key.
+    bm_api::start(state);
 }
 
 /// The modes that do one thing and exit instead of serving:
-/// `--render-only`, `--dstar-hosts`, `--wait-idle`, `--lookup-dmr-id`.
+/// `--render-only`, `--dstar-hosts`, `--wait-idle`, `--health-check`,
+/// `--lookup-dmr-id`.
 // coverage: ignore-start process wiring; each mode's function is tested on its own
 fn one_shot(args: &Args, paths: &apply::Paths) -> Option<anyhow::Result<()>> {
     if args.render_only {
@@ -354,6 +370,9 @@ fn one_shot(args: &Args, paths: &apply::Paths) -> Option<anyhow::Result<()>> {
             &mut std::io::stdout(),
         );
         std::process::exit(rc);
+    }
+    if args.health_check {
+        std::process::exit(healthcheck::run(args.listen, &mut std::io::stdout()));
     }
     if !args.lookup_dmr_id.is_empty() {
         return Some(dmrid::lookup_cli(

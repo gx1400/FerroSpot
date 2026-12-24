@@ -41,6 +41,30 @@ fn example_renders_expected_ini() {
 }
 
 #[test]
+fn the_example_is_receive_only_until_tx_is_tested() {
+    // Transmitting on the shield is untested (#278) and FerroSpot can't turn
+    // m17-gateway's transmitter off (#279), so the example a user copies
+    // links nothing and announces nothing (#502).
+    let config = example();
+    assert_eq!((config.m17.reflector, config.m17.module), (None, None));
+    assert!(!config.m17.announce_links);
+    assert!(!config.station.duplex);
+}
+
+#[test]
+fn a_linked_reflector_renders_its_name_module_and_announcements() {
+    let mut config = example();
+    config.m17.reflector = Some("M17-M17".into());
+    config.m17.module = Some("C".into());
+    config.m17.announce_links = true;
+    let ini = m17_gateway_ini(&config, &rt()).unwrap().unwrap();
+    assert!(
+        ini.contains("[Reflector]\nName=M17-M17\nModule=C\nAnnounceLinks=true\n"),
+        "{ini}"
+    );
+}
+
+#[test]
 fn sx1255_renders_m17_gateway_and_no_mmdvm_host() {
     let files = render_all(&example(), &rt()).unwrap();
     let names: Vec<_> = files.iter().map(|f| f.name).collect();

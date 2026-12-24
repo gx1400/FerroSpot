@@ -5,6 +5,7 @@
 // partial work.
 import { useId } from 'react'
 import { usePref } from '../prefs/store.ts'
+import { useSettingTip } from '../settingTip.tsx'
 import { t } from './index.ts'
 import { tRich } from './rich.tsx'
 import { AUTO_COVERAGE, LANGUAGES, languagePref, type LanguageChoice, type LanguageInfo } from './language.ts'
@@ -21,7 +22,9 @@ const percent = (coverage: number) =>
 export default function LanguageSetting({ languages = LANGUAGES }: { languages?: readonly LanguageInfo[] }) {
   const [choice, setChoice] = usePref(languagePref)
   const name = useId()
-  const hint = useId()
+  const legend = useId()
+  const label = t('display.language.legend')
+  const help = useSettingTip(label, t('display.language.hint', { threshold: percent(AUTO_COVERAGE) }))
   const pick = (code: LanguageChoice) => {
     // Picking remounts the app (LocaleRoot), this sheet included.
     keepFocus(choiceId(code))
@@ -32,8 +35,22 @@ export default function LanguageSetting({ languages = LANGUAGES }: { languages?:
     ...languages.map((l) => [l.code, l] as [string, LanguageInfo]),
   ]
   return (
-    <fieldset className="setting" data-testid="set-language" aria-describedby={hint}>
-      <legend>{t('display.language.legend')}</legend>
+    <fieldset
+      className="setting"
+      data-testid="set-language"
+      aria-labelledby={help.button ? legend : undefined}
+      aria-describedby={help.lineId}
+    >
+      <legend>
+        {help.button ? (
+          <span className="setting-label-row">
+            <span id={legend}>{label}</span>
+            {help.button}
+          </span>
+        ) : (
+          label
+        )}
+      </legend>
       <div className="setting-choices">
         {options.map(([code, lang]) => (
           <label key={code} className="choice">
@@ -61,9 +78,7 @@ export default function LanguageSetting({ languages = LANGUAGES }: { languages?:
           </label>
         ))}
       </div>
-      <p className="detail" id={hint}>
-        {t('display.language.hint', { threshold: percent(AUTO_COVERAGE) })}
-      </p>
+      {help.line}
     </fieldset>
   )
 }

@@ -58,7 +58,8 @@ describe('theme preference', () => {
     expect(nextThemePref('light')).toBe('dark')
     expect(nextThemePref('dark')).toBe('system')
     expect(['system', 'light', 'dark'].map((p) => themeLabel(parseThemePref(p)))).toEqual([
-      'System',
+      // Not "System": the app has a System section (#130).
+      'Auto',
       'Light',
       'Dark',
     ])

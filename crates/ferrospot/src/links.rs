@@ -5,7 +5,10 @@
 //! The routes are the same for every mode:
 //!
 //! - `GET /api/v1/links`: every provider's mode, what it can do on this
-//!   hotspot ([`Capabilities`]) and its link state.
+//!   hotspot ([`Capabilities`]) and its link state. `?watch=dmr` from a
+//!   signed-in client that has the DMR card open asks for `BrandMeister`'s
+//!   profile at most 30 s old (`profile.rs`, #509). A signed-in client also
+//!   gets the `BrandMeister` API key check (`bm_api.rs`, decision 116).
 //! - `POST /api/v1/links/{mode}` with a [`LinkRequest`]
 //!   (`{"action": "link", "target": "US-KCWide"}`, `{"action": "unlink"}`,
 //!   DMR with a `slot`): `202 Accepted` once the command is sent; the result
@@ -19,7 +22,10 @@
 //! no live command, e.g. M17). docs/architecture.md → *Link control* is the
 //! contract a new provider follows.
 //!
-//! Signed in only (`auth::policy::ROUTES`; the `links:control` scope with API
+//! `GET` is open to anonymous viewers while the anonymous view is on (#509,
+//! decision 98): the answer holds the link state and what the hotspot could
+//! change, no addresses or secrets, so a viewer gets it whole. A change is
+//! signed in only (`auth::policy::ROUTES`; the `links:control` scope with API
 //! keys, #183), never the anonymous view. While a call is on air on the mode a
 //! live command is refused with `409` and `"confirm_required": true` unless
 //! the request says `"confirm": true`: linking or unlinking then ends what
@@ -30,7 +36,7 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path, State as AxState};
+use axum::extract::{Path, Query, State as AxState};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -46,7 +52,7 @@ use crate::feed::{CommandError, Feed, Snapshot};
 mod dmr;
 mod dstar;
 mod m17;
-pub mod statics;
+pub mod profile;
 mod ysf;
 
 pub use dmr::{PARROT_ID, parrot_routes};
@@ -138,8 +144,10 @@ pub struct Context<'a> {
     /// Its text, for a provider that edits it ([`Plan::Config`]).
     pub config_text: &'a str,
     pub paths: &'a Paths,
-    /// `BrandMeister`'s static talkgroups, when read (`GET` only).
-    pub statics: Option<&'a statics::Statics>,
+    /// `BrandMeister`'s device profile, when read (`GET` only).
+    pub profile: Option<&'a profile::Profile>,
+    /// The `BrandMeister` API key check (decision 116), signed in only.
+    pub api_key: Option<&'a crate::bm_api::Report>,
 }
 
 impl Context<'_> {
@@ -242,7 +250,8 @@ fn entry(
     loaded: Option<&(Config, String)>,
     paths: &Paths,
     s: &Snapshot,
-    statics: Option<&statics::Statics>,
+    profile: Option<&profile::Profile>,
+    api_key: Option<&crate::bm_api::Report>,
 ) -> Value {
     let caps = match loaded {
         None => Capabilities::unavailable(NO_CONFIG),
@@ -254,7 +263,8 @@ fn entry(
             config,
             config_text: text,
             paths,
-            statics,
+            profile,
+            api_key,
         }),
     };
     json!({
@@ -265,14 +275,47 @@ fn entry(
     })
 }
 
-async fn list(AxState(state): AxState<Arc<State>>) -> Response {
+/// The query of `GET /api/v1/links`.
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    /// `dmr` while a signed-in client has the DMR card open: `BrandMeister`'s
+    /// profile is then at most [`profile::WATCHED`] old (#509).
+    #[serde(default)]
+    watch: Option<String>,
+}
+
+/// How old `BrandMeister`'s profile may be for this request (#509, decisions
+/// 98 and 105): [`profile::WATCHED`] when a signed-in client asks with
+/// `?watch=dmr`, else [`profile::FRESH`]. An anonymous viewer gets the
+/// 5-minute cache whatever it asks for, so visitors can't speed up the
+/// fetches. While the auth store is open (no account yet) no `Principal` is
+/// inserted, so `watch` counts for everyone: everyone is the owner then.
+fn max_age(
+    watch: Option<&str>,
+    principal: Option<&axum::Extension<crate::auth::Principal>>,
+) -> std::time::Duration {
+    if watch == Some("dmr") && !crate::auth::viewer::is_viewer(principal) {
+        profile::WATCHED
+    } else {
+        profile::FRESH
+    }
+}
+
+async fn list(
+    AxState(state): AxState<Arc<State>>,
+    Query(query): Query<ListQuery>,
+    principal: Option<axum::Extension<crate::auth::Principal>>,
+) -> Response {
     let loaded = load(&state.paths);
-    let statics = match &loaded {
+    let age = max_age(query.watch.as_deref(), principal.as_ref());
+    let profile = match &loaded {
         Some((config, _)) if config.dmr.enabled => {
-            statics::read(config, &state.paths.hostfiles_dir).await
+            profile::read(config, &state.paths.hostfiles_dir, age).await
         }
         _ => None,
     };
+    let viewer = crate::auth::viewer::is_viewer(principal.as_ref());
+    let api_key = state.bm_key.report.borrow().clone().filter(|_| !viewer);
     let snapshot = state.feed.snapshot();
     let providers: Vec<Value> = PROVIDERS
         .iter()
@@ -282,7 +325,8 @@ async fn list(AxState(state): AxState<Arc<State>>) -> Response {
                 loaded.as_ref(),
                 &state.paths,
                 &snapshot,
-                statics.as_ref(),
+                profile.as_ref(),
+                api_key.as_ref(),
             )
         })
         .collect();
@@ -322,7 +366,8 @@ pub(crate) async fn run(
         config: &config,
         config_text: &text,
         paths: &state.paths,
-        statics: None,
+        profile: None,
+        api_key: None,
     };
     if !provider.enabled(&config) {
         return refuse(

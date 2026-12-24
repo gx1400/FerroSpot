@@ -60,7 +60,7 @@ async fn a_station_id_that_isnt_a_dmr_id_is_refused_with_its_value_and_why() {
     let cases = [
         (
             "319257703",
-            "Put 3192577 here, and 319257703 in your BrandMeister",
+            "Put 3192577 here, and the suffix 03 on your BrandMeister",
         ),
         ("319257700", "319257700 ends in 00"),
         ("12345601", "12345601 has 8 digits"),

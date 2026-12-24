@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { t } from '../i18n/index.ts'
 
 export interface CallsignProps {
   callsign: string
@@ -9,7 +10,7 @@ export interface CallsignProps {
 }
 
 /** A callsign in monospace, never machine-translated, with the caller's
- * name and DMR ID. */
+ * name and DMR ID, labelled as one (*ID 2345678*, #130). */
 function Callsign({ callsign, id, name }: CallsignProps) {
   return (
     <>
@@ -24,7 +25,9 @@ function Callsign({ callsign, id, name }: CallsignProps) {
           <bdi>{name}</bdi>
         </span>
       )}
-      {id !== undefined && callsign !== String(id) && <span className="detail"> {id}</span>}
+      {id !== undefined && callsign !== String(id) && (
+        <span className="detail call-id"> {t('activity.dmrId', { id: String(id) })}</span>
+      )}
     </>
   )
 }

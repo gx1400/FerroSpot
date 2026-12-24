@@ -9,12 +9,33 @@
 }
 
 .system-card {
+  /* Positioned: an open (i) tip sits above the card (#575). */
+  position: relative;
   break-inside: avoid;
   margin-bottom: var(--space-4);
 }
 
+.system-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The logs link closes the Services list as one more row (#575). */
+.system-card .system-foot {
+  margin: 0;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
+}
+
+.system-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 .system-card p {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   font-size: var(--text-sm);
 }
 
@@ -32,7 +53,7 @@
 .system-list > li {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 0.25rem 0.75rem;
+  gap: var(--space-1) var(--space-3);
   align-items: center;
   padding: 0.6rem 0;
   border-top: 1px solid var(--border);
@@ -40,7 +61,7 @@
 
 .system-list > li:first-child {
   border-top: none;
-  padding-top: 0.25rem;
+  padding-top: var(--space-1);
 }
 
 .system-item {
@@ -72,7 +93,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.5rem;
+  gap: var(--space-1) var(--space-2);
 }
 
 .system-budget meter {
@@ -81,7 +102,7 @@
 }
 
 .system-more {
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
 }
 
 .system-more a {
@@ -94,5 +115,5 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.5rem;
+  gap: var(--space-1) var(--space-2);
 }

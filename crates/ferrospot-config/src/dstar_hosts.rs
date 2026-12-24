@@ -46,21 +46,24 @@ fn designator(s: &str) -> Option<&str> {
     .then_some(s)
 }
 
-/// Build the lists from `reflectors.json`. `Err` names what is wrong with
-/// the file; an entry that doesn't fit (no IPv4 address, a bad designator)
-/// is left out.
-pub fn from_reflectors_json(text: &str) -> Result<DstarHosts, String> {
-    let doc: serde_json::Value =
-        serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
-    let entries = doc
-        .pointer("/lists/urf/entries")
-        .and_then(serde_json::Value::as_array)
-        .ok_or("no lists.urf.entries")?;
-    let mut out = DstarHosts {
-        dextra: HEADER.to_owned(),
-        dcs: HEADER.to_owned(),
-        ..DstarHosts::default()
-    };
+/// One URF reflector the host files take.
+pub(crate) struct Listed<'a> {
+    pub designator: &'a str,
+    pub ip: Ipv4Addr,
+    /// In `DExtra_Hosts.txt`, as `XRF<designator>`.
+    pub dextra: bool,
+    /// In `DCS_Hosts.txt`, as `DCS<designator>`.
+    pub dcs: bool,
+    /// The snapshot's entry, for the picker's details (`crate::targets`).
+    pub entry: &'a serde_json::Value,
+}
+
+/// The reflectors of `lists.urf.entries` that go into the host files, in
+/// its order. An entry that doesn't fit (no IPv4 address, a bad designator,
+/// no D-Star protocol the gateway links by, or past the cap) is left out.
+pub(crate) fn listed(entries: &[serde_json::Value]) -> Vec<Listed<'_>> {
+    let (mut dextra_count, mut dcs_count) = (0, 0);
+    let mut out = Vec::new();
     for entry in entries {
         let Some(des) = entry
             .get("designator")
@@ -79,11 +82,50 @@ pub fn from_reflectors_json(text: &str) -> Result<DstarHosts, String> {
         };
         let modes = entry.get("modes").and_then(serde_json::Value::as_array);
         let has = |mode: &str| modes.is_some_and(|m| m.iter().any(|v| v.as_str() == Some(mode)));
-        if has("D-Star (DExtra)") && out.dextra_count < MAX_ENTRIES {
+        let dextra = has("D-Star (DExtra)") && dextra_count < MAX_ENTRIES;
+        let dcs = has("D-Star (DCS)") && dcs_count < MAX_ENTRIES;
+        dextra_count += usize::from(dextra);
+        dcs_count += usize::from(dcs);
+        if dextra || dcs {
+            out.push(Listed {
+                designator: des,
+                ip,
+                dextra,
+                dcs,
+                entry,
+            });
+        }
+    }
+    out
+}
+
+/// Build the lists from `reflectors.json`. `Err` names what is wrong with
+/// the file; an entry that doesn't fit is left out ([`listed`]).
+pub fn from_reflectors_json(text: &str) -> Result<DstarHosts, String> {
+    let doc: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
+    let entries = doc
+        .pointer("/lists/urf/entries")
+        .and_then(serde_json::Value::as_array)
+        .ok_or("no lists.urf.entries")?;
+    let mut out = DstarHosts {
+        dextra: HEADER.to_owned(),
+        dcs: HEADER.to_owned(),
+        ..DstarHosts::default()
+    };
+    for Listed {
+        designator: des,
+        ip,
+        dextra,
+        dcs,
+        ..
+    } in listed(entries)
+    {
+        if dextra {
             let _ = writeln!(out.dextra, "XRF{des}\t{ip}");
             out.dextra_count += 1;
         }
-        if has("D-Star (DCS)") && out.dcs_count < MAX_ENTRIES {
+        if dcs {
             let _ = writeln!(out.dcs, "DCS{des}\t{ip}");
             out.dcs_count += 1;
         }

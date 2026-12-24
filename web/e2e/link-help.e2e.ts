@@ -21,7 +21,7 @@ const LINKS = {
             { slot: 1, how: 'radio', statics: [{ talkgroup: 312752, name: null }] },
             { slot: 2, how: 'radio', statics: [{ talkgroup: 313136, name: 'Missouri' }] },
           ],
-          statics: { network: 'BM', source: 'brandmeister_api', fetched_at: Math.floor(Date.now() / 1000), editable: false },
+          profile: { network: 'BM', source: 'brandmeister_api', fetched_at: Math.floor(Date.now() / 1000), editable: false },
         },
         parrot: { how: 'radio', private_call: 9990, slots: [1, 2], network: 'BM' },
       },
@@ -51,18 +51,29 @@ test('statics per slot in one line; How this works follows Help text', async ({ 
   await expect(control.getByTestId('link-slot-1')).toHaveText('Slot 1 · Static: TG 312752 · Other talkgroups: key up from your radio')
   await expect(control.getByTestId('link-slot-2')).toHaveText('Slot 2 · Static: TG 313136 Missouri · Other talkgroups: key up from your radio')
   await expect(control.getByText('Parrot: private call 9990 from your radio')).toBeVisible()
-  // Detailed by default: open, with the 4000 wording.
+  // Brief by default (#509 addendum A1): closed, the 4000 wording hidden.
   const help = control.getByTestId('link-help-dmr')
-  await expect(help).toHaveAttribute('open', '')
-  await expect(help.getByText('A private call to 4000 drops a dynamic talkgroup; statics stay.')).toBeVisible()
-  await setHelp(page, 'Brief')
+  const drop4000 = help.getByText('A private call to 4000 drops a dynamic talkgroup; statics stay.')
   await expect(help).not.toHaveAttribute('open')
-  await expect(help.getByText('A private call to 4000 drops a dynamic talkgroup; statics stay.')).toBeHidden()
-  // The user can still open it, from the keyboard too.
+  await expect(drop4000).toBeHidden()
+  // The user can open it from the keyboard; that changes no setting (A6, A7).
   await help.locator('summary').focus()
+  const y0 = await page.evaluate(() => window.scrollY)
   await page.keyboard.press('Enter')
   await expect(help).toHaveAttribute('open', '')
+  await expect(drop4000).toBeVisible()
+  await expect(help.locator('summary')).toBeFocused()
+  expect(await page.evaluate(() => window.scrollY)).toBe(y0)
+  expect(await page.evaluate(() => localStorage.getItem('ferrospot.display') ?? '')).not.toContain('help')
+  // Reloading shows the setting's state again.
+  await page.reload()
+  await expect(help).not.toHaveAttribute('open')
+  // Detailed opens them all; Brief closes them again.
   await setHelp(page, 'Detailed')
+  await expect(help).toHaveAttribute('open', '')
+  await expect(drop4000).toBeVisible()
+  await setHelp(page, 'Brief')
+  await expect(help).not.toHaveAttribute('open')
 })
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -98,6 +109,7 @@ test('on a phone, translated link help wraps without sideways scrolling', async 
   await expect(page.locator('html')).toHaveAttribute('lang', /^de/)
   await expect(control.getByTestId('link-slot-2')).toContainText('Statische Sprechgruppe: TG 313136 Missouri')
   await expect(control.locator('summary')).toHaveText('Wie das funktioniert')
+  await control.locator('summary').click()
   await expect(control.getByText(/Einzelruf an 4000/)).toBeVisible()
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
   expect(sideways).toBeLessThanOrEqual(0)

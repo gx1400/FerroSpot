@@ -10,6 +10,7 @@
 #   mkdir -p ~/.config/containers/systemd
 #   cp ferrospot.container ~/.config/containers/systemd/
 #   systemctl --user daemon-reload
+#   systemctl --user enable --now podman-auto-update.timer
 #   systemctl --user start ferrospot
 # and once, as an administrator: `sudo loginctl enable-linger <user>`, so the
 # user's systemd (and FerroSpot) starts at boot without a login.
@@ -26,10 +27,27 @@ Description=FerroSpot hotspot appliance
 Documentation=https://github.com/gx1400/FerroSpot/blob/main/docs/host-prep.md
 
 [Container]
-# For production deployments, pin an immutable release tag and digest
-# (e.g. ghcr.io/gx1400/ferrospot:<version>@sha256:<digest>) rather than `:main`.
+# To stay on one build, pin a tag and digest in a drop-in
+# (`Image=ghcr.io/gx1400/ferrospot:<tag>@sha256:<digest>`): auto-update below
+# then never changes it (docs/quick-start.md, step 8).
 Image=ghcr.io/gx1400/ferrospot:main
 ContainerName=ferrospot
+# Automatic updates with rollback (#190, NFR-12): `podman auto-update` (run by
+# `podman-auto-update.timer`, which you enable once) pulls a newer image for
+# the tag above and restarts this unit. If the new container doesn't turn
+# healthy (below) within TimeoutStartSec, the restart fails and Podman goes
+# back to the previous image.
+AutoUpdate=registry
+# Healthy = FerroSpot answers /api/v1/health on loopback and, with a serial
+# modem configured, MMDVM-Host has the modem open. Notify=healthy holds the
+# start until then. The check asks for up to 20 s each time and runs inside
+# the container with no extra privileges. Images from before #190 don't have
+# `--health-check`: pull the image before installing this file.
+HealthCmd=["/usr/local/bin/ferrospot", "--health-check"]
+HealthInterval=1m
+HealthTimeout=30s
+HealthStartPeriod=2m
+Notify=healthy
 ReadOnly=true
 # s6-overlay executes service scripts under /run and must own it (uid 1000),
 # which Podman's `U` option does. This also keeps the rendered INI files and
@@ -84,7 +102,9 @@ DropCapability=ALL
 [Service]
 Restart=always
 RestartSec=5
-# The first start pulls the image (about 40 s on a Pi Zero 2 W).
+# The first start pulls the image (about 40 s on a Pi Zero 2 W). The start
+# also waits for the health check (Notify=healthy): a container that isn't
+# healthy by then counts as failed, which is what rolls an update back.
 TimeoutStartSec=300
 
 [Install]

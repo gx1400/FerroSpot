@@ -10,7 +10,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::sign::CertifiedKey;
 use x509_parser::extensions::GeneralName;
 
-use super::Problem;
+use super::{Code, Problem};
 
 /// Far above any real certificate chain or key.
 const MAX_PEM_BYTES: u64 = 1024 * 1024;
@@ -52,6 +52,7 @@ pub fn from_pem(cert_pem: &[u8], key_pem: &[u8]) -> Result<Loaded, Problem> {
     let info = describe(leaf)?;
     let key = PrivateKeyDer::from_pem_slice(key_pem).map_err(|_| {
         Problem::new(
+            Code::KeyNotPem,
             "The key file doesn't contain a PEM private key.",
             "Choose the key file: its first line says BEGIN PRIVATE KEY (or BEGIN RSA or EC PRIVATE KEY).",
         )
@@ -60,11 +61,13 @@ pub fn from_pem(cert_pem: &[u8], key_pem: &[u8]) -> Result<Loaded, Problem> {
     let certified = CertifiedKey::from_der(chain, key, &provider).map_err(|e| {
         if matches!(e, tokio_rustls::rustls::Error::InconsistentKeys(_)) {
             Problem::new(
+                Code::KeyMismatch,
                 "The private key doesn't belong to the certificate.",
                 "Choose the key file that was created together with this certificate.",
             )
         } else {
             Problem::new(
+                Code::KeyUnsupported,
                 "The private key type isn't supported.",
                 "Use an RSA (2048 bits or more), ECDSA P-256/P-384 or Ed25519 key.",
             )
@@ -78,6 +81,7 @@ pub fn from_pem(cert_pem: &[u8], key_pem: &[u8]) -> Result<Loaded, Problem> {
 
 fn no_certificate() -> Problem {
     Problem::new(
+        Code::CertNotPem,
         "The certificate file doesn't contain a PEM certificate.",
         "Choose the certificate file: its first line says BEGIN CERTIFICATE.",
     )
@@ -87,6 +91,7 @@ fn no_certificate() -> Problem {
 pub fn describe(der: &CertificateDer<'_>) -> Result<CertInfo, Problem> {
     let (_, cert) = x509_parser::parse_x509_certificate(der.as_ref()).map_err(|_| {
         Problem::new(
+            Code::CertUnreadable,
             "The certificate can't be read.",
             "Check that the file holds a valid X.509 certificate in PEM format.",
         )
@@ -139,16 +144,39 @@ pub fn fingerprint(der: &[u8]) -> String {
 /// folder is made of them), but the target must be a regular file of at
 /// most 1 MB (decision 24 point 5). Every failure gives the same message;
 /// the reason goes to the log only.
-pub fn read_user_pem(path: &str, what: &str) -> Result<Vec<u8>, Problem> {
+pub fn read_user_pem(path: &str, what: PemFile) -> Result<Vec<u8>, Problem> {
     read_file(Path::new(path)).map_err(|reason| {
-        tracing::warn!(file = path, %reason, "the HTTPS {what} file can't be used");
+        let word = what.word();
+        tracing::warn!(file = path, %reason, "the HTTPS {word} file can't be used");
         user_file_problem(what)
     })
 }
 
+/// Which of the user's two files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PemFile {
+    Certificate,
+    Key,
+}
+
+impl PemFile {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Certificate => "certificate",
+            Self::Key => "key",
+        }
+    }
+}
+
 /// The one message for every unusable user file.
-pub fn user_file_problem(what: &str) -> Problem {
+pub fn user_file_problem(what: PemFile) -> Problem {
+    let code = match what {
+        PemFile::Certificate => Code::CertFileUnusable,
+        PemFile::Key => Code::KeyFileUnusable,
+    };
+    let what = what.word();
     Problem::new(
+        code,
         format!("FerroSpot can't use this {what} file."),
         "Check the path as the container sees it, that the file is mounted into the \
          container and readable by its user (uid 1000), and that it is a PEM file of at \
@@ -291,10 +319,16 @@ pub(crate) mod tests {
         std::fs::write(&unreadable, "pem").unwrap();
         std::fs::set_permissions(&unreadable, std::fs::Permissions::from_mode(0o000)).unwrap();
 
-        let read = |name: &str| read_user_pem(dir.join(name).to_str().unwrap(), "certificate");
+        let read =
+            |name: &str| read_user_pem(dir.join(name).to_str().unwrap(), PemFile::Certificate);
         assert_eq!(read("cert.pem").unwrap(), b"pem");
         assert_eq!(read("live/fullchain.pem").unwrap(), b"pem");
-        let generic = user_file_problem("certificate");
+        let generic = user_file_problem(PemFile::Certificate);
+        assert_eq!(generic.code, Code::CertFileUnusable);
+        let key = read_user_pem(dir.join("missing.pem").to_str().unwrap(), PemFile::Key);
+        let key = key.unwrap_err();
+        assert_eq!(key.code, Code::KeyFileUnusable);
+        assert!(key.message.contains("key file"), "{key:?}");
         for bad in ["live", "fifo.pem", "big.pem", "missing.pem"] {
             assert_eq!(read(bad).unwrap_err(), generic, "{bad}");
         }

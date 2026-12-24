@@ -1,0 +1,30 @@
+# One DMR network, shaped like rig-pi5's config (synthetic IDs and
+# password): a simplex hotspot on BrandMeister 3102 with suffix 03 and slot 2
+# set to *Radio and web* (#510). Its DMRGateway.ini must render byte for
+# byte as it did before #636 (tests/golden/DMRGateway-single.ini).
+
+[station]
+callsign = "N0CALL"
+dmr_id = 1234567
+duplex = false
+
+[modem]
+kind = "null"
+
+[rf]
+rx_frequency_hz = 438800000
+tx_frequency_hz = 438800000
+region = "itu2"
+
+[dmr]
+enabled = true
+color_code = 1
+
+[[dmr.networks]]
+name = "BM"
+address = "3102.master.brandmeister.network"
+id = 123456703
+password = "fixture-bm-password"
+pass_all_tg = [2]
+pass_all_pc = [2]
+tg_dyn_rewrite = [[2, 1, 4000, 5000, 9, 9999999, 9990, 4000]]

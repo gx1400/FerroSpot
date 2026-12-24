@@ -28,7 +28,7 @@ use std::time::Duration;
 use ferrospot_config::model::Https;
 
 use super::cert::{self, CertInfo, Loaded};
-use super::{Outcome, Problem};
+use super::{Code, Outcome, Problem};
 
 /// Validity of a generated certificate. Browsers accept up to 398 days.
 const VALID_DAYS: i64 = 397;
@@ -120,6 +120,7 @@ fn make(
 ) -> Result<Loaded, Problem> {
     let save = |e: std::io::Error| {
         Problem::new(
+            Code::SelfSignedSave,
             format!(
                 "The self-signed certificate can't be saved in {} ({}).",
                 folder.display(),
@@ -128,6 +129,8 @@ fn make(
             "Check that the /data volume is mounted and writable by the container's user \
              (uid 1000), and that the disk isn't full.",
         )
+        .with("folder", &folder.display())
+        .with("detail", &e.kind())
     };
     std::fs::DirBuilder::new()
         .recursive(true)
@@ -178,6 +181,7 @@ fn issue(names: &BTreeSet<String>, key: &rcgen::KeyPair, now: i64) -> Result<Str
 
 fn generate_failed() -> Problem {
     Problem::new(
+        Code::SelfSignedMake,
         "The self-signed certificate can't be made.",
         "Check the extra names in the HTTPS settings; if they look right, report this as a bug.",
     )

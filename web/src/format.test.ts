@@ -10,10 +10,14 @@ import {
   callNote,
   callerHint,
   callRssi,
+  callSource,
   clock,
   logClock,
   CLOCK_OPTIONS,
   MAX_EXTRA_SERVICES,
+  HIDDEN_WHEN_OFF,
+  OPTIONAL_SERVICES,
+  rssiNotReported,
   seconds,
   serviceList,
 } from './format.ts'
@@ -50,6 +54,9 @@ describe('format', () => {
   it('call columns', () => {
     expect(callMode(call({ slot: 2 }))).toBe('DMR TS2')
     expect(callMode(call({ mode: 'YSF' }))).toBe('YSF')
+    // One word for each source, everywhere (#130): never "Net".
+    expect(callSource({ source: 'rf' })).toBe('RF')
+    expect(callSource({ source: 'network' })).toBe('Network')
     expect(callRssi(call({ rssi_dbm: -55 }))).toBe('\u221255 dBm')
     expect(callRssi(call({}))).toBe('—')
     expect(callLoss(call({ loss_pct: 1.25 }))).toBe('1.3 %')
@@ -57,6 +64,21 @@ describe('format', () => {
     expect(callBer(call({ ber_pct: 0.4 }))).toBe('0.4 %')
     expect(callNote(call({ state: 'lost' }))).toBe('Lost')
     expect(callNote(call({ state: 'end' }))).toBeUndefined()
+  })
+
+  it('knows M17 calls never report RSSI (#275)', () => {
+    expect(rssiNotReported(call({ mode: 'M17' }))).toBe(true)
+    // Network calls have no RSSI in any mode; a reading, if one came, shows.
+    expect(rssiNotReported(call({ mode: 'M17', source: 'network' }))).toBe(false)
+    expect(rssiNotReported(call({ mode: 'M17', rssi_dbm: -70 }))).toBe(false)
+    // Other modes' missing RSSI stays a plain gap.
+    expect(rssiNotReported(call({}))).toBe(false)
+  })
+
+  it('lists m17-gateway as an optional service, hidden while off (#275)', () => {
+    expect(OPTIONAL_SERVICES.has('m17-gateway')).toBe(true)
+    expect(HIDDEN_WHEN_OFF.has('m17-gateway')).toBe(true)
+    expect(serviceList({ services: { 'm17-gateway': 't1' } }).rows).toContainEqual(['m17-gateway', 'm17-gateway', 't1'])
   })
 })
 
@@ -105,6 +127,7 @@ describe('format hardening (#62)', () => {
         ['dmr-gateway', 'DMRGateway', undefined],
         ['ysf-gateway', 'YSFGateway', undefined],
         ['mmdvm-display', 'Display', undefined],
+        ['m17-gateway', 'm17-gateway', undefined],
         ['dstar-gateway', 'DStarGateway', undefined],
       ],
       hidden: 0,
@@ -112,9 +135,9 @@ describe('format hardening (#62)', () => {
     const services: Record<string, string> = { 'ysf-gateway': 't0' }
     for (let i = 0; i < MAX_EXTRA_SERVICES + 5; i++) services[`svc-${String(i).padStart(2, '0')}`] = 't'
     const { rows, hidden } = serviceList({ services })
-    expect(rows).toHaveLength(5 + MAX_EXTRA_SERVICES)
+    expect(rows).toHaveLength(6 + MAX_EXTRA_SERVICES)
     expect(rows[2]).toEqual(['ysf-gateway', 'YSFGateway', 't0'])
-    expect(rows[5]?.[0]).toBe('svc-00')
+    expect(rows[6]?.[0]).toBe('svc-00')
     expect(hidden).toBe(5)
   })
 

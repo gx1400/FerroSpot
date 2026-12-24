@@ -130,3 +130,64 @@ describe('heartbeat, with only the latest calls known (#383)', () => {
     }
   })
 })
+
+describe('heartbeat, with the server minute counters (#130)', () => {
+  const busy = Array.from({ length: 50 }, (_, i) => call(i % 5 === 0 ? 'YSF' : 'DMR', 0, i * 23))
+  const knownSince = Date.parse(busy.at(-1)!.started)
+  /** A counter for the minute `min` minutes before NOW. */
+  const minute = (min: number, modes: Record<string, number>) => ({ t: NOW - min * 60_000, modes })
+
+  it('fills the minutes before the calls from the counters: the whole hour is known', () => {
+    const counts = { at: NOW, minutes: [minute(45, { M17: 2 }), minute(30, { DMR: 1, YSF: 3 })] }
+    const hb = heartbeat(busy, NOW, 60, () => false, knownSince, counts)
+    expect(hb.unknown).toBe(0)
+    expect(hb.slots[14]).toBe('M17')
+    expect(hb.stacks[29]).toEqual([
+      ['YSF', 3],
+      ['DMR', 1],
+    ])
+    expect(hb.total).toBe(56)
+    expect(hb.summary).toBe('56 calls in the last hour, 41 DMR, 13 YSF, 2 M17')
+  })
+
+  it('takes, per mode, the larger of the calls and the counter, so nothing counts twice', () => {
+    const calls = [call('DMR', 2), call('DMR', 2, 10), call('YSF', 2, 20)]
+    const counts = { at: NOW, minutes: [minute(2, { DMR: 1, YSF: 2 }), minute(70, { DMR: 9 }), minute(-1, { DMR: 9 })] }
+    const hb = heartbeat(calls, NOW, 60, () => false, -Infinity, counts)
+    expect(hb.stacks[57]).toEqual([
+      ['DMR', 2],
+      ['YSF', 2],
+    ])
+    // Counters outside the window (older, or from a clock ahead) are left out.
+    expect(hb.total).toBe(4)
+    expect(hb.peak).toBe(4)
+  })
+
+  it('stacks every mode of a minute, the most heard first, and finds the busiest minute', () => {
+    const hb = heartbeat([call('YSF', 1), call('DMR', 1, 5), call('YSF', 1, 9), call('DMR', 3)], NOW)
+    expect(hb.stacks[58]).toEqual([
+      ['YSF', 2],
+      ['DMR', 1],
+    ])
+    expect(hb.stacks[56]).toEqual([['DMR', 1]])
+    expect(hb.stacks[0]).toEqual([])
+    expect(hb.peak).toBe(3)
+    expect(heartbeat([], NOW).peak).toBe(0)
+  })
+
+  it('does not dim a minute the counter adds calls to, only one with nothing but key-ups', () => {
+    const short = () => true
+    const counts = { at: NOW, minutes: [minute(4, { DMR: 3 }), minute(5, { DMR: 1 })] }
+    const hb = heartbeat([call('DMR', 4), call('DMR', 5)], NOW, 60, short, -Infinity, counts)
+    expect(hb.dim[55]).toBe(false)
+    expect(hb.dim[54]).toBe(true)
+  })
+
+  it('keeps minutes after the counters arrived not known, if the calls start later still', () => {
+    const counts = { at: knownSince - 60_000, minutes: [minute(45, { M17: 2 })] }
+    const hb = heartbeat(busy, NOW, 60, () => false, knownSince, counts)
+    expect(hb.unknown).toBe(41)
+    expect(hb.slots[14]).toBeNull()
+    expect(hb.total).toBe(50)
+  })
+})

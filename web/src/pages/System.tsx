@@ -1,7 +1,7 @@
-// The System page (#126): whether the box is healthy, in one place. Services,
-// a link to System → Logs (#28), versions, host files, resources and the
-// modem, each a card with its own loading and error state. Signed in only
-// (decision 53). Read-only for now; restart and refresh follow.
+// The System page (#126): whether the box is healthy, in one place. Services
+// (with System → Logs in its foot, #28, #575), versions, host files,
+// resources and the modem, each a card with its own loading and error state.
+// Signed in only (decision 53). Read-only for now; restart and refresh follow.
 import type { ReactNode } from 'react'
 import { getAbout } from '../about/api.ts'
 import { shortCommit, when } from '../about/info.ts'
@@ -14,6 +14,7 @@ import ProblemText, { LOGS_PATH } from '../ProblemText.tsx'
 import { useQuery } from '../query.ts'
 import { serviceStatus } from '../services.ts'
 import { modemStatus, type Load } from '../status.ts'
+import { useDisplayPrefs } from '../prefs/display.ts'
 import { getSystem, SYSTEM_KEY, SYSTEM_REFRESH_MS, type Resources, type SystemReport } from '../system/api.ts'
 import {
   bytes,
@@ -28,6 +29,8 @@ import {
 } from '../system/model.ts'
 import { useNow } from '../ticker.ts'
 import StatusChip from '../tiles/StatusChip.tsx'
+import { SETUP_PATH } from '../setup/redirect.ts'
+import Toggletip from '../Toggletip.tsx'
 import './system.css'
 
 /** The About page's key for a signed-in user: one request for both pages. */
@@ -35,10 +38,18 @@ const ABOUT_SIGNED_IN_KEY = 'about:signed-in'
 
 const modemFeed = feedSlice('modem', 'modem_open', 'modem_problem')
 
-function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+/** A card; `tip` is background behind an (i) on the heading, or a line
+ * under it with Help text: Detailed (#569, #575). */
+function Card({ id, title, tip, children }: { id: string; title: string; tip?: string; children: ReactNode }) {
+  const [{ help }] = useDisplayPrefs()
+  const inline = tip && help === 'detailed'
   return (
     <section className="card system-card" aria-labelledby={`system-${id}`} data-testid={`system-${id}`}>
-      <h2 id={`system-${id}`}>{title}</h2>
+      <div className="system-card-head">
+        <h2 id={`system-${id}`}>{title}</h2>
+        {tip && !inline && <Toggletip label={title} text={tip} />}
+      </div>
+      {inline && <p className="detail">{tip}</p>}
       {children}
     </section>
   )
@@ -210,14 +221,7 @@ function ResourceRows({ r, cpu }: { r: Resources; cpu?: number }) {
   }
   if (r.open_fds !== undefined) rows.push([t('system.resources.files'), String(r.open_fds)])
   rows.push([t('system.resources.uptime'), duration(r.uptime_secs)])
-  return (
-    <>
-      <Rows rows={rows} />
-      <p className="detail system-more">
-        {t('system.resources.budgets', { container: bytes(r.budgets.container_bytes) })}
-      </p>
-    </>
-  )
+  return <Rows rows={rows} />
 }
 
 function ResourcesCard({ report }: { report: SystemReport }) {
@@ -257,7 +261,6 @@ function Modem() {
         )}
       </p>
       {rows.length > 0 ? <Rows rows={rows} /> : <p className="empty">{t('system.modem.none')}</p>}
-      <p className="detail system-more">{t('system.modem.readOnly')}</p>
     </>
   )
 }
@@ -269,14 +272,11 @@ export default function System() {
       <h1 id="page-title" tabIndex={-1}>
         {t('system.title')}
       </h1>
-      <p className="page-summary">{t('system.summary')}</p>
+      {/* No line under the h1 (#575): the cards say what is here. */}
       <div className="system-grid">
         <Card id="services" title={t('system.services.title')}>
           <Pending load={report}>{(r) => <Services report={r} />}</Pending>
-        </Card>
-        <Card id="logs" title={t('system.logs.title')}>
-          <p>{t('system.logs.text')}</p>
-          <p className="system-more">
+          <p className="system-foot">
             <Link to={LOGS_PATH}>{t('logs.open')}</Link>
           </p>
         </Card>
@@ -286,11 +286,25 @@ export default function System() {
         <Card id="hostfiles" title={t('system.hostfiles.title')}>
           <Pending load={report}>{(r) => <HostFiles report={r} />}</Pending>
         </Card>
-        <Card id="resources" title={t('system.resources.title')}>
+        <Card
+          id="resources"
+          title={t('system.resources.title')}
+          tip={
+            report.state === 'ok'
+              ? t('system.resources.budgets', { container: bytes(report.data.resources.budgets.container_bytes) })
+              : undefined
+          }
+        >
           <Pending load={report}>{(r) => <ResourcesCard report={r} />}</Pending>
         </Card>
         <Card id="modem" title={t('system.modem.title')}>
           <Modem />
+        </Card>
+        <Card id="setup" title={t('setup.againTitle')}>
+          <p>{t('setup.againText')}</p>
+          <p className="system-more">
+            <Link to={`${SETUP_PATH}?again`}>{t('setup.again')}</Link>
+          </p>
         </Card>
       </div>
     </section>

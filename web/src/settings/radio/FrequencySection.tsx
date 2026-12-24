@@ -11,9 +11,11 @@
 // at the field while the reply is on its way.
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { t } from '../../i18n/index.ts'
+import { useDisplayPrefs } from '../../prefs/display.ts'
 import Sheet from '../../Sheet.tsx'
+import Toggletip from '../../Toggletip.tsx'
 import ToneIcon from '../../ToneIcon.tsx'
-import type { SectionProps } from '../Fields.tsx'
+import { SectionHeading, type SectionProps } from '../Fields.tsx'
 import { deepEqual, diagnosticText, getIn, readNumber } from '../model.ts'
 import { pathText, settingAt, type Path } from '../schema.ts'
 import { setLocalError, setValue, type Editor } from '../store.ts'
@@ -164,7 +166,7 @@ export default function FrequencySection({ section, editor, errors }: SectionPro
 
   return (
     <section className="cfg-section cfg-freq" aria-labelledby={heading}>
-      <h2 id={heading}>{section.title ? t(section.title) : t('settings.radio.frequencyTitle')}</h2>
+      <SectionHeading id={heading}>{section.title ? t(section.title) : t('settings.radio.frequencyTitle')}</SectionHeading>
       <DuplexSwitch on={duplex} onChange={setDuplex} editor={editor} errors={fieldErrors(DUPLEX)} />
       <FreqField
         path={TX}
@@ -439,12 +441,37 @@ function Readout({ duplex, tx, rx }: { duplex: boolean; tx: number; rx?: number 
   )
 }
 
+/** Background behind the label's (i), or with Help text: Detailed a line
+ * under the field, as in the field engine (Fields.tsx, #569/#570). */
+function useTip(id: string, label: string, text: string | undefined) {
+  const [{ help }] = useDisplayPrefs()
+  const inline = text !== undefined && help === 'detailed'
+  return {
+    button: text !== undefined && !inline ? <Toggletip label={label} text={text} /> : null,
+    line: inline ? (
+      <span className="detail cfg-help" id={`${id}-tip`}>
+        {text}
+      </span>
+    ) : null,
+    describedBy: inline ? `${id}-tip` : '',
+  }
+}
+
 function RegionField({ value, onChange, editor, errors }: { value?: Region; onChange: (r: string) => void; editor: Editor; errors: string[] }) {
   const id = useId()
-  const describedBy = [`${id}-help`, `${id}-was`, errors.length ? `${id}-error` : ''].filter(Boolean).join(' ')
+  const label = t('settings.radio.region')
+  const tip = useTip(id, label, t('settings.freq.regionTip'))
+  const describedBy = [tip.describedBy, `${id}-was`, errors.length ? `${id}-error` : ''].filter(Boolean).join(' ')
   return (
     <div className="cfg-field" data-kind="choice" data-path="rf.region">
-      <label htmlFor={id}>{t('settings.radio.region')}</label>
+      {tip.button ? (
+        <span className="cfg-label-row">
+          <label htmlFor={id}>{label}</label>
+          {tip.button}
+        </span>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       <span className="cfg-control">
         <select id={id} value={value ?? ''} aria-describedby={describedBy} aria-invalid={errors.length > 0 || undefined} onChange={(e) => onChange(e.target.value)}>
           {value === undefined && <option value="">{t('settings.freq.regionNotSet')}</option>}
@@ -455,9 +482,7 @@ function RegionField({ value, onChange, editor, errors }: { value?: Region; onCh
           ))}
         </select>
       </span>
-      <span className="detail cfg-help" id={`${id}-help`}>
-        {t('settings.freq.regionHelp')}
-      </span>
+      {tip.line}
       <Was id={`${id}-was`} editor={editor} path={REGION} text={(v) => (isRegion(v) ? t(REGION_WORDS[v]) : String(v))} />
       <Problems id={`${id}-error`} items={errors} />
     </div>
@@ -480,6 +505,9 @@ function BandCheck({
   errors: string[]
 }) {
   const id = useId()
+  const title = t('settings.freq.checkTitle')
+  // The region's bands behind the (i) (#570), once the plan is in.
+  const tip = useTip(id, title, region && plan ? t('settings.freq.checkBands', { region: regionName(region), bands: bandsText(plan, region) }) : undefined)
   let body: ReactNode
   if (override) {
     body = (
@@ -508,7 +536,7 @@ function BandCheck({
     body = (
       <>
         <p className="detail" id={`${id}-state`}>
-          {plan ? t('settings.freq.checkOn', { region: regionName(region), bands: bandsText(plan, region) }) : t('settings.freq.checkOnShort')}
+          {t('settings.freq.checkOn', { region: regionName(region) })}
         </p>
         <div className="cfg-actions">
           <button type="button" className="button ghost" onClick={onOverride} aria-describedby={`${id}-state`}>
@@ -520,10 +548,14 @@ function BandCheck({
   }
   return (
     <div className="cfg-field cfg-band-check" data-path="rf.band_check" role="group" aria-labelledby={`${id}-title`}>
-      <span className="cfg-label" id={`${id}-title`}>
-        {t('settings.freq.checkTitle')}
+      <span className="cfg-label-row">
+        <span className="cfg-label" id={`${id}-title`}>
+          {title}
+        </span>
+        {tip.button}
       </span>
       {body}
+      {tip.line}
       <Problems id={`${id}-error`} items={errors} tone="warn" />
     </div>
   )

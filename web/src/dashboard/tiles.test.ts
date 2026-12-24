@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Call, Snapshot } from '../feed.ts'
+import { m17On, m17RowStatus, m17Target } from '../status.ts'
 import {
   masterText,
   dmrRowStatus,
   mhz,
   modeChips,
   networkRows,
-  offset,
+  split,
   parseFirmware,
   radioFacts,
   trxState,
@@ -133,7 +134,13 @@ describe('YSF reflector row', () => {
   })
 
   it('is linked once the reflector answers, linking until then', () => {
-    expect(ysfRowStatus(ysf('linking', 'established'), 'US-KCWIDE', true)).toEqual({ tone: 'ok', text: 'Linked to US-KCWIDE', detail: 'Over YSF' })
+    // *Over FCS*, never *YSF … Over YSF* (#415 UI criteria 20).
+    expect(ysfRowStatus(ysf('linking', 'established'), 'US-KCWIDE', true)).toEqual({ tone: 'ok', text: 'Linked to US-KCWIDE' })
+    expect(ysfRowStatus(ysf('linking', 'established', 'FCS00120', 'fcs'), 'FCS00120', true)).toEqual({
+      tone: 'ok',
+      text: 'Linked to FCS00120',
+      detail: 'Over FCS',
+    })
     expect(ysfRowStatus({ action: 'linking', reason: 'established', since: 't' }, undefined, true)).toEqual({ tone: 'ok', text: 'Linked' })
     expect(ysfRowStatus(ysf('linking', 'startup', 'FCS00120', 'fcs'), 'FCS00120', true)).toMatchObject({ tone: 'pending', text: 'Linking to FCS00120' })
     expect(ysfRowStatus(ysf('relinking'), undefined, true)).toMatchObject({ tone: 'warn', text: 'Relinking to US-KCWIDE' })
@@ -151,6 +158,71 @@ describe('YSF reflector row', () => {
     expect(ysfRowStatus(undefined, 'FCS00290', false)).toEqual({ tone: 'ok', text: 'Linked to FCS00290' })
     expect(ysfRowStatus(undefined, undefined, true)).toMatchObject({ text: 'Idle' })
     expect(ysfRowStatus(undefined, undefined, false)).toMatchObject({ text: 'No report' })
+  })
+})
+
+describe('M17 reflector row (#275)', () => {
+  // `null` leaves a field out.
+  const m17 = (action: string, reason?: string, reflector: string | null = 'M17-M17', module: string | null = 'C') => ({
+    action,
+    since: 't',
+    ...(reflector && { reflector }),
+    ...(module && { module }),
+    ...(reason && { reason }),
+  })
+
+  it('writes the reflector and module as M17 does', () => {
+    expect(m17Target(m17('linking'))).toBe('M17-M17 C')
+    expect(m17Target(m17('linking', undefined, 'M17-M17', null))).toBe('M17-M17')
+    expect(m17Target(m17('linking', undefined, null))).toBeUndefined()
+    expect(m17Target(undefined)).toBeUndefined()
+  })
+
+  it('is linked once the reflector answers, linking until then', () => {
+    expect(m17RowStatus(m17('linking', 'established'), true)).toEqual({ tone: 'ok', text: 'Linked to M17-M17 C' })
+    expect(m17RowStatus(m17('linking', 'established', null), true)).toEqual({ tone: 'ok', text: 'Linked' })
+    expect(m17RowStatus(m17('linking', 'startup'), true)).toEqual({
+      tone: 'pending',
+      text: 'Linking to M17-M17 C',
+      detail: 'Waiting for the reflector to answer',
+    })
+    expect(m17RowStatus(m17('relinking', 'timer'), true)).toMatchObject({ tone: 'warn', text: 'Relinking to M17-M17 C', detail: expect.stringMatching(/links again by itself/) })
+  })
+
+  it('is idle when unlinked, says why, and fails loudly', () => {
+    expect(m17RowStatus(m17('unlinked', 'shutdown'), true)).toEqual({ tone: 'pending', text: 'Idle', detail: 'Unlinked: m17-gateway stopped.' })
+    expect(m17RowStatus(m17('unlinked', 'timer'), true).detail).toBe('Unlinked after the reflector stopped answering.')
+    expect(m17RowStatus(m17('unlinked'), true).detail).toBe('Not linked to a reflector')
+    expect(m17RowStatus(m17('failed', 'rejected'), true)).toEqual({
+      tone: 'error',
+      text: 'Link failed',
+      detail: 'M17-M17 C refused the link. Check the reflector and module.',
+    })
+    expect(m17RowStatus(m17('failed'), true).detail).toBe('Could not link to M17-M17 C. Check the reflector and module.')
+    // A failure that names no reflector says so without one.
+    expect(m17RowStatus(m17('failed', 'rejected', null, null), true).detail).toBe(
+      'The reflector refused the link. Check the reflector and module.',
+    )
+    expect(m17RowStatus(m17('failed', undefined, null, null), true).detail).toBe('Could not link. Check the reflector and module.')
+    expect(m17RowStatus(m17('odd'), true)).toEqual({ tone: 'pending', text: 'Unknown', detail: 'm17-gateway reports “odd”' })
+  })
+
+  it('waits for m17-gateway before its first link report', () => {
+    expect(m17RowStatus(undefined, true)).toEqual({ tone: 'pending', text: 'Idle', detail: 'Not linked to a reflector' })
+    expect(m17RowStatus(undefined, false)).toEqual({ tone: 'pending', text: 'No report', detail: 'm17-gateway has not reported yet' })
+  })
+
+  it('follows the config; only a snapshot without modes falls back to m17-gateway', () => {
+    expect(m17On({ services: {}, modes: { M17: { enabled: true } } })).toBe(true)
+    expect(m17On({ services: { 'm17-gateway': 't' }, modes: { M17: { enabled: false } } })).toBe(false)
+    // A DMR hotspot with a stale retained m17-gateway report: the config wins.
+    expect(
+      m17On({ services: { 'm17-gateway': 't' }, m17_gateway: m17('linking'), modes: { DMR: { enabled: true } } }),
+    ).toBe(false)
+    // An older server sends no modes at all.
+    expect(m17On({ services: {} })).toBe(false)
+    expect(m17On({ services: { 'm17-gateway': 't' } })).toBe(true)
+    expect(m17On({ services: {}, m17_gateway: m17('linking') })).toBe(true)
   })
 })
 
@@ -206,6 +278,17 @@ describe('network rows', () => {
       ['ysf', 'No report'],
     ])
   })
+
+  it('adds the M17 reflector on an M17 hotspot (#275)', () => {
+    const rows = networkRows({
+      services: { 'm17-gateway': 't' },
+      modes: { DMR: { enabled: false }, YSF: { enabled: false }, M17: { enabled: true } },
+      m17_gateway: { action: 'linking', reason: 'established', reflector: 'M17-M17', module: 'C', since: 't' },
+    })
+    expect(rows).toEqual([{ id: 'm17', label: 'M17', status: { tone: 'ok', text: 'Linked to M17-M17 C' } }])
+    // M17 on in the config before m17-gateway says anything.
+    expect(networkRows({ services: {}, modes: { M17: { enabled: true } } }).map((r) => [r.id, r.status.text])).toContainEqual(['m17', 'No report'])
+  })
 })
 
 describe('firmware description', () => {
@@ -225,8 +308,10 @@ describe('firmware description', () => {
 describe('radio facts', () => {
   it('formats frequencies and the duplex split', () => {
     expect(mhz(438_650_000)).toBe('438.650000 MHz')
-    expect(offset(438_650_000, 433_650_000)).toBe('\u22125.000 MHz')
-    expect(offset(433_650_000, 438_650_000)).toBe('+5.000 MHz')
+    // The hotspot's split in words, no sign: the only signed offset is the radio's (#439).
+    expect(split(438_650_000, 433_650_000)).toBe('TX 5.000 MHz below RX')
+    expect(split(433_650_000, 438_650_000)).toBe('TX 5.000 MHz above RX')
+    expect(split(438_800_000, 438_812_500)).toBe('TX 0.0125 MHz above RX')
   })
 
   it('lists the duplex DMR test bed (Pi 5, MMDVM_HS_Dual_Hat, BrandMeister)', () => {
@@ -247,10 +332,12 @@ describe('radio facts', () => {
         },
       },
     })
+    // The hotspot's own frequencies, labelled as its own (#439).
+    expect(facts.slice(0, 2).map((f) => f.label)).toEqual(['Hotspot RX', 'Hotspot TX'])
     expect(Object.fromEntries(facts.map((f) => [f.id, [f.value, f.detail]]))).toEqual({
       rx: ['438.650000 MHz', undefined],
       tx: ['433.650000 MHz', undefined],
-      duplex: ['Duplex', 'TX \u22125.000 MHz'],
+      duplex: ['Duplex', 'TX 5.000 MHz below RX'],
       'modem-kind': ['MMDVM_HS_Dual_Hat', 'STM32'],
       port: ['/dev/ttyAMA0', 'UART, 115200 baud'],
       firmware: ['v1.6.1 (20231115_WPSD)', 'Protocol 1'],
@@ -280,6 +367,27 @@ describe('radio facts', () => {
       ['tcxo', '14.7456 MHz'],
     ])
     expect(facts.find((f) => f.id === 'port')!.detail).toBeUndefined()
+  })
+
+  it('names an SPI radio and says it has no MMDVM firmware (#275)', () => {
+    const facts = radioFacts({
+      radio: { rx_frequency_hz: 433_475_000, tx_frequency_hz: 433_475_000, duplex: false },
+      modem: { firmware: 'SX1255', modes: ['M17'], connection: 'spi', port: '/dev/spidev0.0' },
+    })
+    expect(facts.map((f) => [f.id, f.value, f.detail])).toEqual([
+      ['rx', '433.475000 MHz', undefined],
+      ['tx', '433.475000 MHz', undefined],
+      ['duplex', 'Simplex', undefined],
+      ['modem-kind', 'SX1255', 'Radio on SPI, driven by m17-gateway'],
+      ['port', '/dev/spidev0.0', 'SPI'],
+      ['firmware', 'None', 'An SPI radio runs no MMDVM firmware'],
+    ])
+    // No MMDVM TCXO on an SPI radio: no row, not *Not reported*.
+    expect(facts.some((f) => f.id === 'tcxo')).toBe(false)
+    // A viewer gets no port (decision 53); a radio without a description.
+    const viewer = radioFacts({ modem: { connection: 'spi' } })
+    expect(viewer.find((f) => f.id === 'modem-kind')?.value).toBe('Not reported')
+    expect(viewer.find((f) => f.id === 'port')?.value).toBe('Not reported')
   })
 
   it('says what is not reported, and uses the config before the modem answers', () => {

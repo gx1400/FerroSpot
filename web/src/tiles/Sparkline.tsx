@@ -1,6 +1,6 @@
 import { memo, useMemo } from 'react'
 import type { Tone } from '../status.ts'
-import { sameValues, sparkPath, sparkRange, sparkSummary, type SparkValue } from './sparkline.ts'
+import { sameValues, sparkLevel, sparkPath, sparkRange, sparkSummary, type SparkValue } from './sparkline.ts'
 
 export interface SparklineProps {
   /** Readings, oldest first; `null` is a gap. */
@@ -14,6 +14,9 @@ export interface SparklineProps {
   max?: number
   /** Colour of the line; the text alternative never depends on it. */
   tone?: Tone
+  /** A level that means something (BER's limit, #130): a dashed line across,
+   * inside the range when it is also given as `min` or `max`. */
+  threshold?: number
 }
 
 const W = 100
@@ -22,8 +25,10 @@ const H = 24
 /** A small trend line as inline SVG (no chart library). It stretches to its
  * container's width with CSS, so it never measures the layout; screen readers
  * get a text summary instead of the drawing. */
-function Sparkline({ values, label, format, min, max, tone }: SparklineProps) {
-  const d = useMemo(() => sparkPath(values, W, H, sparkRange(values, min, max)), [values, min, max])
+function Sparkline({ values, label, format, min, max, tone, threshold }: SparklineProps) {
+  const range = useMemo(() => sparkRange(values, min, max), [values, min, max])
+  const d = useMemo(() => sparkPath(values, W, H, range), [values, range])
+  const level = range && threshold !== undefined ? sparkLevel(threshold, H, range) : undefined
   const summary = useMemo(() => sparkSummary(values, format), [values, format])
   return (
     <span className="sparkline" data-tone={tone}>
@@ -33,6 +38,9 @@ function Sparkline({ values, label, format, min, max, tone }: SparklineProps) {
         aria-hidden="true"
         focusable="false"
       >
+        {level !== undefined && (
+          <path className="spark-threshold" d={`M0 ${level}H${W}`} vectorEffect="non-scaling-stroke" />
+        )}
         {d && <path d={d} vectorEffect="non-scaling-stroke" />}
       </svg>
       <span className="visually-hidden">
@@ -50,5 +58,6 @@ export default memo(
     a.format === b.format &&
     a.min === b.min &&
     a.max === b.max &&
-    a.tone === b.tone,
+    a.tone === b.tone &&
+    a.threshold === b.threshold,
 )

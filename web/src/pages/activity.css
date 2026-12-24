@@ -57,7 +57,7 @@
 .activity-filters .check {
   display: inline-flex;
   margin: 0;
-  font-weight: 400;
+  font-weight: var(--weight-regular);
 }
 
 .activity-filters .check input {
@@ -72,13 +72,13 @@
   display: block;
   margin-bottom: var(--space-1);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .activity-filters input,
 .activity-filters select {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   padding: 0 var(--space-3);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
@@ -91,7 +91,7 @@
  * width keeps the short ones (All, RF) pills instead of circles. */
 .activity-filters .chip,
 .activity-clear {
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
 }
 
 .activity-filters .chip {
@@ -152,15 +152,15 @@
   position: absolute;
   left: 0;
   right: 0;
-  height: 3rem;
+  height: 2.75rem;
   border-bottom: 1px solid var(--border);
 }
 
 .activity-head,
 .arow {
   display: grid;
-  grid-template-columns: 5rem minmax(8rem, 16rem) 6.5rem minmax(6rem, 1fr) 3.5rem 5.5rem;
-  grid-template-areas: 'time who mode to src dur';
+  grid-template-columns: 5rem minmax(8rem, 16rem) 5.5rem 6.5rem minmax(6rem, 1fr) 4.5rem 5.5rem;
+  grid-template-areas: 'time who badge mode to src dur';
   align-items: center;
   gap: var(--space-3);
   padding: 0 var(--space-3);
@@ -170,14 +170,10 @@
   min-height: 2.25rem;
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--muted);
-}
-
-.activity-head-dur {
-  text-align: right;
 }
 
 .arow {
@@ -198,6 +194,11 @@
   .arow:hover {
     background: var(--hover);
   }
+}
+
+/* Pressed (#130), on touch too; the live row keeps its tint. */
+.arow:active {
+  background: var(--hover);
 }
 
 /* Latest per station (#297): the lookup link sits beside the row. */
@@ -236,12 +237,8 @@
   background: var(--accent-bg);
 }
 
-:root[data-clock='12h'] .arow {
-  grid-template-columns: 6.25rem minmax(8rem, 16rem) 6.5rem minmax(6rem, 1fr) 3.5rem 5.5rem;
-}
-
-:root[data-clock='12h'] .activity-head {
-  grid-template-columns: 6.25rem minmax(8rem, 16rem) 6.5rem minmax(6rem, 1fr) 3.5rem 5.5rem;
+:root[data-clock='12h'] :is(.arow, .activity-head) {
+  grid-template-columns: 6.25rem minmax(8rem, 16rem) 5.5rem 6.5rem minmax(6rem, 1fr) 4.5rem 5.5rem;
 }
 
 .arow:focus-visible {
@@ -260,18 +257,64 @@
   color: var(--muted);
 }
 
+/* Identifiers and times in monospace (#130); words stay proportional. */
+.arow-time,
+.arow-dur,
+.arow .call-id {
+  font-family: var(--font-mono);
+}
+
+/* The callsign over the name and DMR ID (#130). */
 .arow-who {
   grid-area: who;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  align-content: center;
+  gap: 0 var(--space-2);
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+  line-height: 1.25;
+}
+
+.arow .arow-who > .callsign {
+  flex: 1 0 100%;
+}
+
+.arow-who .caller-name,
+.arow-who .detail {
+  font-size: var(--text-xs);
 }
 
 .arow-who .badge {
   flex: none;
+}
+
+/* End states and late entry in a column of their own (#130): in words
+ * when there is one, as icons beside another (the tooltip, the row's
+ * label and the sheet still say it). */
+.arow-badges {
+  grid-area: badge;
+  display: flex;
+  gap: 0.2rem;
+}
+
+.arow-badges .badge {
+  flex: none;
+}
+
+.arow-badges .badge:not(:only-child) {
+  padding: 0.2rem;
+}
+
+.arow-badges .badge:not(:only-child) :is(.late-text, .arow-note-text) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .arow-mode {
@@ -306,16 +349,26 @@
 
   /* Fixed side columns, so the mode tags line up from card to card. */
   .arow {
-    grid-template-columns: 4.5rem minmax(0, 1fr) 5.5rem 5.5rem;
+    grid-template-columns: 4.5rem minmax(0, 1fr) 2.75rem 5.5rem 5.5rem;
     grid-template-areas:
-      'who who mode dur'
-      'time to to src';
+      'who who badge mode dur'
+      'time to to to src';
     align-content: center;
     gap: var(--space-1) var(--space-2);
   }
 
+  /* One line on a card: the callsign and the name. */
   .arow-who {
+    flex-wrap: nowrap;
     font-size: var(--text-md);
+  }
+
+  .arow .arow-who > .callsign {
+    flex: none;
+  }
+
+  .arow-who .caller-name {
+    font-size: inherit;
   }
 
   /* Fewer fields on a card: the DMR ID is in the detail sheet. */
@@ -345,6 +398,6 @@
   }
 
   :root[data-clock='12h'] .arow {
-    grid-template-columns: 6rem minmax(0, 1fr) 5.5rem 5.5rem;
+    grid-template-columns: 6rem minmax(0, 1fr) 2.75rem 5.5rem 5.5rem;
   }
 }

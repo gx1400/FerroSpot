@@ -28,6 +28,14 @@ export function sparkRange(
 
 const round = (n: number) => Math.round(n * 100) / 100
 
+/** The height of `v` in a box `height` high: the range's top 2 units from
+ * the top, its bottom 2 from the bottom; a flat range along the middle. */
+export function sparkLevel(v: number, height: number, range: SparkRange): number {
+  const pad = 2
+  const span = range.max - range.min
+  return round(span === 0 ? height / 2 : pad + (1 - (v - range.min) / span) * (height - 2 * pad))
+}
+
 /** SVG path data for `values` in a `width` x `height` box, oldest on the left.
  * Gaps start a new subpath; a lone point becomes a dot (`h0` with a round cap).
  * A flat series is drawn along the middle. Empty string when nothing to draw. */
@@ -38,12 +46,9 @@ export function sparkPath(
   range: SparkRange | undefined = sparkRange(values),
 ): string {
   if (range === undefined) return ''
-  const pad = 2
-  const span = range.max - range.min
   const step = values.length > 1 ? width / (values.length - 1) : 0
   const x = (i: number) => round(values.length > 1 ? i * step : width / 2)
-  const y = (v: number) =>
-    round(span === 0 ? height / 2 : pad + (1 - (v - range.min) / span) * (height - 2 * pad))
+  const y = (v: number) => sparkLevel(v, height, range)
 
   const parts: string[] = []
   let run = 0

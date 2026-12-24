@@ -38,12 +38,12 @@ use super::State;
 pub(super) const PATH: &str = "/api/v1/hostfiles/ysf-reflectors";
 
 /// The snapshot's generation time, beside the host files (`seed-hostfiles`).
-const GENERATED_AT_FILE: &str = "GENERATED_AT";
+pub(super) const GENERATED_AT_FILE: &str = "GENERATED_AT";
 
 /// A file's modification time and size, `None` when it can't be read.
-type Stamp = Option<(SystemTime, u64)>;
+pub(super) type Stamp = Option<(SystemTime, u64)>;
 
-fn stamp(path: &Path) -> Stamp {
+pub(super) fn stamp(path: &Path) -> Stamp {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
@@ -114,25 +114,31 @@ fn build(hostfiles_dir: &Path, fcs_rooms: &Path, stamps: &[Stamp; 3]) -> Body {
         }
         Err(_) => json!({ "state": "missing", "entries": [] }),
     };
-    let json = json!({ "ysf": ysf, "fcs": fcs }).to_string();
-    let digest = ring::digest::digest(&ring::digest::SHA256, json.as_bytes());
-    let hex = digest.as_ref()[..12]
-        .iter()
-        .fold(String::with_capacity(24), |mut s, b| {
-            use std::fmt::Write as _;
-            let _ = write!(s, "{b:02x}");
-            s
-        });
-    Body {
-        etag: format!("\"{hex}\""),
-        json,
+    Body::new(json!({ "ysf": ysf, "fcs": fcs }).to_string())
+}
+
+impl Body {
+    /// `json` with its `ETag`: a hash of the text.
+    pub(super) fn new(json: String) -> Self {
+        let digest = ring::digest::digest(&ring::digest::SHA256, json.as_bytes());
+        let hex = digest.as_ref()[..12]
+            .iter()
+            .fold(String::with_capacity(24), |mut s, b| {
+                use std::fmt::Write as _;
+                let _ = write!(s, "{b:02x}");
+                s
+            });
+        Self {
+            etag: format!("\"{hex}\""),
+            json,
+        }
     }
 }
 
 /// `GENERATED_AT` as written by the host-file publisher: one RFC 3339 UTC
 /// time. Anything else (or none) is left out, and the page falls back to the
 /// file's modification time.
-fn generated_at(hostfiles_dir: &Path) -> Option<String> {
+pub(super) fn generated_at(hostfiles_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(hostfiles_dir.join(GENERATED_AT_FILE)).ok()?;
     let text = text.trim();
     let b = text.as_bytes();
@@ -168,7 +174,7 @@ pub(super) async fn handler(AxState(state): AxState<Arc<State>>, headers: Header
     respond(&body, &headers)
 }
 
-fn respond(body: &Body, headers: &HeaderMap) -> Response {
+pub(super) fn respond(body: &Body, headers: &HeaderMap) -> Response {
     let etag = HeaderValue::from_str(&body.etag).unwrap_or(HeaderValue::from_static("\"\"")); // coverage: ignore hex is always a valid header
     if not_modified(headers, &body.etag) {
         return (StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response();

@@ -4,12 +4,13 @@
 // `ysf.startup` stores: a reflector's `<country>-<name>` (YSFGateway links
 // at start by that name only, #192) or an FCS room such as `FCS00290`.
 import { getJson } from '../../api.ts'
+import { regionFromName, type Target } from '../../links/targets.ts'
 
 export const REFLECTORS_PATH = '/api/v1/hostfiles/ysf-reflectors'
 
 export type Group = 'ysf' | 'fcs'
 
-export interface Entry {
+export interface Entry extends Target {
   group: Group
   /** What `ysf.startup` stores. */
   value: string
@@ -32,6 +33,14 @@ export interface Reflectors {
   updated?: number
 }
 
+/** How YSFGateway compares a YSF name: upper case, cut or padded to 16. */
+const gatewayKey = (s: string) => s.toUpperCase().slice(0, 16).padEnd(16, ' ')
+
+/** The browse view's key for a value (`links/targets.ts`): an FCS room as
+ * it is, a YSF name as YSFGateway compares it, so `us-kcwide` from the
+ * stream and `US-KCWide` from the host file are the same target. */
+export const targetKey = (value: string): string => (value.startsWith('FCS') ? value : gatewayKey(value).trimEnd())
+
 const state = (v: unknown): FileState => (v === 'ok' || v === 'missing' || v === 'unreadable' ? v : 'missing')
 const rows = (v: unknown): string[][] =>
   Array.isArray(v) ? v.filter((r): r is string[] => Array.isArray(r) && r.every((c) => typeof c === 'string')) : []
@@ -42,6 +51,8 @@ const entry = (group: Group, value: string, id: string, detail: string): Entry =
   value,
   id,
   detail,
+  key: targetKey(value),
+  region: group === 'ysf' ? regionFromName(value) : undefined,
   haystack: `${value}\n${id}\n${detail}`.toLowerCase(),
 })
 
@@ -83,9 +94,6 @@ export function loadReflectors(force = false): Promise<Reflectors> {
 export function resetReflectors(): void {
   cached = undefined
 }
-
-/** How YSFGateway compares a YSF name: upper case, cut or padded to 16. */
-const gatewayKey = (s: string) => s.toUpperCase().slice(0, 16).padEnd(16, ' ')
 
 /** The entry `value` links to, compared as YSFGateway does: FCS rooms
  * exactly, YSF names in its 16-character upper-case form. */

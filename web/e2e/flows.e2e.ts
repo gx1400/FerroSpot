@@ -9,6 +9,7 @@ import {
   CALL_ROWS,
   expectRoute,
   openRoute,
+  stayOnDashboard,
   waitForActivity,
   LOG_ROWS,
   waitForCalls,
@@ -21,23 +22,38 @@ import { hostPort, issue, TARGETS } from './targets.ts'
 
 test.describe('first start with no config', () => {
   test('the dashboard loads and reports that nothing is configured', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.fresh)
     await expect(page.getByTestId('config')).toContainText(/not configured/i)
   })
 
-  test.fixme(
-    'says what to do next, with a way to do it from this device',
-    { annotation: issue(GAPS.firstStart) },
-    async ({ page }) => {
-      await page.goto(TARGETS.fresh)
-      // A prominent call to action, not a row in a folded card.
-      const cta = page.getByRole('link', { name: /set up|get started|configure/i }).or(
-        page.getByRole('button', { name: /set up|get started|configure/i }),
-      )
-      await expect(cta.first()).toBeVisible()
-      await expect(cta.first()).toBeInViewport()
-    },
-  )
+  test('says what to do next, with a way to do it from this device', async ({ page }) => {
+    // Back from the setup the dashboard sent the tab to once (#127, setup.e2e.ts).
+    await stayOnDashboard(page)
+    await page.goto(TARGETS.fresh)
+    // A prominent call to action, not a row in a folded card.
+    const cta = page.getByRole('link', { name: /set up|get started|configure/i }).or(
+      page.getByRole('button', { name: /set up|get started|configure/i }),
+    )
+    await expect(cta.first()).toBeVisible()
+    await expect(cta.first()).toBeInViewport()
+  })
+})
+
+test.describe(`first start on a ${BUDGETS.device.narrowWidthPx} px phone`, () => {
+  test.use({ viewport: { width: BUDGETS.device.narrowWidthPx, height: 640 } })
+  test('the way to set up is above the fold, and nothing scrolls sideways', async ({ page }) => {
+    await stayOnDashboard(page)
+    await page.goto(TARGETS.fresh)
+    // #109: on the smallest phone the call to action is on the first screen, whole.
+    const cta = page.getByRole('link', { name: /set up|get started|configure/i })
+    await expect(cta).toBeInViewport({ ratio: 1 })
+    const { scroll, width } = await page.evaluate(() => ({
+      scroll: document.documentElement.scrollWidth,
+      width: document.documentElement.clientWidth,
+    }))
+    expect(scroll, `page width ${scroll} px in a ${width} px window`).toBeLessThanOrEqual(width)
+  })
 })
 
 test.describe('applying a config', () => {
@@ -57,11 +73,13 @@ test.describe('applying a config', () => {
 
 test.describe('invalid config', () => {
   test('the dashboard flags the config as invalid', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.invalid)
     await expect(page.getByTestId('config')).toContainText(/invalid/i)
   })
 
   test('shows the line and column of the mistake and how to fix it', async ({ page }) => {
+    await stayOnDashboard(page)
     await page.goto(TARGETS.invalid)
     const row = page.getByTestId('config')
     await expect(row).toContainText(/line \d+, column \d+/i)
@@ -148,7 +166,7 @@ test.describe('Activity page', () => {
     await expect(sheet).toBeHidden()
     await expect(page.getByLabel('Callsign or DMR ID')).toHaveValue(from)
     // The caller's short key-ups (#178) may be hidden; the opened call stays.
-    await expect(page.getByTestId('activity-count')).toHaveText(/^Showing [1-9]\d* of \d+ calls?(, \d+ short key-ups? hidden)?$/)
+    await expect(page.getByTestId('activity-count')).toHaveText(/^Showing [1-9]\d* of \d+ calls?( in the last hour)?( · \d+ short key-ups? hidden)?$/)
   })
 })
 
@@ -178,7 +196,7 @@ test.describe('Logs page (#28)', () => {
     await box.focus()
     await expect(box).toBeFocused()
 
-    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download' }).click()])
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download', exact: true }).click()])
     expect(download.suggestedFilename()).toMatch(/^ferrospot-logs-[A-Za-z0-9-]*\d{8}-\d{4}\.txt$/)
     const chunks: Buffer[] = []
     for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer)

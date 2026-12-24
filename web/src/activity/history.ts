@@ -10,7 +10,7 @@
 // to `HISTORY_CAP`. Nothing is written to disk in the browser.
 import { feedSource } from '../connection.ts'
 import { DASHBOARD_HISTORY_CALLS, MAX_CALLS, MAX_HISTORY_CALLS } from '../decode.ts'
-import type { Call, StreamState } from '../feed.ts'
+import type { Call, MinuteCounts, StreamState } from '../feed.ts'
 import { createStore, useStore, type Store } from '../store.ts'
 
 export interface CallHistory {
@@ -23,6 +23,8 @@ export interface CallHistory {
    * started earlier may be missing (#383). Absent or `-Infinity`: whole as
    * far back as they go. */
   knownSince?: number
+  /** The server's minute counters (#130), for the heartbeat bar. */
+  counts?: MinuteCounts
 }
 
 /** Where history comes from: a store of `CallHistory`. */
@@ -110,8 +112,9 @@ function feedHistory(): HistorySource {
       if (lists.length > 0) known = knownSince(known, before, lists, kept)
       const cur = store.get()
       const ready = cur.ready || latest !== undefined
-      if (cur.calls !== kept || cur.ready !== ready || cur.stream !== feed.stream) {
-        store.set({ calls: kept, ready, stream: feed.stream, knownSince: known })
+      const counts = feed.minutes
+      if (cur.calls !== kept || cur.ready !== ready || cur.stream !== feed.stream || cur.counts !== counts) {
+        store.set({ calls: kept, ready, stream: feed.stream, knownSince: known, ...(counts && { counts }) })
       }
     }
     const stop = feedSource.subscribe(sync)

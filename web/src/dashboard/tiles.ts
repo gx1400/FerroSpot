@@ -4,7 +4,8 @@
 import { callsOf, type DmrMaster, type NetworkLink, type Snapshot, type YsfGatewayLink } from '../feed.ts'
 import { isActive } from '../format.ts'
 import { t } from '../i18n/index.ts'
-import { dmrNetworkStatus, NETWORK_REASONS, networkState, SEE_NETWORKS, type Status, type Tone } from '../status.ts'
+import { dmrNetworkStatus, m17On, m17RowStatus, NETWORK_REASONS, networkState, SEE_NETWORKS, type Status, type Tone } from '../status.ts'
+import { exactMhz } from '../radioPills.ts'
 import { direction, modeKey, type Direction } from '../statusBar.ts'
 
 // --- Modes -------------------------------------------------------------------
@@ -35,7 +36,7 @@ const FAULTS: Record<string, string> = {
 }
 
 /** Modes in the order hams list them; others after, by name. */
-const MODE_ORDER = ['D-Star', 'DMR', 'YSF', 'P25', 'NXDN', 'M17', 'POCSAG']
+export const MODE_ORDER = ['D-Star', 'DMR', 'YSF', 'P25', 'NXDN', 'M17', 'POCSAG']
 
 const rank = (m: string) => {
   const i = MODE_ORDER.indexOf(m)
@@ -118,7 +119,9 @@ export function ysfRowStatus(
       ? { tone: 'pending', text: 'Idle', detail: 'Not linked to a reflector' }
       : { tone: 'pending', text: 'No report', detail: 'YSFGateway has not reported yet' }
   }
-  const protocol = link.protocol ? link.protocol.toUpperCase() : undefined
+  // *Over FCS*, never *YSF … Over YSF* (#415): only a protocol that isn't
+  // the mode's own name is worth saying.
+  const protocol = link.protocol && link.protocol.toUpperCase() !== 'YSF' ? link.protocol.toUpperCase() : undefined
   switch (link.action) {
     case 'linking':
       return link.reason === 'established'
@@ -148,12 +151,16 @@ export function ysfRowStatus(
  * Settings → Network logins uses it too (networkLogin.ts). */
 export const isBrandMeister = (address: unknown) => typeof address === 'string' && /brandmeister/i.test(address)
 
-export type NetworksSnapshot = Pick<Snapshot, 'dmr_networks' | 'ysf_gateway' | 'ysf_link' | 'station' | 'modes' | 'services'>
+export type NetworksSnapshot = Pick<
+  Snapshot,
+  'dmr_networks' | 'ysf_gateway' | 'ysf_link' | 'm17_gateway' | 'station' | 'modes' | 'services'
+>
 
 /** One row per DMR network (configured ones in routing order, then any
- * other the gateway reports) and one for the YSF reflector. A mode that is
- * off has no rows; without the config's network list (no valid config, or an
- * older server) and no report, DMR is one summary row. */
+ * other the gateway reports), one for the YSF reflector and, on an M17
+ * hotspot, one for the M17 reflector. A mode that is off has no rows;
+ * without the config's network list (no valid config, or an older server)
+ * and no report, DMR is one summary row. */
 export function networkRows(s: NetworksSnapshot | undefined): NetworkRow[] {
   if (!s) {
     return [
@@ -183,6 +190,7 @@ export function networkRows(s: NetworksSnapshot | undefined): NetworkRow[] {
     if (unique.length === 0) rows.push({ id: 'dmr', label: 'DMR', status: dmrNetworkStatus({ stream: 'open', snapshot: s }) })
   }
   if (ysfOn) rows.push({ id: 'ysf', label: 'YSF', status: ysfRowStatus(s.ysf_gateway, s.ysf_link, ysfUp) })
+  if (m17On(s)) rows.push({ id: 'm17', label: 'M17', status: m17RowStatus(s.m17_gateway, Boolean(s.services['m17-gateway'])) })
   return rows
 }
 
@@ -224,10 +232,11 @@ export function parseFirmware(description: string | undefined): Firmware {
 /** A frequency in MHz the way hams write it: `438.650000 MHz`. */
 export const mhz = (hz: number) => `${(hz / 1e6).toFixed(6)} MHz`
 
-/** TX minus RX, signed: `−5.000 MHz`. */
-export function offset(rxHz: number, txHz: number): string {
-  const d = (txHz - rxHz) / 1e6
-  return `${d < 0 ? '\u2212' : '+'}${Math.abs(d).toFixed(3)} MHz`
+/** The hotspot's split in words, `TX 5.000 MHz below RX` (#439): no sign, so
+ * it can't be taken for the radio's offset, whose sign is the opposite. */
+export function split(rxHz: number, txHz: number): string {
+  const size = exactMhz(Math.abs(txHz - rxHz))
+  return txHz < rxHz ? t('dashboard.radio.txBelow', { mhz: size }) : t('dashboard.radio.txAbove', { mhz: size })
 }
 
 export interface Trx extends Status {
@@ -308,25 +317,39 @@ export function radioFacts(s: RadioSnapshot | undefined): Fact[] {
   const facts: Fact[] = []
   const r = s.radio
   if (r) {
-    facts.push({ id: 'rx', label: 'RX', value: mhz(r.rx_frequency_hz), mono: true })
-    facts.push({ id: 'tx', label: 'TX', value: mhz(r.tx_frequency_hz), mono: true })
+    facts.push({ id: 'rx', label: t('dashboard.radio.hotspotRx'), value: mhz(r.rx_frequency_hz), mono: true })
+    facts.push({ id: 'tx', label: t('dashboard.radio.hotspotTx'), value: mhz(r.tx_frequency_hz), mono: true })
     facts.push(
       r.duplex
-        ? { id: 'duplex', label: 'Operation', value: 'Duplex', detail: `TX ${offset(r.rx_frequency_hz, r.tx_frequency_hz)}` }
+        ? { id: 'duplex', label: 'Operation', value: 'Duplex', detail: split(r.rx_frequency_hz, r.tx_frequency_hz) }
         : { id: 'duplex', label: 'Operation', value: 'Simplex' },
     )
   }
   const fw = parseFirmware(s.modem?.firmware)
-  const kind = fw.board ?? (s.station?.modem === 'null' ? 'No modem' : s.modem ? 'MMDVM modem' : undefined)
-  facts.push({
-    id: 'modem-kind',
-    label: 'Modem type',
-    value: kind ?? NOT_REPORTED,
-    ...(s.modem?.cpu && { detail: s.modem.cpu }),
-  })
+  // An SPI radio (decision 51) has no MMDVM firmware: m17-gateway drives
+  // the chip itself and its description names the radio (`SX1255`).
+  const spi = s.modem?.connection === 'spi'
+  if (spi) {
+    facts.push({
+      id: 'modem-kind',
+      label: 'Modem type',
+      value: s.modem?.firmware ?? NOT_REPORTED,
+      detail: t('dashboard.radio.spiModem'),
+    })
+  } else {
+    const kind = fw.board ?? (s.station?.modem === 'null' ? 'No modem' : s.modem ? 'MMDVM modem' : undefined)
+    facts.push({
+      id: 'modem-kind',
+      label: 'Modem type',
+      value: kind ?? NOT_REPORTED,
+      ...(s.modem?.cpu && { detail: s.modem.cpu }),
+    })
+  }
   const port = modemPort(s)
   if (port) facts.push(port)
-  if (s.modem?.firmware) {
+  if (spi) {
+    facts.push({ id: 'firmware', label: 'Firmware', value: t('dashboard.radio.noFirmware'), detail: t('dashboard.radio.noFirmwareDetail') })
+  } else if (s.modem?.firmware) {
     facts.push({
       id: 'firmware',
       label: 'Firmware',
@@ -337,7 +360,8 @@ export function radioFacts(s: RadioSnapshot | undefined): Fact[] {
   } else {
     facts.push({ id: 'firmware', label: 'Firmware', value: NOT_REPORTED })
   }
-  facts.push({ id: 'tcxo', label: 'TCXO', value: fw.tcxo ?? NOT_REPORTED, ...(fw.tcxo && { mono: true }) })
+  // An SPI radio has no MMDVM TCXO, so no row rather than *Not reported*.
+  if (!spi) facts.push({ id: 'tcxo', label: 'TCXO', value: fw.tcxo ?? NOT_REPORTED, ...(fw.tcxo && { mono: true }) })
   const dmr = s.station?.dmr
   if (s.station && dmr) {
     facts.push(dmrId(s.station.dmr_id, dmr.networks))

@@ -1,0 +1,444 @@
+gateway: answer plain ECHO and INFO as gateway commands
+
+FerroSpot patch for jancona/m17 at 7dbe80e78df780b393d34ea53c17840bb2521cdf
+(v0.11.7); see container/m17/README.md and FerroSpot's docs/decisions.md
+(the M17 ECHO and INFO row). Apply with: patch -p1 --fuzz=0
+
+- ECHO and INFO as plain base-40 text are commands next to /ECHO, #ECHO,
+  /INFO and #INFO. The M17 specification listed these two addresses for a
+  gateway's echo and info from 2022 until September 2024; its current text
+  reserves no command address. An OpenRTX radio set to ECHO (its screen
+  shows "M17 #ECHO"; the '#' is only its display prefix) sends plain ECHO.
+  The text after one leading space is accepted too (harmless: no callsign
+  starts with a space). Before, a stream to plain ECHO or INFO was sent on
+  to the reflector as an ordinary destination (gx1400/FerroSpot#697).
+- An echo whose recording has no last frame is played back with one.
+
+diff --git a/cmd/m17-gateway/audio.go b/cmd/m17-gateway/audio.go
+index b92dddc..1e2f8d5 100644
+--- a/cmd/m17-gateway/audio.go
++++ b/cmd/m17-gateway/audio.go
+@@ -219,6 +219,14 @@ func (g *Gateway) playEcho(recording []m17.StreamDatagram) error {
+ 		lsf.CalcCRC()
+ 		sd.LSF = &lsf
+ 		sd.StreamID = sid
++		if i == len(recording)-1 && !sd.LastFrame {
++			// The over ended without a last frame (the radio's was lost, or
++			// the receiver timed out). End the playback properly, so the
++			// radio hears an end of stream and the modem doesn't wait for
++			// more frames before it sends one.
++			sd.FrameNumber |= 0x8000
++			sd.LastFrame = true
++		}
+ 		if i == 0 {
+ 			end := g.reportOwnVoice(lsf)
+ 			defer func() { end(sent) }()
+diff --git a/cmd/m17-gateway/commands.go b/cmd/m17-gateway/commands.go
+new file mode 100644
+index 0000000..f653fb5
+--- /dev/null
++++ b/cmd/m17-gateway/commands.go
+@@ -0,0 +1,37 @@
++package main
++
++import "github.com/jancona/m17"
++
++// rfCommand is what a destination address asks the gateway itself to do.
++type rfCommand int
++
++const (
++	noCommand   rfCommand = iota // an ordinary destination
++	echoCommand                  // record the over and play it back
++	infoCommand                  // say or send what the gateway is linked to
++)
++
++// commandFor returns the gateway command that dst stands for, if any. A
++// command is answered by the gateway and never sent on to the reflector.
++//
++// Each command has four addresses:
++//
++//   - ECHO and INFO as plain base-40 text (0x0000000ED87D and 0x0000000ECDB9).
++//     The M17 specification listed these for a gateway's echo and info from
++//     2022 until September 2024 and its current text reserves none. OpenRTX
++//     sends this form for a destination set to ECHO (shown as "M17 #ECHO");
++//   - /ECHO and /INFO;
++//   - #ECHO and #INFO as this library encodes them, above the callsign range;
++//   - ECHO and INFO after one leading space (0x00000251D388 and
++//     0x0000025024E8). No radio is known to send these (OpenRTX's '#' is
++//     only its display prefix), but no callsign or reflector name starts
++//     with a space, so answering them is harmless.
++func commandFor(dst m17.EncodedCallsign) rfCommand {
++	switch dst.Callsign() {
++	case "ECHO", "/ECHO", "#ECHO", " ECHO":
++		return echoCommand
++	case "INFO", "/INFO", "#INFO", " INFO":
++		return infoCommand
++	}
++	return noCommand
++}
+diff --git a/cmd/m17-gateway/commands_test.go b/cmd/m17-gateway/commands_test.go
+new file mode 100644
+index 0000000..5e72c17
+--- /dev/null
++++ b/cmd/m17-gateway/commands_test.go
+@@ -0,0 +1,315 @@
++package main
++
++import (
++	"testing"
++	"time"
++
++	"github.com/jancona/m17"
++)
++
++// The command addresses as they arrive on the air.
++var (
++	// Plain base-40 text, as the M17 specification listed them from 2022
++	// until September 2024 (its current text reserves no command address).
++	plainECHO = m17.EncodedCallsign{0x00, 0x00, 0x00, 0x0e, 0xd8, 0x7d}
++	plainINFO = m17.EncodedCallsign{0x00, 0x00, 0x00, 0x0e, 0xcd, 0xb9}
++	// The text after one leading space. No radio is known to send it
++	// (OpenRTX's "M17 #" is only its display prefix); it is answered
++	// anyway, since no callsign starts with a space.
++	spaceECHO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x51, 0xd3, 0x88}
++	spaceINFO = m17.EncodedCallsign{0x00, 0x00, 0x02, 0x50, 0x24, 0xe8}
++)
++
++// openRTXEncode encodes call as OpenRTX does (Callsign::operator call_t,
++// openrtx/src/protocols/M17/Callsign.cpp): base 40, last character first,
++// and a character outside A-Z, 0-9, '-', '/', '.' counts as 0.
++func openRTXEncode(call string) m17.EncodedCallsign {
++	var v uint64
++	for i := len(call) - 1; i >= 0; i-- {
++		v *= 40
++		switch c := call[i]; {
++		case c >= 'A' && c <= 'Z':
++			v += uint64(c-'A') + 1
++		case c >= '0' && c <= '9':
++			v += uint64(c-'0') + 27
++		case c == '-':
++			v += 37
++		case c == '/':
++			v += 38
++		case c == '.':
++			v += 39
++		}
++	}
++	var e m17.EncodedCallsign
++	for i := 5; i >= 0; i-- {
++		e[i] = byte(v)
++		v >>= 8
++	}
++	return e
++}
++
++// TestOpenRTXAddresses: the address bytes above are what OpenRTX's encoder
++// produces, and plain ECHO and INFO come out as plain base-40 text.
++func TestOpenRTXAddresses(t *testing.T) {
++	for _, tt := range []struct {
++		typed string
++		want  m17.EncodedCallsign
++	}{
++		{"ECHO", plainECHO},
++		{"INFO", plainINFO},
++		{" ECHO", spaceECHO},
++		{" INFO", spaceINFO},
++	} {
++		if got := openRTXEncode(tt.typed); got != tt.want {
++			t.Errorf("OpenRTX encodes %q as %x, want %x", tt.typed, got[:], tt.want[:])
++		}
++	}
++}
++
++func TestCommandFor(t *testing.T) {
++	for _, tt := range []struct {
++		name string
++		dst  m17.EncodedCallsign
++		want rfCommand
++	}{
++		{"plain ECHO", plainECHO, echoCommand},
++		{"plain INFO", plainINFO, infoCommand},
++		{"leading space ECHO", spaceECHO, echoCommand},
++		{"leading space INFO", spaceINFO, infoCommand},
++		{"OpenRTX /ECHO", openRTXEncode("/ECHO"), echoCommand},
++		{"/ECHO", encoded(t, "/ECHO"), echoCommand},
++		{"#ECHO", encoded(t, "#ECHO"), echoCommand},
++		{"echo", encoded(t, "echo"), echoCommand},
++		{"/INFO", encoded(t, "/INFO"), infoCommand},
++		{"#INFO", encoded(t, "#INFO"), infoCommand},
++		{"@ALL", m17.EncodedDestinationAllBytes, noCommand},
++		{"#ALL", encoded(t, "#ALL"), noCommand},
++		{"a callsign", encoded(t, "W1AW"), noCommand},
++		{"a reflector", encoded(t, "M17-M17 C"), noCommand},
++		{"ECHO with a module", encoded(t, "ECHO A"), noCommand},
++		{"ECHOS", encoded(t, "ECHOS"), noCommand},
++		{"two leading spaces", openRTXEncode("  ECHO"), noCommand},
++		{"UNLINK", encoded(t, "UNLINK"), noCommand},
++		{"the reserved address 0", m17.EncodedCallsign{}, noCommand},
++	} {
++		if got := commandFor(tt.dst); got != tt.want {
++			t.Errorf("commandFor(%s = %x) = %d, want %d", tt.name, tt.dst[:], got, tt.want)
++		}
++	}
++}
++
++// rfStreamTo has the gateway receive a three-frame RF stream to dst. With
++// lastFrame, the third frame is flagged as the last; without, the stream
++// ends as the decoder ends one that timed out: an EOT and no last frame.
++func rfStreamTo(g *Gateway, dst m17.EncodedCallsign, lastFrame bool) {
++	lsf, _ := m17.NewLSF("@ALL", "W1AW", m17.LSFTypeStream, m17.LSFDataTypeVoice, 0)
++	lsf.Dst = dst
++	lsf.CalcCRC()
++	g.receivedRFLSF(lsf, 0)
++	for fn := range uint16(3) {
++		if fn == 2 && lastFrame {
++			fn |= 0x8000
++		}
++		g.receivedRFStreamFrame(lsf, make([]byte, 16), 0x4321, fn, 0)
++	}
++	eot := uint16(3)
++	if lastFrame {
++		eot = 0x8002
++	}
++	g.receivedRFStreamEOT(lsf, 0x4321, eot, 0)
++}
++
++// waitVoiceDsts waits until the modem has transmitted n voice frames.
++func waitVoiceDsts(t *testing.T, m *lsfModem, n int) []m17.EncodedCallsign {
++	t.Helper()
++	deadline := time.Now().Add(5 * time.Second)
++	for {
++		m.mu.Lock()
++		dsts := append([]m17.EncodedCallsign(nil), m.dsts...)
++		m.mu.Unlock()
++		if len(dsts) >= n {
++			return dsts
++		}
++		if time.Now().After(deadline) {
++			t.Fatalf("modem transmitted %d voice frames, want %d", len(dsts), n)
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++}
++
++// TestEchoStaysLocal: a voice stream to any echo address is played back to
++// its sender and no frame of it reaches the reflector, while the same
++// gateway does send an ordinary stream on.
++func TestEchoStaysLocal(t *testing.T) {
++	for _, tt := range []struct {
++		name string
++		dst  m17.EncodedCallsign
++	}{
++		{"plain ECHO", plainECHO},
++		{"leading space ECHO", spaceECHO},
++		{"/ECHO", encoded(t, "/ECHO")},
++		{"#ECHO", encoded(t, "#ECHO")},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			g, m, refl := linkedGateway(t, true)
++			rfStreamTo(g, tt.dst, true)
++			// The echo: three frames, to the sender. Nothing was repeated
++			// while it was recorded, although the gateway is duplex.
++			dsts := waitVoiceDsts(t, m, 3)
++			waitOwnVoice(t, g)
++			for _, dst := range dsts {
++				if dst != encoded(t, "W1AW") {
++					t.Errorf("echo frame to %q, want the sender W1AW", dst.Callsign())
++				}
++			}
++			// An ordinary stream after it reaches the reflector; had any
++			// echo frame been sent, it would have arrived first.
++			rfStreamTo(g, m17.EncodedDestinationAllBytes, true)
++			for _, dst := range waitStreams(t, refl, 3) {
++				if dst == tt.dst {
++					t.Errorf("the reflector received an echo frame, to %q", dst.Callsign())
++				}
++			}
++			if streams, _, _ := refl.received(); len(streams) != 3 {
++				t.Errorf("the reflector received %d stream frames, want only the 3 to @ALL", len(streams))
++			}
++		})
++	}
++}
++
++// TestEchoPacketStaysLocal: a text message to an echo address comes back
++// and is not sent to the reflector.
++func TestEchoPacketStaysLocal(t *testing.T) {
++	for _, dst := range []m17.EncodedCallsign{plainECHO, spaceECHO} {
++		g, m, refl := linkedGateway(t, true)
++		p, err := m17.NewPacket("@ALL", "W1AW", m17.PacketTypeSMS, append([]byte("test"), 0))
++		if err != nil {
++			t.Fatal(err)
++		}
++		p.LSF.Dst = dst
++		p.LSF.CalcCRC()
++		if err := g.receivedRFPacket(*p.LSF, p.PayloadBytes(), 0); err != nil {
++			t.Fatal(err)
++		}
++		deadline := time.Now().Add(5 * time.Second)
++		for len(m.sent()) == 0 {
++			if time.Now().After(deadline) {
++				t.Fatalf("no echo of a packet to %x", dst[:])
++			}
++			time.Sleep(5 * time.Millisecond)
++		}
++		if got := m.sent()[0].LSF.Dst; got != encoded(t, "W1AW") {
++			t.Errorf("packet echo to %q, want the sender W1AW", got.Callsign())
++		}
++		time.Sleep(100 * time.Millisecond)
++		if _, packets, _ := refl.received(); len(packets) != 0 {
++			t.Errorf("the reflector received %d packets to %x, want none", len(packets), dst[:])
++		}
++	}
++}
++
++// TestInfoStaysLocal: a voice stream to an info address is answered with
++// the spoken link status on RF, and no frame of it reaches the reflector.
++func TestInfoStaysLocal(t *testing.T) {
++	for _, tt := range []struct {
++		name string
++		dst  m17.EncodedCallsign
++	}{
++		{"plain INFO", plainINFO},
++		{"leading space INFO", spaceINFO},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			g, m, refl := linkedGateway(t, true)
++			g.audioClips = map[string][]byte{"welcome": make([]byte, 2*16)}
++			rfStreamTo(g, tt.dst, true)
++			// The reply: the gateway's announcement, to everyone. Nothing
++			// of the call was repeated, although the gateway is duplex.
++			waitVoiceDsts(t, m, 1)
++			waitOwnVoice(t, g)
++			m.mu.Lock()
++			dsts := append([]m17.EncodedCallsign(nil), m.dsts...)
++			m.mu.Unlock()
++			for _, dst := range dsts {
++				if dst != m17.EncodedDestinationAllBytes {
++					t.Errorf("RF frame to %q, want only the announcement to @ALL", dst.Callsign())
++				}
++			}
++			// An ordinary stream after it reaches the reflector; had any
++			// frame of the info call been sent, it would have arrived first.
++			rfStreamTo(g, m17.EncodedDestinationAllBytes, true)
++			for _, dst := range waitStreams(t, refl, 3) {
++				if dst == tt.dst {
++					t.Errorf("the reflector received an info frame, to %q", dst.Callsign())
++				}
++			}
++			if streams, _, _ := refl.received(); len(streams) != 3 {
++				t.Errorf("the reflector received %d stream frames, want only the 3 to @ALL", len(streams))
++			}
++		})
++	}
++}
++
++// TestInfoPacketStaysLocal: a text message to an info address is answered
++// with the link status and is not sent to the reflector.
++func TestInfoPacketStaysLocal(t *testing.T) {
++	for _, dst := range []m17.EncodedCallsign{plainINFO, spaceINFO} {
++		g, m, refl := linkedGateway(t, true)
++		p, err := m17.NewPacket("@ALL", "W1AW", m17.PacketTypeSMS, append([]byte("info?"), 0))
++		if err != nil {
++			t.Fatal(err)
++		}
++		p.LSF.Dst = dst
++		p.LSF.CalcCRC()
++		if err := g.receivedRFPacket(*p.LSF, p.PayloadBytes(), 0); err != nil {
++			t.Fatal(err)
++		}
++		deadline := time.Now().Add(5 * time.Second)
++		for len(m.sent()) == 0 {
++			if time.Now().After(deadline) {
++				t.Fatalf("no reply to a packet to %x", dst[:])
++			}
++			time.Sleep(5 * time.Millisecond)
++		}
++		reply := m.sent()[0]
++		if got := reply.LSF.Dst; got != encoded(t, "W1AW") {
++			t.Errorf("info reply to %q, want the sender W1AW", got.Callsign())
++		}
++		if want := append([]byte(g.infoText()), 0); string(reply.Payload) != string(want) {
++			t.Errorf("info reply %q, want %q", reply.Payload, want)
++		}
++		time.Sleep(100 * time.Millisecond)
++		if _, packets, _ := refl.received(); len(packets) != 0 {
++			t.Errorf("the reflector received %d packets to %x, want none", len(packets), dst[:])
++		}
++	}
++}
++
++// TestEchoWithoutLastFrame: an over that ends without a last frame (the
++// receiver timed out, or the radio's last frame was lost) is still played
++// back, and the playback ends with a last frame of its own.
++func TestEchoWithoutLastFrame(t *testing.T) {
++	g, m, _ := ownTXGateway(t)
++	rfStreamTo(g, plainECHO, false)
++	deadline := time.Now().Add(5 * time.Second)
++	for len(m.voiceFrames()) < 3 {
++		if time.Now().After(deadline) {
++			t.Fatalf("echo frames %04x, want 3", m.voiceFrames())
++		}
++		time.Sleep(5 * time.Millisecond)
++	}
++	waitOwnVoice(t, g)
++	got := m.voiceFrames()
++	want := []uint16{0, 1, 2 | 0x8000}
++	if len(got) != len(want) {
++		t.Fatalf("echo frames %04x, want %04x", got, want)
++	}
++	for i := range want {
++		if got[i] != want[i] {
++			t.Errorf("echo frames %04x, want %04x", got, want)
++			break
++		}
++	}
++	if s := g.getState(); s != Idle {
++		t.Errorf("state after the echo = %v, want Idle", s)
++	}
++}
+diff --git a/cmd/m17-gateway/gateway.go b/cmd/m17-gateway/gateway.go
+index 5c05a4a..abe751d 100644
+--- a/cmd/m17-gateway/gateway.go
++++ b/cmd/m17-gateway/gateway.go
+@@ -747,12 +747,12 @@ func (g *Gateway) receivedRFLSF(lsf m17.LSF, ber float64) error {
+ 		g.report().voiceStart("rf", &lsf, false, ber)
+ 		g.rfLength = streamLength{}
+ 		g.report().gnss("rf", &lsf)
+-		switch lsf.Dst.Callsign() {
+-		case "/ECHO", "#ECHO":
++		switch commandFor(lsf.Dst) {
++		case echoCommand:
+ 			log.Printf("[DEBUG] receivedRFLSF() Echo")
+ 			g.setState(Echo)
+ 			g.echoStreamStart()
+-		case "/INFO", "#INFO":
++		case infoCommand:
+ 			log.Printf("[DEBUG] receivedRFLSF() Info")
+ 			g.setState(LocalCommand)
+ 		default:
+@@ -841,8 +841,7 @@ func (g *Gateway) receivedRFStreamEOT(lsf m17.LSF, sid, fn uint16, ber float64)
+ 	case Echo:
+ 		g.echoStreamEnd()
+ 	case LocalCommand:
+-		switch lsf.Dst.Callsign() {
+-		case "/INFO", "#INFO":
++		if commandFor(lsf.Dst) == infoCommand {
+ 			msg := g.infoMessage()
+ 			g.speak(func() error { return g.playMessage(msg...) })
+ 		}
+@@ -874,11 +873,11 @@ func (g *Gateway) receivedRFPacket(lsf m17.LSF, payload []byte, ber float64) err
+ 	}
+ 	g.report().gnss("rf", &lsf)
+ 	g.report().packet("rf", &lsf, &p, ber)
+-	switch lsf.Dst.Callsign() {
+-	case "/ECHO", "#ECHO":
++	switch commandFor(lsf.Dst) {
++	case echoCommand:
+ 		log.Printf("[DEBUG] receivedRFPacket() Echo")
+ 		go g.echoPacket(p)
+-	case "/INFO", "#INFO":
++	case infoCommand:
+ 		log.Printf("[DEBUG] receivedRFPacket() Info")
+ 		go g.infoPacket(p)
+ 	default:

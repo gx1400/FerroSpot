@@ -21,11 +21,14 @@ with your own values. Anything not tried on the test beds is marked
 |---|---|---|
 | Raspberry Pi 5 | yes (4 GB) | 64-bit Raspberry Pi OS |
 | Raspberry Pi Zero 2 W | yes | The floor board (NFR-1). The test bed runs 64-bit Raspberry Pi OS Lite and the arm64 image; 32-bit and the armv7 image are **untested** on a board |
-| Raspberry Pi 4, Pi 3 | **untested** | Same steps as the Zero 2 W ([host prep](host-prep.md), Pi 3/4 section) |
+| Raspberry Pi 4 + USB MMDVM_HS_Hat | yes (4 GB, DMR and YSF) | [Host prep](host-prep.md), USB section |
+| Raspberry Pi 3/4 + GPIO hat | UART verified, **not on air** (NFR-10) | The modem answers on `/dev/ttyAMA0`; [host prep](host-prep.md), Pi 3/4 section |
+| Raspberry Pi 3 | **untested** | Same steps as the Pi 4 |
 | MMDVM_HS_Hat (simplex) | yes (v1.6.1, on the Zero) | `/dev/ttyAMA0` at 115200 baud, TCXO 14.7456 MHz |
 | MMDVM_HS_Dual_Hat (duplex) | yes (v1.6.1, on the Pi 5) | `/dev/ttyAMA0` at 115200 baud, TCXO 14.7456 MHz |
 | Other MMDVM_HS-class GPIO hats | **untested** | Should work the same on `/dev/ttyAMA0` |
-| USB modems | no | Not supported yet (#232) |
+| USB modems | yes (MMDVM_HS_Hat behind a CH340, on the Pi 4) | Other bridges untested; after replugging, restart the container (#232) |
+| M17 Project SX1255 shield | receive only | M17 only; TX untested. Its own guide: [SX1255 quick start](quick-start-sx1255.md) |
 
 You also need:
 
@@ -39,8 +42,8 @@ You also need:
 - For DMR: a DMR ID from [RadioID.net](https://radioid.net/), and on
   [BrandMeister](https://brandmeister.network/) SelfCare a hotspot
   password for it. Optionally an ESSID: your 7-digit DMR ID plus two digits
-  from 01 to 99 (`123456701`), so one ID can run several hotspots. It goes in
-  the network's `id`, never in `dmr_id`.
+  from 01 to 99 (`123456701`), so one ID can run several hotspots. Only the
+  two digits go on the network (`essid = 1`); the 7 digits stay in `dmr_id`.
 - For YSF (System Fusion): the reflector you want to link to, named as
   YSFGateway names it, `<country>-<name>` (for example `US-KCWide`), or an
   FCS room (`FCS00290`).
@@ -255,7 +258,8 @@ color_code = 1
 name = "BM"
 address = "3102.master.brandmeister.network"  # your nearest BrandMeister master
 password = "<hotspot password>"               # from BrandMeister SelfCare
-id = 123456701                                # ESSID; leave out to log in with dmr_id
+essid = 1                                     # hotspot suffix 01-99: logs in as 123456701; leave out to log in with dmr_id
+# api_key = "<BrandMeister API key>"          # optional, from SelfCare; only checked for now (decision 116)
 pass_all_tg = [1, 2]
 pass_all_pc = [1, 2]
 
@@ -294,9 +298,9 @@ curl -fsSL -o ~/.config/containers/systemd/ferrospot.container \
 ```
 
 Never edit `ferrospot.container` itself: put your settings in a drop-in, so
-a newer copy can replace it unchanged. This one opens the web UI to the LAN
-and turns on automatic updates. `FSP_ALLOWED_HOSTS` lists every address and
-name you will type in the browser (comma-separated, no port needed):
+a newer copy can replace it unchanged. This one opens the web UI to the LAN.
+`FSP_ALLOWED_HOSTS` lists every address and name you will type in the
+browser (comma-separated, no port needed):
 
 ```sh
 cat > ~/.config/containers/systemd/ferrospot.container.d/10-local.conf <<'EOF'
@@ -305,8 +309,6 @@ Environment=FSP_LISTEN=0.0.0.0:8080
 Environment=FSP_ALLOWED_HOSTS=10.0.0.50,hotspot.local
 # Only until the admin account exists (step 5):
 Environment=FSP_ALLOW_UNAUTHENTICATED_NETWORK=1
-# Let podman auto-update pull new images (step 8):
-AutoUpdate=registry
 EOF
 ```
 
@@ -320,10 +322,10 @@ through an SSH tunnel:
 ### 4.3 Automatic updates every hour
 
 `podman auto-update` pulls a newer image for containers marked
-`AutoUpdate=registry` and restarts them. The shipped quadlet has no
-`AutoUpdate=` line, hence the one in your drop-in (step 4.2);
-[#190](https://github.com/gx1400/FerroSpot/issues/190) (*planned*) will make
-updates automatic. The timer runs daily; the test beds run it hourly:
+`AutoUpdate=registry`, as the shipped quadlet is, and restarts them; if
+the new one doesn't turn healthy, it goes back to the old image (step 8).
+Podman's timer runs it daily once you enable it (step 4.4); the test beds
+run it hourly:
 
 ```sh
 mkdir -p ~/.config/systemd/user/podman-auto-update.timer.d
@@ -363,7 +365,9 @@ sudo systemctl --machine=ferrospot@.host --user list-timers
 ```
 
 The first start pulls the image: about 5 s on the Pi 5, 40 s on the Zero
-2 W. `ferrospot` needs no `enable`; the quadlet starts it at every boot.
+2 W. `start` returns once the container is healthy: FerroSpot answers and,
+with a serial modem configured, the modem is open (step 8).
+`ferrospot` needs no `enable`; the quadlet starts it at every boot.
 `list-timers` shows `podman-auto-update.timer` with its next run.
 
 ### 4.5 Optional: GPS from gpsd
@@ -509,7 +513,9 @@ What a working hotspot looks like on the dashboard
 - [ ] **Station identification:** with `[station.cw_id] enabled = true`
       the hotspot sends your callsign in Morse on its transmit frequency
       every `interval_min` minutes (10 by default), on a busy channel in the
-      first gap between calls: you hear a short Morse burst on the radio. `[dmr.beacons]` adds DMR roaming
+      first gap between calls, again at the next gap if a call cut it
+      short, and a minute after each start: you hear a short Morse burst
+      on the radio. `[dmr.beacons]` adds DMR roaming
       beacons, off by default: `mode = "network"` sends one when the DMR
       network asks for it, `"timed"` every `interval_s` seconds.
 - [ ] **Displays:** an OLED shows the callsign, IP address and temperature
@@ -581,8 +587,8 @@ the other networks and YSF keep working, and the log says
 (#457). Settings won't apply other changes until this one is fixed.
 
 **DMR shows *Auth failed* or *Login failed*.** The hotspot password doesn't
-match BrandMeister SelfCare, or `id` (ESSID) isn't your DMR ID plus two
-digits. Older images showed *linking* forever after a good login (#193);
+match BrandMeister SelfCare, or the login (`essid`, or a whole `id`) isn't
+the one SelfCare lists for this hotspot. Older images showed *linking* forever after a good login (#193);
 update the image.
 
 **DMR shows *No reply*: logged in, but nothing came back from the parrot.**
@@ -614,6 +620,13 @@ NTP sync, once the network is up (about 30 s after boot). Call times before that
 are off, and HTTPS may flag a certificate as not valid yet; both clear by
 themselves. Boot to modem open takes about 37 s on the Zero.
 
+**`start ferrospot` takes 5 minutes, then fails, and the container keeps
+restarting.** The health check never passed (step 8). Usually the modem
+doesn't open: a wrong `[modem] port`, the hat not seated, or the serial
+console still on the UART (step 3.1). `sudo -iu ferrospot podman exec
+ferrospot ferrospot --health-check` says what it sees, and the web UI
+works for the 5 minutes of each try, so you can fix the port there.
+
 **FerroSpot doesn't come back after a reboot.** `loginctl show-user ferrospot
 -p Linger` must say `Linger=yes` (step 3.3). Compose's `restart:
 unless-stopped` doesn't survive a reboot under rootless Podman; use the
@@ -625,11 +638,35 @@ Raspberry Pi OS turns the memory cgroup off; add `cgroup_enable=memory` to
 
 ## 8. Updates, backups and going back
 
-**Updates.** With step 4.3 the hotspot checks hourly for a new
-`ghcr.io/gx1400/ferrospot:main` and restarts with it. `podman auto-update`
-rolls back to the previous image if the new container fails to start
-(rollback is **untested** on the test beds; a health check that also catches
-a container that starts but doesn't work is #190). *About* in the web UI shows
+**Updates.** With steps 4.3 and 4.4 the hotspot checks hourly for a new
+`ghcr.io/gx1400/ferrospot:main` and restarts with it. The few updates that
+change how an existing install behaves are listed in the
+[upgrade notes](upgrade-notes.md). Rollback (#190):
+
+- The quadlet's health check, `ferrospot --health-check`, runs inside the
+  container every minute. It passes when FerroSpot answers
+  `/api/v1/health` on loopback and, with a serial modem and the embedded
+  MQTT broker, MMDVM-Host has the modem open. Without a config yet, with no
+  modem (`kind = "null"`) or with an external broker (`[mqtt] mode =
+  "external"`, where FerroSpot can't ask MMDVM-Host for the modem again),
+  the answer alone counts. So does a specific non-loopback `FSP_LISTEN`
+  with the anonymous view off: the check can't see the modem there and
+  passes on the answer alone.
+- `Notify=healthy` makes a start wait until the first check passes. A
+  container that isn't healthy within 5 minutes (`TimeoutStartSec`) counts
+  as a failed start, even if it runs.
+- When the restart after an update fails, `podman auto-update` puts the
+  previous image back and restarts with it. `sudo journalctl
+  _SYSTEMD_USER_UNIT=podman-auto-update.service` shows `rolled back`, and
+  `sudo -iu ferrospot podman exec ferrospot ferrospot --health-check`
+  prints what the check sees. Every later run tries the newest image
+  again, until a fixed one is published; each try runs the broken
+  container for up to 5 minutes before it goes back.
+
+Rollback has not been tried on the test beds yet (a broken-tag test is
+planned under #190). A modem that stops working while FerroSpot runs
+restarts nothing (MMDVM-Host keeps trying to reopen it); only `podman ps`
+shows the container as unhealthy. *About* in the web UI shows
 which build runs and, with *Check for updates*, whether a newer one exists
 (it asks GitHub only when pressed, or daily with `[updates] check_daily =
 true`). To update by hand:
@@ -644,9 +681,13 @@ sudo systemctl --machine=ferrospot@.host --user restart ferrospot
 `allow` ([observability](observability.md)); it is off by default and never
 open to anonymous visitors.
 
-To update the quadlet itself, download it again as in step 4.2; your
-drop-in stays. A quadlet from before #220 has no `Timezone=local`, so a
-display's clock shows UTC until you do.
+To update the quadlet itself, pull the image first (above), then download
+the quadlet again as in step 4.2; your drop-in stays. The quadlet's health
+check needs an image from #190 or later, which the pull gets. A quadlet
+from before #220 has no `Timezone=local`, so a display's clock shows UTC
+until you do. One from before #190 has no `AutoUpdate=` line or health
+check: keep the `AutoUpdate=registry` in your drop-in until you replace it
+(it does no harm afterwards).
 
 **Backups.** Everything that matters is under `/home/ferrospot`:
 
@@ -677,10 +718,25 @@ printf '[Container]\nImage=ghcr.io/gx1400/ferrospot:sha-ad4c099\n' \
   > ~/.config/containers/systemd/ferrospot.container.d/90-pin.conf
 ```
 
-then `daemon-reload` and restart as in step 5. A pinned tag never changes,
-so auto-update leaves it alone. Delete `90-pin.conf` to return to `main`. If
-the newer image added settings to your config, the older one refuses them
-(*unknown field* above): restore the config from your backup.
+then `daemon-reload` and restart as in step 5. Delete `90-pin.conf` to
+return to `main`. If the newer image added settings to your config, the
+older one refuses them (*unknown field* above): restore the config from
+your backup.
+
+**Staying on one build (opting out of updates).** Auto-update pulls
+whatever the tag points to now, so pin the tag *and* its digest:
+`Image=ghcr.io/gx1400/ferrospot:sha-ad4c099@sha256:<digest>` in
+`90-pin.conf`. With a digest the reference can't change, so
+`podman auto-update` never replaces it, while the health check still
+holds each start until FerroSpot works. The digest is on the package
+page on GitHub, or `podman image inspect --format '{{.Digest}}'
+ghcr.io/gx1400/ferrospot:sha-ad4c099` after a pull. Stopping the timer
+(`disable --now podman-auto-update.timer`) also stops updates, for every
+container of the account.
+
+An image from before #190 has no `--health-check`, so with the current
+quadlet its start would never count as healthy. To pin one, add
+`HealthCmd=none` and `Notify=false` to `90-pin.conf` as well.
 
 ## 9. For developers
 

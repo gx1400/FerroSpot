@@ -63,14 +63,16 @@ the web side is `web/src/auth/` (pages in [ux](ux.md#signing-in)).
 - **Accounts.** User names are 1 to 32 letters, digits, `.`, `-` or `_` (compared without case at login). Passwords are 12 characters to 256 bytes, without control characters.
 - **Sessions** live in memory (no SD-card writes, #93), so a restart signs everyone out. IDs and CSRF tokens are 32 random bytes in hex; the server keeps only the SHA-256 of each ID. At most 64 sessions; the least recently used goes first. The cookie is `fsp_session=<id>; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000`, plus `Secure` when the request came over HTTPS: over FerroSpot's own HTTPS listener (#100), with `https` from a trusted reverse proxy (`[web] trusted_proxies`, decision 68) or its `public_url`, for a request to `[web] public_url`'s host when that URL is https, or with `X-Forwarded-Proto: https` or `Forwarded: proto=https` from anyone (these can only make the cookie stricter, so they are still read from anyone). Under a base path (#205 part B, decision 84) `Path` is that path, such as `Path=/ferrospot`, the one the browser sees (with a trusted proxy's `X-Forwarded-Prefix` in front); sign-out clears the cookie on the same path.
 - **Over TLS:** the `host::ViaTls` request extension is the one marker that a request came over FerroSpot's own TLS (decision 24). Only the HTTPS listener (`tls::listener`) sets it, and a test shows requests on the plain listener never carry it. Code that needs to know whether a request was encrypted to FerroSpot reads it, not the port or a header. A trusted reverse proxy never sets it (decision 68); whether the browser used HTTPS behind one is `proxy::Resolved::https`.
-- **Rate limits.** At most 10 failures (wrong passwords or setup codes) per source address and 20 wrong passwords per account in 15 minutes; then `429` with `Retry-After`, even for the right password. IPv6 addresses count per /64. Behind a reverse proxy all clients share the proxy's address unless the proxy is in `[web] trusted_proxies`; then each client counts by its forwarded address, and clients the proxy doesn't name share one `unknown` bucket ([reverse proxies](reverse-proxy.md), decision 68). A wrong user name costs the same hash as a wrong password.
+- **Rate limits.** At most 10 failures (wrong passwords or setup codes) per source address and 20 wrong passwords per account in 15 minutes; then `429` with `Retry-After`, even for the right password. An attempt is counted when it starts, before the password hash, so requests sent in parallel can't get more tries than this (#564); a successful sign-in clears its address's and account's counts, and a request turned away before the hash (by the other limit, or because the server is busy) doesn't count. At most 1024 addresses and 1024 accounts are tracked; when the table is full, the key with the fewest attempts is dropped first and one that has reached its limit never is, so made-up user names can't reset a real account's count. While every tracked address (or account) is at its limit, a new address (or account) is refused with `429` too, even if it never failed a sign-in. Password hashing runs one at a time, and at most 32 sign-ins (and setups) may hash or wait to hash at once; beyond that the server answers `503` with `Retry-After: 5` straight away instead of queueing them. Both slots belong to the hash itself, not to the request, so a client that goes away mid-hash doesn't free them before the hash ends. IPv6 addresses count per /64. Behind a reverse proxy all clients share the proxy's address unless the proxy is in `[web] trusted_proxies`; then each client counts by its forwarded address, and clients the proxy doesn't name share one `unknown` bucket ([reverse proxies](reverse-proxy.md), decision 68). A wrong user name costs the same hash as a wrong password. Anyone who can reach the sign-in page can use up an account's 20 tries and keep its owner out for 15 minutes at a time; the limits live in memory, so **restarting the container clears them** (decision 101).
 
 | Endpoint | Does |
 |---|---|
 | `GET /api/v1/auth/session` | `{"authenticated": true, "user": {"username", "role"}, "csrf_token"}`, or `{"authenticated": false, "setup_required": bool}` (logs a new setup code if the old one expired) |
-| `POST /api/v1/auth/setup` | JSON `{"setup_code", "username", "password"}`: creates the first admin and signs in (`201` + cookie). `403` wrong code, `409` an admin exists, `422` a rule broken, `429` |
-| `POST /api/v1/auth/login` | JSON `{"username", "password"}`: `200` + cookie, `401`, `409` no admin yet, `429` |
+| `POST /api/v1/auth/setup` | JSON `{"setup_code", "username", "password"}`: creates the first admin and signs in (`201` + cookie). `403` wrong code, `409` an admin exists, `422` a rule broken, `429`, `500` the account can't be saved, `503` busy (with `Retry-After`) |
+| `POST /api/v1/auth/login` | JSON `{"username", "password"}`: `200` + cookie, `401`, `409` no admin yet, `429`, `503` busy (with `Retry-After`) |
 | `POST /api/v1/auth/logout` | Ends the session on the server and clears the cookie (`204`). With a live session it needs the `X-CSRF-Token` header (`403` otherwise) |
+
+`setup` and `login` answer a body that isn't that JSON with `400`, `413`, `415` or `422`, from the JSON reader.
 
 ## Anonymous read-only view
 
@@ -114,9 +116,12 @@ router answers has a row.
 | `GET`/`PUT /api/v1/me/layout`, `PUT /api/v1/layout/default` (#296) | Signed in: an account's own layout, never a viewer's (and, with #183, never an API key's); the default needs an admin |
 | `GET`/`PUT /api/v1/config`, `GET /api/v1/config/status`, `/config/schema`, `POST /config/validate`, `/config/preview` | Signed in |
 | `GET /api/v1/hostfiles/ysf-reflectors` (the YSF startup picker's list, #353) | Signed in |
+| `GET /api/v1/hostfiles/dmr-talkgroups` (BrandMeister talkgroup names, #603) | Signed in |
+| `GET /api/v1/hostfiles/dstar-reflectors`, `/m17-reflectors` (the D-Star and M17 reflector pickers' lists, #603) | Signed in |
 | `GET /api/v1/config/band-plan` (the band plan the Radio page pairs frequencies from, #172) | Signed in |
 | `GET /api/v1/gps` | Viewers get the position only as `[gps] location_precision` allows (default the 6-character locator) and no device path; signed-in users all of it (#284) |
 | `GET /api/v1/modem/ports`, `POST /api/v1/modem/probe` (the first-run setup's modem probe, #127, decision 93: it opens serial hardware; `config.radio:write` once scopes land) | Signed in |
+| `GET`/`PUT`/`DELETE /api/v1/setup/draft` (the first-run setup's progress, #127; no secrets in it, decision 96; once scopes land, `config:read` to read it and a `config.*:write` scope to change it) | Signed in, with the CSRF token on `PUT` and `DELETE`; never the anonymous view |
 | `POST /api/v1/services/{name}/restart` (#112) | Signed in, with the CSRF token; never the anonymous view, whatever `anonymous_view` says. `services:restart` once API keys exist (#183) |
 | `POST /api/v1/about/check-update`, `GET`/`PUT /api/v1/auth/settings`, `GET /api/v1/https`, `GET`/`PUT /api/v1/gps/settings`, `POST /api/v1/gps/test` | Signed in |
 | `GET /metrics` (#299, decision 61) | A signed-in session, or a source address in `[metrics] allow`; never the anonymous view (`Access::Scrape`). `404` while `[metrics] enabled` is off. API keys with `metrics:read` later (#183) |
@@ -164,7 +169,7 @@ Scopes are `area:action`. Dangerous scopes are marked ⚠ and are never part of 
 | `backup:create` | Download a backup (secrets encrypted, #12) |
 | ⚠ `backup:restore` | Restore a backup (equal to admin: it replaces everything) |
 | ⚠ `firmware:flash` | Flash modem firmware (#14) |
-| ⚠ `system:update` | Image and system updates, reboot |
+| ⚠ `system:update` | Reserved, no endpoint behind it. FerroSpot has no host API (#617, option A): the update check only reports (decision 49), updates arrive through Podman auto-update or a pull (decision 94), and host restart and power-off are not API calls |
 | ⚠ `auth:manage` | Users, API keys, hub links, security settings, including `[web.tls]` and its `self_signed` switch (whoever controls the certificate controls what browsers and hubs trust) |
 
 `config.*:write` scopes are checked **per changed setting**. The config diff (#40) already says which settings a `PUT` changes, so a key with `config.station:write` can change the callsign but gets `403` for a frequency change in the same request. The response lists every setting it refused.
@@ -194,6 +199,16 @@ Presets give people sensible starting points. When creating a key you can start 
 | **Operator** | Monitor + `services:restart`, `modes:control`, `links:control`, `hostfiles:refresh` |
 | **Editor** | Operator + `config:read` and every `config.*:write` except the ⚠ scopes |
 | **Admin** | Everything |
+| **Screen** (a paired FerroScreen, #244; not built yet) | `status:read`, `activity:read`, `logs:read`, `links:control`, `modes:control`, `services:restart`: Operator without `hostfiles:refresh`, plus the scope #183 names for the System page's reads and the update check. No ⚠ scope, no backup scope, no `config:read` and no `config.*` scope |
+
+**The Screen preset** follows the maintainer's decision on FerroScreen #4
+(2026-12-22): a paired screen is a local control point, with status and logs,
+link, talkgroup and mode control, and service restarts on by default. It never
+gets accounts, API keys, secrets or settings (SR-19 in the
+[security model](security.md)). A screen gets its key when an admin approves
+it in *Pair a screen* (#244). Restarting or powering off the host, system
+updates and Wi-Fi are not in this API (#617); a FerroScreen does them on its
+own box.
 
 User accounts get a preset as their role too. A key's effective rights are always **key scopes ∩ the creator's current rights**: if the creator is downgraded or removed, their keys shrink or stop working with them.
 

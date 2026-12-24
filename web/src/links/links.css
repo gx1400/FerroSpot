@@ -6,7 +6,7 @@
 
 .link-now {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .link-find {
@@ -16,7 +16,7 @@
 
 .link-find input,
 .link-tg input {
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   max-width: 100%;
   padding: 0 var(--space-3);
   border: 1px solid var(--border-control);
@@ -41,7 +41,7 @@
 
 .link-result {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   justify-content: flex-start;
   text-align: start;
   flex-wrap: wrap;
@@ -49,7 +49,7 @@
 }
 
 .link-name {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .link-actions,
@@ -75,7 +75,7 @@
 }
 
 .link-slot legend {
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   padding: 0 var(--space-1);
 }
 
@@ -101,7 +101,7 @@
 }
 
 .link-parrot h3 {
-  font-size: 1rem;
+  font-size: var(--text-md);
   margin: 0 0 var(--space-1);
 }
 
@@ -109,7 +109,8 @@
   margin: 0 0 var(--space-1);
 }
 
-.link-unavailable {
+.link-unavailable,
+.link-sign-in {
   margin: 0;
 }
 
@@ -127,6 +128,14 @@
 
 .networks-mode h2 {
   margin: 0;
+}
+
+/* The row's pill is the only place a tile names its reflector (#415, UI
+ * criteria 20), so on a phone it wraps instead of cutting the name off. */
+.networks-mode .status-row .badge,
+.networks-mode .status-row .badge-text {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* A slot changed from the radio, and a slot's statics: one line (#413). */

@@ -5,7 +5,7 @@ import App from './App.tsx'
 import { authState, resetAuth } from './auth/session.ts'
 import { nextFocus } from './dialog.ts'
 import type { Call } from './feed.ts'
-import { callsignItems, filterItems, isPaletteKey, score, STATIC_ITEMS } from './palette.ts'
+import { callsignItems, filterItems, isPaletteKey, paletteItems, score, STATIC_ITEMS } from './palette.ts'
 
 class FakeEventSource {
   static last: FakeEventSource | undefined
@@ -156,16 +156,21 @@ describe('palette', () => {
     expect(window.location.search).toBe('?call=K0DEMO')
   })
 
-  it('shows actions as coming soon, which do nothing', () => {
+  it('offers planned actions and pages not built only in the demo (#575)', () => {
     render(<App />)
     openWithKeys()
     fireEvent.change(input(), { target: { value: 'restart' } })
-    const action = screen.getByRole('option', { name: /Restart a service/ })
-    expect(action).toHaveAttribute('aria-disabled', 'true')
-    expect(action).toHaveTextContent('Coming soon')
-    fireEvent.keyDown(input(), { key: 'Enter' })
-    fireEvent.click(action)
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: /Restart a service/ })).toBeNull()
+    for (const id of ['act-link', 'act-restart', 'settings-profiles', 'settings-advanced']) {
+      expect(STATIC_ITEMS.some((i) => i.id === id), id).toBe(false)
+    }
+    expect(STATIC_ITEMS.every((i) => !/soon/i.test(i.hint))).toBe(true)
+    // The demo keeps them, the planned actions disabled.
+    const demo = paletteItems(true)
+    expect(demo.find((i) => i.id === 'act-restart')).toMatchObject({ hint: 'Coming soon' })
+    expect(demo.find((i) => i.id === 'act-restart')?.to).toBeUndefined()
+    expect(demo.map((i) => i.id)).toEqual(expect.arrayContaining(['settings-profiles', 'settings-advanced']))
+    expect(STATIC_ITEMS.map((i) => i.id)).toContain('go-simple')
   })
 
   it('signs out from the palette (#10)', async () => {

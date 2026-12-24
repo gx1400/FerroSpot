@@ -395,8 +395,13 @@ export async function startLayoutSync(who: string, storage = pageStorage()): Pro
   const unsubscribe = cardPref.subscribe(() => layoutChanged(storage))
   if (who === 'viewer') {
     sync.stop = unsubscribe
-    // A viewer's own layout stays; none, or the default's, follows the default.
-    if (isEmpty(sync.last) || read(storage, OWNER_KEY) === DEFAULT_OWNER) await followDefault(storage, who)
+    // A viewer's own layout stays (no owner). None, the default's, or an
+    // account's left behind by a sign-out follows the default, so a shared
+    // browser doesn't keep showing the last account's layout. One with a
+    // change the hotspot never got stays, until that account sends it.
+    const owner = read(storage, OWNER_KEY)
+    const leftBehind = owner !== null && owner !== DEFAULT_OWNER && read(storage, UNSENT_KEY) === null
+    if (isEmpty(sync.last) || owner === DEFAULT_OWNER || leftBehind) await followDefault(storage, who)
     return
   }
   const user = who.slice('user:'.length)

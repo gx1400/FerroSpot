@@ -1,13 +1,15 @@
 // The settings pages against the demo's config API (demo/config.ts), which
 // answers as the server does: load, edit, check, review, apply.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { resetAuth } from '../auth/session.ts'
 import { demoConfigResponse, resetDemoConfig } from '../demo/config.ts'
 import { PERIOD_S, snapshotAt } from '../demo/scenario.ts'
+import { filterItems, STATIC_ITEMS } from '../palette.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import Settings from './Settings.tsx'
-import { CHECK_DELAY_MS, editor, resetEditor } from './store.ts'
+import { CHECK_DELAY_MS, editor, forgetDiscarded, resetEditor } from './store.ts'
 
 class InertEventSource {
   addEventListener() {}
@@ -89,6 +91,30 @@ describe('Settings', () => {
     expect(within(nav).getByRole('link', { name: /Radio/ })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('has no line under the page heading; the summary stays in the list and the search (#569)', async () => {
+    render(<Settings page="station" />)
+    const h1 = await screen.findByRole('heading', { level: 1, name: 'Station' })
+    expect(h1.nextElementSibling?.tagName).not.toBe('P')
+    expect(document.querySelector('.cfg-content .page-summary')).toBeNull()
+    // The list (the whole screen on a phone, at /settings) keeps it.
+    const nav = screen.getByRole('navigation', { name: 'Settings pages' })
+    expect(within(nav).getByRole('link', { name: /Station/ })).toHaveTextContent('Callsign, DMR ID, description and position.')
+    const found = filterItems(STATIC_ITEMS, 'description and position')
+    expect(found[0]?.label).toBe('Station')
+  })
+
+  it.each(['16', '300'])('says at once that a colour code of %s is outside 0 to 15, under the field (#569)', async (value) => {
+    render(<Settings page="modes" />)
+    const cc = await screen.findByLabelText('Colour code')
+    fireEvent.change(cc, { target: { value } })
+    fireEvent.blur(cc)
+    // The browser's own range check (the schema's maximum), before the hotspot's check runs.
+    expect(cc).toHaveAttribute('aria-invalid', 'true')
+    expect(cc).toHaveAccessibleDescription(expect.stringContaining('Enter a number from 0 to 15.'))
+    expect(cc.closest('.cfg-field')!.querySelector('.cfg-error')).toHaveTextContent('Enter a number from 0 to 15.')
+    expect(screen.getByText("Must match your radio's channel.")).toBeInTheDocument()
+  })
+
   it('edits, checks, reviews and applies a change', async () => {
     render(<Settings page="station" />)
     const callsign = await screen.findByLabelText('Callsign')
@@ -106,12 +132,12 @@ describe('Settings', () => {
     fireEvent.change(callsign, { target: { value: 'N0RC' } })
     await settle()
     expect(callsign).not.toHaveAttribute('aria-invalid')
-    expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · restarts MMDVM-Host, DMRGateway, and YSFGateway')
+    expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · DMR and YSF go off the air')
     fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
     const sheet = screen.getByRole('dialog', { name: 'Review changes' })
     expect(within(sheet).getByText('Callsign')).toBeInTheDocument()
     expect(within(sheet).getByText('N0CALL → N0RC')).toBeInTheDocument()
-    expect(within(sheet).getByText(/MMDVM-Host, DMRGateway, and YSFGateway restart/)).toBeInTheDocument()
+    expect(within(sheet).getByText('DMR and YSF go off the air for a few seconds while MMDVM-Host, DMRGateway, and YSFGateway restart.')).toBeInTheDocument()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Apply' }))
     expect(await within(sheet).findByRole('status')).toHaveTextContent('Applied. Restarted MMDVM-Host, DMRGateway, and YSFGateway.')
     const put = calls.find((c) => c.method === 'PUT')!
@@ -132,7 +158,9 @@ describe('Settings', () => {
     expect(await screen.findByRole('heading', { name: 'Callsign lookup links' })).toBeInTheDocument()
     const site = screen.getByLabelText('Default lookup site')
     expect(site).toHaveDisplayValue('QRZ.com')
-    expect(site).toHaveAccessibleDescription(/visitors who aren't signed in.*A browser's own choice wins/)
+    // Behind its (i) with Help text: Brief (#569).
+    fireEvent.click(screen.getByRole('button', { name: 'About Default lookup site' }))
+    expect(screen.getByText(/visitors who aren't signed in.*A browser's own choice wins/)).toBeInTheDocument()
     expect(within(site).getAllByRole('option').map((o) => o.textContent)).toEqual([
       'QRZ.com',
       'HamQTH',
@@ -271,16 +299,17 @@ describe('Settings', () => {
     render(<Settings page="radio" />)
     const rx = await screen.findByLabelText('Receive offset (RX)')
     const section = screen.getByRole('region', { name: 'Calibration' })
-    // After the frequencies, with the words on what to do.
+    // After the frequencies, with the words on what to do behind How to
+    // calibrate (#570), not under each field.
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
     expect(headings.indexOf('Calibration')).toBe(headings.indexOf('Frequencies') + 1)
     expect(within(section).getByText(/aren't the duplex offset above/)).toBeInTheDocument()
     expect(rx).toHaveValue('0')
-    expect(rx).toHaveAccessibleDescription(/^Hz Moves the frequency the hotspot listens on\. With a high BER on your calls, try -100 first/)
+    expect(rx).toHaveAccessibleDescription('Hz')
     // A phone's number pad has no minus key.
     expect(rx).toHaveAttribute('inputmode', 'text')
     const tx = within(section).getByLabelText('Transmit offset (TX)')
-    expect(tx).toHaveAccessibleDescription(/If it transmits high, use a negative value/)
+    expect(tx).toHaveAccessibleDescription('Hz')
     expect(within(section).queryByLabelText('Frequency correction')).not.toBeInTheDocument()
     // Out of range in the browser, before the hotspot is asked.
     fireEvent.change(tx, { target: { value: '12000' } })
@@ -290,7 +319,7 @@ describe('Settings', () => {
     fireEvent.change(rx, { target: { value: '-150' } })
     await settle()
     expect(editor.get().draft).toMatchObject({ modem: { rx_offset_hz: -150, tx_offset_hz: 0 } })
-    expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · restarts MMDVM-Host')
+    expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · DMR and YSF go off the air')
     fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
     const sheet = screen.getByRole('dialog', { name: 'Review changes' })
     expect(within(sheet).getByText('Receive offset (RX)')).toBeInTheDocument()
@@ -304,7 +333,7 @@ describe('Settings', () => {
     const modem = screen.getByLabelText('Modem type')
     fireEvent.change(modem, { target: { value: 'sx1255' } })
     expect(screen.queryByLabelText('Receive offset (RX)')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Frequency correction')).toHaveAccessibleDescription(/Moves both frequencies at once/)
+    expect(screen.getByLabelText('Frequency correction')).toHaveAccessibleDescription('Hz')
     fireEvent.change(modem, { target: { value: 'null' } })
     expect(screen.queryByRole('heading', { name: 'Calibration' })).not.toBeInTheDocument()
     // Back to the saved radio: its offsets come back with it.
@@ -523,32 +552,94 @@ describe('Settings', () => {
     expect(await screen.findByText(/found mistakes, so nothing was changed/)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('bad.')).toBeInTheDocument())
   })
+
+  it('gives the page the review bar\'s real height, so a field with focus scrolls clear of it (#349)', async () => {
+    const observed: { cb: () => void; el?: Element; off: boolean }[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        entry: (typeof observed)[number]
+        constructor(cb: () => void) {
+          this.entry = { cb, off: false }
+          observed.push(this.entry)
+        }
+        observe(el: Element) {
+          this.entry.el = el
+        }
+        disconnect() {
+          this.entry.off = true
+        }
+      },
+    )
+    let height = 120
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return { height: this.dataset.testid === 'config-bar' ? height : 0 } as DOMRect
+    })
+    const { container } = render(<Settings page="station" />)
+    const page = container.querySelector<HTMLElement>('.cfg')!
+    const callsign = await screen.findByLabelText('Callsign')
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('')
+
+    fireEvent.change(callsign, { target: { value: 'N0RC' } })
+    await settle()
+    const bar = screen.getByTestId('config-bar')
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('120px')
+    const watch = observed.find((o) => o.el === bar)!
+    // Larger text, a narrower screen: the buttons stack and the bar grows.
+    height = 207.4
+    act(() => watch.cb())
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('208px')
+    expect(bar).not.toHaveAttribute('data-unstuck')
+    // Very large text on a short screen: the bar would cover the field, so it
+    // stops sticking and takes no room; a taller window brings it back.
+    height = 400
+    act(() => watch.cb())
+    expect(bar).toHaveAttribute('data-unstuck')
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('0px')
+    vi.stubGlobal('innerHeight', 1200)
+    act(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(bar).not.toHaveAttribute('data-unstuck')
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('400px')
+
+    // The bar stays for *Undo* after a discard (#337), and goes with it.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    await settle()
+    expect(screen.getByTestId('config-bar')).toHaveTextContent('discarded')
+    act(() => forgetDiscarded())
+    expect(screen.queryByTestId('config-bar')).not.toBeInTheDocument()
+    expect(page.style.getPropertyValue('--cfg-bar-h')).toBe('')
+    expect(watch.off).toBe(true)
+  })
+
+  it('keeps the fallback room without ResizeObserver (#349)', async () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    const { container } = render(<Settings page="station" />)
+    fireEvent.change(await screen.findByLabelText('Callsign'), { target: { value: 'N0RC' } })
+    await settle()
+    expect(screen.getByTestId('config-bar')).toBeInTheDocument()
+    // jsdom lays nothing out: the measured height is 0, set once.
+    expect(container.querySelector<HTMLElement>('.cfg')!.style.getPropertyValue('--cfg-bar-h')).toBe('0px')
+  })
 })
 
 describe('every settings page in the shell (#429)', () => {
-  it.each([
-    ['screen', 'Screen', 125],
-    ['profiles', 'Profiles', 43],
-    ['advanced', 'Advanced', undefined],
-  ])('%s, not built yet, opens in the tile beside the list', async (page, title, issue) => {
-    window.history.replaceState(null, '', `/settings/${page}`)
+  it('lists only the built pages in a release build, and has no page for the others (#575)', async () => {
+    window.history.replaceState(null, '', '/settings')
     render(<App />)
-    const heading = await screen.findByRole('heading', { level: 1, name: title })
-    const shell = screen.getByTestId(`page-settings-${page}`)
-    expect(shell).toHaveAttribute('data-page', page)
-    const nav = within(shell).getByRole('navigation', { name: 'Settings pages' })
-    expect(within(nav).getByRole('link', { current: 'page' })).toHaveAttribute('href', `/settings/${page}`)
-    const tile = heading.closest('section')!
-    expect(tile).toHaveClass('cfg-content')
-    expect(within(tile).getByText('Not built yet.')).toBeInTheDocument()
-    const link = within(tile).queryByRole('link', { name: /issue/ })
-    if (issue === undefined) {
-      expect(link).toBeNull()
-    } else {
-      // The visible text leads the name; the new-tab note follows it.
-      expect(link).toHaveAccessibleName(new RegExp(`^Follow its progress in issue #${issue} on GitHub ?\\(opens in a new tab\\)$`))
-      expect(link).toHaveAttribute('href', `https://github.com/gx1400/FerroSpot/issues/${issue}`)
-      expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    const nav = await screen.findByRole('navigation', { name: 'Settings pages' })
+    const titles = within(nav)
+      .getAllByRole('link')
+      .map((a) => a.querySelector('strong')!.textContent)
+    expect(titles).toEqual(['Station', 'Radio', 'Modes', 'Network logins', 'MQTT', 'Host files', 'Screen', 'Security', 'GPS'])
+    expect(document.body.textContent).not.toMatch(/not built yet|Prototype/i)
+    cleanup()
+    for (const page of ['profiles', 'advanced']) {
+      window.history.replaceState(null, '', `/settings/${page}`)
+      render(<App />)
+      expect(await screen.findByRole('heading', { level: 1, name: 'Page not found' })).toBeInTheDocument()
+      cleanup()
     }
   })
 
@@ -595,5 +686,276 @@ describe('every settings page in the shell (#429)', () => {
       expect(a.getAttribute('aria-label')).toBeNull()
     }
     expect(credit).toHaveTextContent('To run your own host-file source, self-host it with that generator.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  const HELP = 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.'
+  const TIP =
+    "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+    'other networks keep the number alone. When off, the file already on the hotspot is still used.'
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  async function hostfiles() {
+    render(<Settings page="hostfiles" />)
+    const section = await screen.findByRole('region', { name: 'Talkgroup names' })
+    return { section, toggle: within(section).getByRole('switch', { name: 'Download talkgroup names' }) }
+  }
+
+  it('says the help line and puts the tip behind an (i) on the switch label, before the switch and URL', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).getByText(HELP)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('Nextion screen on layout 3')
+    const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+    // A native button: Enter and Space activate it as a click (e2e/settings-help.e2e.ts presses them).
+    expect(about.tagName).toBe('BUTTON')
+    expect(about).toHaveAttribute('type', 'button')
+    expect(about.closest('.cfg-label-row')).toHaveTextContent('Download talkgroup names')
+    expect(within(section).queryByText(TIP)).toBeNull()
+    // Keyboard order: the (i), the switch, then the URL field; nothing jumps the order.
+    const url = within(section).getByRole('textbox', { name: 'Download the talkgroup names from' })
+    expect(about.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.compareDocumentPosition(url) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const el of [about, toggle, url]) expect(el.tabIndex).toBe(0)
+    // A click opens it, Esc closes it and the focus stays on the (i).
+    about.focus()
+    fireEvent.click(about)
+    expect(within(section).getByText(TIP)).toBeInTheDocument()
+    expect(about).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(about, { key: 'Escape' })
+    expect(within(section).queryByText(TIP)).toBeNull()
+    expect(about).toHaveFocus()
+  })
+
+  it('keeps both texts whether the switch is on or off', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    const first = (toggle as HTMLInputElement).checked
+    for (const on of [!first, first]) {
+      fireEvent.click(toggle)
+      expect(toggle).toHaveProperty('checked', on)
+      expect(within(section).getByText(HELP)).toBeInTheDocument()
+      const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+      fireEvent.click(about)
+      expect(within(section).getByText(TIP)).toBeInTheDocument()
+      fireEvent.click(about)
+      expect(within(section).queryByText(TIP)).toBeNull()
+    }
+  })
+
+  it('shows the tip under the help line, with no (i), with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).queryByRole('button', { name: /^About / })).toBeNull()
+    const help = within(section).getByText(HELP)
+    const tip = within(section).getByText(TIP)
+    expect(help.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(TIP))
+  })
+})
+
+describe('the apply flow keeps its word (#337 part 1)', () => {
+  const puts = () => calls.filter((c) => c.method === 'PUT')
+  const bar = () => screen.getByTestId('config-bar')
+
+  /** Network logins with one change, waiting for the DMR call to end. */
+  async function waiting() {
+    now = busyMoment()
+    render(<Settings page="networks" />)
+    const name = await screen.findByLabelText('Name')
+    fireEvent.change(name, { target: { value: 'BM2' } })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+    const sheet = screen.getByRole('dialog', { name: 'Review changes' })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply when the call ends' }))
+    expect(within(sheet).getByText('You can close this. The wait continues in the bar.')).toBeInTheDocument()
+    return { name, sheet }
+  }
+
+  it('goes on waiting when the sheet is closed, by Escape, the backdrop or the close button', async () => {
+    const { sheet } = await waiting()
+    const closers = [
+      () => fireEvent.keyDown(document, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByTestId('sheet-backdrop')),
+      () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' })),
+    ]
+    expect(sheet).toBeInTheDocument()
+    closers[0]!()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(editor.get().apply.state).toBe('waiting')
+    // The bar says so, in its status line, with the two ways out; neither is the primary button.
+    expect(within(bar()).getByRole('status')).toHaveTextContent('Waiting for the call on DMR to end. Nothing is changed until then.')
+    const buttons = within(bar()).getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual(['Stop waiting', 'Apply now instead'])
+    for (const b of buttons) expect(b).not.toHaveClass('primary')
+    // Focus is on the bar's line, never on a button the operator didn't choose.
+    expect(within(bar()).getByRole('status')).toHaveFocus()
+    // Only Stop waiting stops it: then the bar is the draft's again, and nothing was applied.
+    fireEvent.click(buttons[0]!)
+    expect(editor.get().apply.state).toBe('idle')
+    expect(bar()).toHaveTextContent(/^\d changes? · DMR goes off the air/)
+    // The other two ways of closing.
+    for (const closeIt of closers.slice(1)) {
+      fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply when the call ends' }))
+      closeIt()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(editor.get().apply.state).toBe('waiting')
+      fireEvent.click(within(bar()).getByRole('button', { name: 'Stop waiting' }))
+    }
+    expect(puts().every((c) => c.url.endsWith('when=idle'))).toBe(true)
+    expect(await screen.findByLabelText('Name')).toHaveValue('BM2')
+  })
+
+  it('gives the result in the bar when the wait ends with the sheet closed; an edit made meanwhile is a new change', async () => {
+    const { name } = await waiting()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.change(name, { target: { value: 'BM3' } })
+    await settle()
+    expect(within(bar()).getByRole('status')).toHaveTextContent('Waiting for the call on DMR to end.')
+    now = idleMoment()
+    expect(await within(bar()).findByText('Applied. Restarted DMRGateway.', undefined, { timeout: 3000 })).toBeInTheDocument()
+    // What was reviewed is what was applied.
+    expect(puts()).toHaveLength(1)
+    expect(puts()[0]!.body).toContain('name = "BM2"')
+    expect(puts()[0]!.body).not.toContain('BM3')
+    await settle()
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^Applied\. Restarted DMRGateway\.\d changes? · DMR goes off the air$/)
+    expect(within(bar()).getByRole('button', { name: 'Review and apply' })).toBeEnabled()
+    expect(name).toHaveValue('BM3')
+  })
+
+  it('applies now instead from the bar: what the wait was sent, not a later edit', async () => {
+    const { name } = await waiting()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    fireEvent.change(name, { target: { value: 'BM3' } })
+    await settle()
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Apply now instead' }))
+    expect(await within(bar()).findByText('Applied. Restarted DMRGateway.')).toBeInTheDocument()
+    expect(puts().map((c) => c.url)).toEqual(['/api/v1/config?when=idle', '/api/v1/config?when=now'])
+    expect(puts()[1]!.body).toContain('name = "BM2"')
+    expect(puts()[1]!.body).not.toContain('BM3')
+  })
+
+  it('says in the bar when the call is still going, or the hotspot found mistakes', async () => {
+    const { sheet } = await waiting()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Stop waiting' }))
+    for (const [answer, words] of [
+      [new Response(JSON.stringify({ applied: false, busy: ['DMR'], error: 'x' }), { status: 409 }), /The call on DMR is still going after 10 minutes/],
+      [new Response(JSON.stringify({ valid: false, errors: [{ path: 'dmr.networks[0].name', message: 'taken', kind: 'invalid_value' }], more: 0 }), { status: 422 }), /The hotspot found mistakes, so nothing was changed/],
+    ] as const) {
+      let end!: (r: Response) => void
+      serve((method) => (method === 'PUT' ? (new Promise<Response>((r) => (end = r)) as never) : undefined))
+      fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apply when the call ends' }))
+      fireEvent.keyDown(document, { key: 'Escape' })
+      await act(async () => end(answer))
+      expect(await within(bar()).findByText(words)).toHaveAttribute('data-state', expect.stringMatching(/busy|error/))
+      // Nothing was applied: the draft and its buttons are still there.
+      expect(within(bar()).getByRole('button', { name: 'Discard changes' })).toBeInTheDocument()
+      serve()
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'BM2' } })
+      await settle()
+    }
+  })
+
+  it('groups the sheet by page, each with an Edit link that goes to the page heading', async () => {
+    const view = render(<Settings page="modes" />)
+    fireEvent.change(await screen.findByLabelText('Colour code'), { target: { value: '3' } })
+    view.rerender(<Settings page="station" />)
+    fireEvent.change(await screen.findByLabelText('Callsign'), { target: { value: 'N0RC' } })
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Peoria, IL' } })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+    const sheet = screen.getByRole('dialog', { name: 'Review changes' })
+    const groups = within(sheet).getAllByRole('heading', { level: 4 })
+    expect(groups.map((h) => h.firstChild?.textContent)).toEqual(['Station', 'Modes'])
+    expect(within(groups[0]!.parentElement!).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(groups[1]!.parentElement!).getByText('Colour code')).toBeInTheDocument()
+    const edit = within(sheet).getByRole('link', { name: 'Edit Modes' })
+    expect(edit).toHaveTextContent(/^Edit$/)
+    expect(edit).toHaveAttribute('href', '/settings/modes')
+    fireEvent.click(edit)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(window.location.pathname).toBe('/settings/modes')
+    expect(document.getElementById('page-title')).toHaveFocus()
+    // The draft is untouched.
+    expect(bar()).toHaveTextContent('3 changes · DMR and YSF go off the air')
+  })
+
+  it('discards in one click and offers Undo, until the next edit or leaving Settings', async () => {
+    const view = render(<Settings page="station" />)
+    const callsign = await screen.findByLabelText('Callsign')
+    fireEvent.change(callsign, { target: { value: 'N0RC' } })
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Peoria, IL' } })
+    await settle()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(callsign).toHaveValue('N0CALL')
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^2 changes discarded\.$/)
+    const undo = within(bar()).getByRole('button')
+    expect(undo).toHaveTextContent('Undo')
+    expect(undo).toHaveFocus()
+    // Undo brings the whole draft back, and focus returns to where it came from.
+    fireEvent.click(undo)
+    expect(callsign).toHaveValue('N0RC')
+    expect(screen.getByLabelText('Location')).toHaveValue('Peoria, IL')
+    expect(screen.getByRole('button', { name: 'Discard changes' })).toHaveFocus()
+    await settle()
+    expect(bar()).toHaveTextContent('2 changes · DMR and YSF go off the air')
+    // The next edit ends the offer.
+    fireEvent.change(callsign, { target: { value: 'N0RD' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(bar()).toHaveTextContent('2 changes discarded.')
+    fireEvent.change(callsign, { target: { value: 'N0RE' } })
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    await settle()
+    expect(bar()).toHaveTextContent('1 change ·')
+    // Leaving Settings ends it too: it has no timer.
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(bar()).toHaveTextContent('1 change discarded.')
+    view.rerender(<Settings page="modes" />)
+    expect(bar()).toHaveTextContent('1 change discarded.')
+    view.unmount()
+    expect(editor.get().discarded).toBeUndefined()
+  })
+
+  it('counts the discarded changes itself while the hotspot is still checking', async () => {
+    render(<Settings page="station" />)
+    const callsign = await screen.findByLabelText('Callsign')
+    // Before the first check has answered: no preview at all.
+    fireEvent.change(callsign, { target: { value: 'N0RC' } })
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Peoria, IL' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^2 changes discarded\.$/)
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Undo' }))
+    await settle()
+    expect(bar()).toHaveTextContent('2 changes ·')
+    // A third change while the next check runs: the hotspot's last answer (2) is out of date.
+    fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Shack' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^3 changes discarded\.$/)
+  })
+
+  it('counts the discarded changes itself when the draft has a mistake', async () => {
+    render(<Settings page="station" />)
+    const callsign = await screen.findByLabelText('Callsign')
+    fireEvent.change(callsign, { target: { value: 'n0rc' } })
+    fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Peoria, IL' } })
+    await settle()
+    expect(bar()).toHaveTextContent('1 mistake to fix before applying')
+    fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }))
+    expect(callsign).toHaveValue('N0CALL')
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^2 changes discarded\.$/)
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Undo' }))
+    expect(callsign).toHaveValue('n0rc')
+  })
+
+  it('shows only the count in the bar on a phone', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }))
+    render(<Settings page="station" />)
+    fireEvent.change(await screen.findByLabelText('Callsign'), { target: { value: 'N0RC' } })
+    await settle()
+    expect(within(bar()).getByRole('status')).toHaveTextContent(/^1 change$/)
   })
 })

@@ -439,6 +439,457 @@ async fn failed_logins_are_rate_limited_per_address_and_account() {
     assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
 }
 
+/// The admin store, counting how many sign-ins reach the password hash.
+#[derive(Debug)]
+struct Counting {
+    inner: LocalAccounts,
+    hashes: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl IdentitySource for Counting {
+    fn has_admin(&self) -> bool {
+        self.inner.has_admin()
+    }
+    fn verify_password(&self, username: &str, password: &str) -> Option<Identity> {
+        self.hashes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.verify_password(username, password)
+    }
+    fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
+        self.inner.create_admin(username, password) // coverage: ignore the admin is made directly
+    }
+}
+
+fn counting_auth() -> (Arc<Auth>, Arc<std::sync::atomic::AtomicUsize>) {
+    let inner = LocalAccounts::in_memory(PasswordParams::TEST);
+    inner.create_admin("admin", PW).unwrap();
+    let hashes = Arc::default();
+    let auth = Auth::new(Box::new(Counting {
+        inner,
+        hashes: Arc::clone(&hashes),
+    }));
+    (Arc::new(auth), hashes)
+}
+
+/// Send `n` sign-ins at once, from the addresses `addr(i)` gives.
+async fn parallel_logins(
+    app: &Router,
+    n: usize,
+    body: &Value,
+    addr: impl Fn(usize) -> String,
+) -> Vec<StatusCode> {
+    let replies = futures_util::future::join_all(
+        (0..n).map(|i| send(app, from(&addr(i), json_req("/api/v1/auth/login", body)))),
+    )
+    .await;
+    replies.into_iter().map(|r| r.status).collect()
+}
+
+fn count(statuses: &[StatusCode], s: StatusCode) -> usize {
+    statuses.iter().filter(|&&x| x == s).count()
+}
+
+#[tokio::test]
+async fn parallel_wrong_passwords_from_one_address_hash_at_most_the_limit() {
+    let t = TempLayout::new("auth-par-addr");
+    let (auth, hashes) = counting_auth();
+    let app = app_with(&t, &auth);
+    let wrong = json!({ "username": "admin", "password": "wrong password!" });
+    let got = parallel_logins(&app, 50, &wrong, |i| format!("192.0.2.1:{}", 5000 + i)).await;
+    let reached = hashes.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(reached, MAX_FAILS_PER_ADDRESS, "{got:?}");
+    assert_eq!(count(&got, StatusCode::UNAUTHORIZED), MAX_FAILS_PER_ADDRESS);
+    assert_eq!(
+        count(&got, StatusCode::TOO_MANY_REQUESTS),
+        50 - MAX_FAILS_PER_ADDRESS
+    );
+}
+
+#[tokio::test]
+async fn parallel_wrong_passwords_for_one_account_hash_at_most_the_limit() {
+    let t = TempLayout::new("auth-par-account");
+    let (auth, hashes) = counting_auth();
+    let app = app_with(&t, &auth);
+    let wrong = json!({ "username": "Admin", "password": "wrong password!" });
+    let got = parallel_logins(&app, 50, &wrong, |i| format!("198.51.100.{}:5000", i + 1)).await;
+    let reached = hashes.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(reached, MAX_FAILS_PER_ACCOUNT, "{got:?}");
+    assert_eq!(
+        count(&got, StatusCode::TOO_MANY_REQUESTS),
+        50 - MAX_FAILS_PER_ACCOUNT
+    );
+
+    // The refused requests gave their address counts back: an address the
+    // account limit turned away still has all its own tries.
+    let other = json!({ "username": "nobody", "password": "wrong password!" });
+    let got = parallel_logins(&app, MAX_FAILS_PER_ADDRESS, &other, |_| {
+        "198.51.100.50:6000".to_owned()
+    })
+    .await;
+    assert_eq!(
+        count(&got, StatusCode::UNAUTHORIZED),
+        MAX_FAILS_PER_ADDRESS,
+        "{got:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_full_hash_queue_answers_busy_at_once() {
+    let t = TempLayout::new("auth-busy");
+    let (auth, hashes) = counting_auth();
+    let app = app_with(&t, &auth);
+    // The hash slot busy and the wait queue full.
+    let hashing = auth.hashing.try_acquire().unwrap();
+    let queue = auth
+        .hash_queue
+        .try_acquire_many(u32::try_from(MAX_HASH_QUEUE).unwrap())
+        .unwrap();
+    let right = json!({ "username": "admin", "password": PW });
+    let r = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        send(
+            &app,
+            from("192.0.2.7:5000", json_req("/api/v1/auth/login", &right)),
+        ),
+    )
+    .await
+    .expect("answers without waiting for the hash");
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        r.headers[header::RETRY_AFTER],
+        HASH_BUSY_RETRY.as_secs().to_string()
+    );
+    assert_eq!(hashes.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+    // Busy refusals don't count against the address or the account.
+    let wrong = json!({ "username": "admin", "password": "wrong password!" });
+    for _ in 0..MAX_FAILS_PER_ADDRESS {
+        let r = send(
+            &app,
+            from("192.0.2.7:5000", json_req("/api/v1/auth/login", &wrong)),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    drop((queue, hashing));
+    let r = send(
+        &app,
+        from("192.0.2.7:5000", json_req("/api/v1/auth/login", &right)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_full_hash_queue_holds_setup_too() {
+    let t = TempLayout::new("auth-busy-setup");
+    let auth = auth();
+    auth.ensure_setup_code();
+    let app = app_with(&t, &auth);
+    let _queue = auth
+        .hash_queue
+        .try_acquire_many(u32::try_from(MAX_HASH_QUEUE).unwrap())
+        .unwrap();
+    let r = create_admin(&app, &auth).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(auth.setup_required());
+}
+
+/// The admin store, whose hashes wait until the test lets them go and which
+/// records the most running at once.
+#[derive(Debug, Default)]
+struct Gated {
+    inner: Option<LocalAccounts>,
+    state: std::sync::Mutex<GateState>,
+    changed: std::sync::Condvar,
+}
+
+#[derive(Debug, Default)]
+struct GateState {
+    started: usize,
+    running: usize,
+    most: usize,
+    /// Hashes the test has let finish, not yet taken.
+    passes: usize,
+    open: bool,
+}
+
+impl Gated {
+    fn new(with_admin: bool) -> Arc<Self> {
+        let inner = LocalAccounts::in_memory(PasswordParams::TEST);
+        if with_admin {
+            inner.create_admin("admin", PW).unwrap();
+        }
+        Arc::new(Self {
+            inner: Some(inner),
+            ..Self::default()
+        })
+    }
+    fn hash<T>(&self, f: impl FnOnce(&LocalAccounts) -> T) -> T {
+        let mut s = self.state.lock().unwrap();
+        s.started += 1;
+        s.running += 1;
+        s.most = s.most.max(s.running);
+        self.changed.notify_all();
+        while !s.open && s.passes == 0 {
+            s = self.changed.wait(s).unwrap();
+        }
+        if !s.open {
+            s.passes -= 1;
+        }
+        drop(s);
+        let out = f(self.inner.as_ref().unwrap());
+        self.state.lock().unwrap().running -= 1;
+        out
+    }
+    fn get(&self) -> (usize, usize, usize) {
+        let s = self.state.lock().unwrap();
+        (s.started, s.running, s.most)
+    }
+    /// Let one hash finish.
+    fn pass(&self) {
+        self.state.lock().unwrap().passes += 1;
+        self.changed.notify_all();
+    }
+    fn open(&self) {
+        self.state.lock().unwrap().open = true;
+        self.changed.notify_all();
+    }
+}
+
+/// `Box<dyn IdentitySource>` over a shared [`Gated`].
+#[derive(Debug)]
+struct GatedSource(Arc<Gated>);
+
+impl IdentitySource for GatedSource {
+    fn has_admin(&self) -> bool {
+        self.0.inner.as_ref().unwrap().has_admin()
+    }
+    fn verify_password(&self, username: &str, password: &str) -> Option<Identity> {
+        self.0.hash(|a| a.verify_password(username, password))
+    }
+    fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
+        self.0.hash(|a| a.create_admin(username, password))
+    }
+}
+
+/// The test's handle on a [`Gated`]: lets every hash go when dropped, so a
+/// failing test ends instead of waiting on a blocked hash.
+struct Gate(Arc<Gated>);
+
+impl std::ops::Deref for Gate {
+    type Target = Gated;
+    fn deref(&self) -> &Gated {
+        &self.0
+    }
+}
+
+impl Drop for Gate {
+    fn drop(&mut self) {
+        self.0.open();
+    }
+}
+
+fn gated_auth(with_admin: bool) -> (Arc<Auth>, Gate) {
+    let gate = Gated::new(with_admin);
+    let auth = Arc::new(Auth::new(Box::new(GatedSource(Arc::clone(&gate)))));
+    (auth, Gate(gate))
+}
+
+/// Wait (up to 5 s) until `done` holds.
+async fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+}
+
+fn spawn_send(app: &Router, req: Request<Body>) -> tokio::task::JoinHandle<StatusCode> {
+    let app = app.clone();
+    tokio::spawn(async move { send(&app, req).await.status })
+}
+
+/// A request dropped while its hash runs (the client went away) keeps both
+/// slots until the hash ends: no second hash starts beside it.
+async fn dropped_mid_hash_keeps_the_slots(
+    auth: &Auth,
+    gate: &Gated,
+    app: &Router,
+    req: impl Fn(usize) -> Request<Body>,
+) {
+    let first = spawn_send(app, req(0));
+    until("the first hash", || gate.get().0 == 1).await;
+    first.abort();
+    assert!(first.await.unwrap_err().is_cancelled());
+    assert_eq!(auth.hash_queue.available_permits(), MAX_HASH_QUEUE - 1);
+
+    let second = spawn_send(app, req(1));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(gate.get(), (1, 1, 1), "a second hash started");
+    assert_eq!(auth.hash_queue.available_permits(), MAX_HASH_QUEUE - 2);
+
+    gate.pass();
+    until("the second hash", || gate.get().0 == 2).await;
+    assert_eq!(gate.get().2, 1, "two hashes ran at once");
+    assert_eq!(auth.hash_queue.available_permits(), MAX_HASH_QUEUE - 1);
+    gate.pass();
+    second.await.unwrap();
+    until("the slots back", || {
+        auth.hash_queue.available_permits() == MAX_HASH_QUEUE
+            && auth.hashing.available_permits() == 1
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sign_in_dropped_mid_hash_holds_its_slots_until_the_hash_ends() {
+    let t = TempLayout::new("auth-drop-login");
+    let (auth, gate) = gated_auth(true);
+    let app = app_with(&t, &auth);
+    let wrong = json!({ "username": "admin", "password": "wrong password!" });
+    dropped_mid_hash_keeps_the_slots(&auth, &gate, &app, |i| {
+        from(
+            &format!("192.0.2.{}:5000", i + 20),
+            json_req("/api/v1/auth/login", &wrong),
+        )
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_setup_dropped_mid_hash_holds_its_slots_until_the_hash_ends() {
+    let t = TempLayout::new("auth-drop-setup");
+    let (auth, gate) = gated_auth(false);
+    auth.ensure_setup_code();
+    let app = app_with(&t, &auth);
+    let code = auth.current_setup_code().unwrap();
+    dropped_mid_hash_keeps_the_slots(&auth, &gate, &app, |i| {
+        let body = json!({ "setup_code": code, "username": format!("admin{i}"), "password": PW });
+        json_req("/api/v1/auth/setup", &body)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sign_ins_past_the_hash_queue_are_answered_busy() {
+    let t = TempLayout::new("auth-queue-bound");
+    let (auth, gate) = gated_auth(true);
+    let app = app_with(&t, &auth);
+    let n = MAX_HASH_QUEUE + 8;
+    // Each from its own address for its own account, so no limit answers.
+    let wrong = |i: usize| json!({ "username": format!("user{i}"), "password": "wrong password!" });
+    let tasks: Vec<_> = (0..n)
+        .map(|i| {
+            spawn_send(
+                &app,
+                from(
+                    &format!("198.51.100.{}:5000", i + 1),
+                    json_req("/api/v1/auth/login", &wrong(i)),
+                ),
+            )
+        })
+        .collect();
+    // One hashes, the rest of the queue waits, and the others are refused
+    // while those are still held.
+    until("the refusals", || {
+        tasks.iter().filter(|h| h.is_finished()).count() == n - MAX_HASH_QUEUE
+    })
+    .await;
+    assert_eq!(gate.get(), (1, 1, 1));
+    assert_eq!(auth.hash_queue.available_permits(), 0);
+
+    gate.open();
+    let mut got = Vec::new();
+    for h in tasks {
+        got.push(h.await.unwrap());
+    }
+    assert_eq!(gate.get().0, MAX_HASH_QUEUE, "{got:?}");
+    assert_eq!(gate.get().2, 1, "two hashes ran at once");
+    assert_eq!(count(&got, StatusCode::UNAUTHORIZED), MAX_HASH_QUEUE);
+    assert_eq!(
+        count(&got, StatusCode::SERVICE_UNAVAILABLE),
+        n - MAX_HASH_QUEUE
+    );
+
+    // The places came back: the next sign-in is answered as usual, and a
+    // refusal carried `Retry-After`.
+    let right = json!({ "username": "admin", "password": PW });
+    let r = send(
+        &app,
+        from(
+            "198.51.100.200:5000",
+            json_req("/api/v1/auth/login", &right),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let _held = auth
+        .hash_queue
+        .try_acquire_many(u32::try_from(MAX_HASH_QUEUE).unwrap())
+        .unwrap();
+    let r = send(
+        &app,
+        from(
+            "198.51.100.201:5000",
+            json_req("/api/v1/auth/login", &right),
+        ),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        r.headers[header::RETRY_AFTER],
+        HASH_BUSY_RETRY.as_secs().to_string()
+    );
+}
+
+#[tokio::test]
+async fn a_successful_sign_in_leaves_no_count_behind() {
+    let t = TempLayout::new("auth-clear");
+    let (auth, _) = counting_auth();
+    let app = app_with(&t, &auth);
+    let wrong = json!({ "username": "admin", "password": "wrong password!" });
+    let right = json!({ "username": "admin", "password": PW });
+    // A right password among wrong ones sent at once.
+    let mut bodies = vec![wrong.clone(); MAX_FAILS_PER_ADDRESS - 1];
+    bodies.push(right.clone());
+    let replies = futures_util::future::join_all(bodies.iter().map(|b| {
+        send(
+            &app,
+            from("192.0.2.9:5000", json_req("/api/v1/auth/login", b)),
+        )
+    }))
+    .await;
+    assert_eq!(replies.last().unwrap().status, StatusCode::OK);
+
+    // Both counts start again from nothing.
+    for i in 0..MAX_FAILS_PER_ADDRESS {
+        let r = send(
+            &app,
+            from("192.0.2.9:5000", json_req("/api/v1/auth/login", &wrong)),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{i}");
+    }
+    let r = send(
+        &app,
+        from("192.0.2.9:5000", json_req("/api/v1/auth/login", &wrong)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    let r = send(
+        &app,
+        from("192.0.2.10:5000", json_req("/api/v1/auth/login", &right)),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    for i in 0..MAX_FAILS_PER_ACCOUNT {
+        let addr = format!("203.0.113.{}:5000", i + 1);
+        let r = send(&app, from(&addr, json_req("/api/v1/auth/login", &wrong))).await;
+        assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{i}");
+    }
+}
+
 #[tokio::test]
 async fn wrong_setup_codes_are_rate_limited_and_burn_the_code() {
     let t = TempLayout::new("auth-code-limit");
@@ -696,6 +1147,9 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
         "/api/v1/config/band-plan",
         "/api/v1/services",
         "/api/v1/hostfiles/ysf-reflectors",
+        "/api/v1/hostfiles/dmr-talkgroups",
+        "/api/v1/hostfiles/dstar-reflectors",
+        "/api/v1/hostfiles/m17-reflectors",
         "/api/v1/nope",
         "/api",
     ] {
@@ -703,6 +1157,13 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
         assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{path}");
         assert_eq!(r.body["login_required"], true, "{path}");
     }
+    // The body sets a BrandMeister API key (#508): like every setting, it
+    // changes only with a session (every account is an admin) and the CSRF
+    // token.
+    let body = format!(
+        "{EXAMPLE}\n[[dmr.networks]]\nname = \"BM\"\naddress = \"3102.master.brandmeister.network\"\n\
+         password = \"pw\"\napi_key = \"fixture-bm-api-key\"\n"
+    );
     let put = |csrf: Option<&str>, cookie: &str| {
         let mut b = Request::put("/api/v1/config")
             .header(header::CONTENT_TYPE, "application/toml")
@@ -710,7 +1171,7 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
         if let Some(c) = csrf {
             b = b.header("x-csrf-token", c);
         }
-        b.body(Body::from(EXAMPLE)).unwrap()
+        b.body(Body::from(body.clone())).unwrap()
     };
     assert_eq!(
         send(&app, put(None, "fsp_session=0")).await.status,
@@ -747,9 +1208,12 @@ async fn every_api_route_but_health_and_sign_in_needs_a_session() {
     assert!(r.body["error"].as_str().unwrap().contains("CSRF"));
     let r = send(&app, put(Some("0000"), &cookie)).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
+    assert!(!t.paths.config.exists());
     let r = send(&app, put(Some(&csrf), &cookie)).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["applied"], true);
+    let stored = std::fs::read_to_string(&t.paths.config).unwrap();
+    assert!(stored.contains("fixture-bm-api-key"));
 }
 
 #[tokio::test]
@@ -810,6 +1274,7 @@ const ANONYMOUS_ALLOWED: &[(&str, &str)] = &[
     ("GET", "/api/v1/about"),
     ("GET", "/api/v1/layout/default"),
     ("GET", "/api/v1/gps"),
+    ("GET", "/api/v1/links"),
 ];
 
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];

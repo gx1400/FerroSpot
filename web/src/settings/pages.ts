@@ -26,7 +26,10 @@ import HostfilesCredit from './HostfilesCredit.tsx'
 import StationIdWarning from './StationIdWarning.tsx'
 import FrequencySection from './radio/FrequencySection.tsx'
 import StartupSection from './ysf/StartupSection.tsx'
+import ScreenSection from './screen/ScreenSection.tsx'
+import { isNextion, isOled, layout3, ownPort } from './screen/display.ts'
 import { passwordAdvice, passwordHelp } from './networkLogin.ts'
+import { isBrandMeister } from '../dashboard/tiles.ts'
 
 /** A catalogue key without parameters. */
 export type Key = { [K in MessageKey]: keyof Messages[K] extends never ? K : never }[MessageKey]
@@ -35,7 +38,13 @@ export interface FieldSpec {
   /** Dotted path; inside a list, relative to the entry. */
   path: string
   label: Key
+  /** One static line under the field, at most 100 characters: only what
+   * is needed to fill it in (docs/ux.md → Help text). */
   help?: Key
+  /** Background behind the label's (i), at most 240 characters; shown
+   * under the field with Help text: Detailed (#569). Neither is drawn on
+   * secret or slot fields, which have no label line. */
+  tip?: Key
   /** Shown after the field; units like MHz are never translated. */
   unit?: Key
   scale?: Scale
@@ -43,8 +52,20 @@ export interface FieldSpec {
   options?: Readonly<Record<string, Key>>
   /** Callsigns, IDs, paths, hosts: monospace, no spell check, not translated. */
   mono?: boolean
-  /** Slot numbers (1 and 2) as two boxes instead of a list. */
-  control?: 'slots'
+  /** Slot numbers (1 and 2) as two boxes instead of a list; `choice`: a
+   * number picked from `options` in a drop-down (the OLED model);
+   * `talkgroups`: a DMR network's per-slot talkgroup choice (#510);
+   * `login`: a DMR network's hotspot suffix or login ID (#622). */
+  control?: 'slots' | 'choice' | 'talkgroups' | 'login'
+  /** The options' words are product names (SSD1306, G4KLX): never
+   * translated. */
+  names?: boolean
+  /** On the field that picks a variant: settings each variant means
+   * differently, never carried across a switch (`switchKeep`). */
+  perVariant?: readonly string[]
+  /** An emptied optional text box stays empty instead of falling back to
+   * the default, which would mean something else (a Nextion's own port). */
+  keepEmpty?: boolean
   /** A warning of its own under the help, e.g. RadioID's word on a DMR ID. */
   warning?: ComponentType<import('./Fields.tsx').WarningProps>
   /** Shown only while this holds, e.g. beacon timing only for timed beacons. */
@@ -73,6 +94,11 @@ export interface SectionSpec {
   mode?: Mode
   title?: Key
   intro?: Key
+  /** Background behind the heading's (i), as a field's `tip`; needs a title. */
+  tip?: Key
+  /** A procedure behind a disclosure under the intro (`HelpDetails`):
+   * closed with Help text: Brief, open with Detailed (#570). */
+  details?: { summary: Key; paragraphs: readonly Key[] }
   fields: FieldSpec[]
   /** Draws this section instead of the generic fields (see the top). */
   render?: ComponentType<import('./Fields.tsx').SectionProps>
@@ -117,20 +143,20 @@ export const PAGES: readonly PageSpec[] = [
         // Who the station is first, then where it is.
         title: 'settings.station.identityTitle',
         fields: [
-          { path: 'station.callsign', label: 'settings.station.callsign', help: 'settings.station.callsignHelp', mono: true, autoComplete: 'off' },
-          { path: 'station.dmr_id', label: 'settings.station.dmrId', help: 'settings.station.dmrIdHelp', mono: true, warning: StationIdWarning },
-          { path: 'station.description', label: 'settings.station.description', help: 'settings.station.descriptionHelp' },
-          { path: 'station.url', label: 'settings.station.url', help: 'settings.station.urlHelp', mono: true },
+          { path: 'station.callsign', label: 'settings.station.callsign', mono: true, autoComplete: 'off' },
+          { path: 'station.dmr_id', label: 'settings.station.dmrId', tip: 'settings.station.dmrIdTip', mono: true, warning: StationIdWarning },
+          { path: 'station.description', label: 'settings.station.description', tip: 'settings.station.descriptionTip' },
+          { path: 'station.url', label: 'settings.station.url', tip: 'settings.station.urlTip', mono: true },
         ],
       },
       {
         title: 'settings.station.positionTitle',
         intro: 'settings.station.positionIntro',
         fields: [
-          { path: 'station.location', label: 'settings.station.location', help: 'settings.station.locationHelp' },
+          { path: 'station.location', label: 'settings.station.location', tip: 'settings.station.locationTip' },
           { path: 'station.latitude', label: 'settings.station.latitude', help: 'settings.station.latitudeHelp', unit: 'settings.unit.deg', noDefault: true },
           { path: 'station.longitude', label: 'settings.station.longitude', help: 'settings.station.longitudeHelp', unit: 'settings.unit.deg', noDefault: true },
-          { path: 'station.height_m', label: 'settings.station.height', help: 'settings.station.heightHelp', unit: 'settings.unit.m', noDefault: true },
+          { path: 'station.height_m', label: 'settings.station.height', unit: 'settings.unit.m', noDefault: true },
         ],
       },
       {
@@ -139,7 +165,7 @@ export const PAGES: readonly PageSpec[] = [
         fields: [
           { path: 'station.cw_id.enabled', label: 'settings.cwId.enabled' },
           { path: 'station.cw_id.interval_min', label: 'settings.cwId.interval', unit: 'settings.unit.min', when: on('station.cw_id.enabled') },
-          { path: 'station.cw_id.callsign', label: 'settings.cwId.callsign', help: 'settings.cwId.callsignHelp', mono: true, when: on('station.cw_id.enabled') },
+          { path: 'station.cw_id.callsign', label: 'settings.cwId.callsign', help: 'settings.cwId.callsignHelp', tip: 'settings.cwId.callsignTip', mono: true, when: on('station.cw_id.enabled') },
         ],
       },
       {
@@ -150,7 +176,7 @@ export const PAGES: readonly PageSpec[] = [
           {
             path: 'web.lookup',
             label: 'settings.station.lookup',
-            help: 'settings.station.lookupHelp',
+            tip: 'settings.station.lookupTip',
             options: {
               qrz: 'settings.station.lookupQrz',
               hamqth: 'settings.station.lookupHamqth',
@@ -209,17 +235,18 @@ export const PAGES: readonly PageSpec[] = [
         // correction for both (m17-gateway); the schema's variant leaves out
         // the other kind's fields, and a null modem has none to show.
         title: 'settings.radio.calibrationTitle',
+        // #570: the procedure once, behind *How to calibrate*; no line
+        // under the fields.
         intro: 'settings.radio.calibrationIntro',
+        details: {
+          summary: 'settings.radio.calibrationHow',
+          paragraphs: ['settings.radio.calibrationWhen', 'settings.radio.calibrationSteps', 'settings.radio.calibrationFields', 'settings.radio.calibrationExact'],
+        },
         when: (doc) => isTable(doc.modem) && doc.modem.kind !== 'null',
         fields: [
-          { path: 'modem.rx_offset_hz', label: 'settings.radio.rxOffset', help: 'settings.radio.rxOffsetHelp', unit: 'settings.unit.hz' },
-          { path: 'modem.tx_offset_hz', label: 'settings.radio.txOffset', help: 'settings.radio.txOffsetHelp', unit: 'settings.unit.hz' },
-          {
-            path: 'modem.frequency_correction_hz',
-            label: 'settings.radio.correction',
-            help: 'settings.radio.correctionHelp',
-            unit: 'settings.unit.hz',
-          },
+          { path: 'modem.rx_offset_hz', label: 'settings.radio.rxOffset', unit: 'settings.unit.hz' },
+          { path: 'modem.tx_offset_hz', label: 'settings.radio.txOffset', unit: 'settings.unit.hz' },
+          { path: 'modem.frequency_correction_hz', label: 'settings.radio.correction', unit: 'settings.unit.hz' },
         ],
       },
     ],
@@ -235,7 +262,7 @@ export const PAGES: readonly PageSpec[] = [
           {
             path: 'dmr.beacons.mode',
             label: 'settings.modes.beacons',
-            help: 'settings.modes.beaconsHelp',
+            tip: 'settings.modes.beaconsTip',
             options: { off: 'settings.modes.beaconsOff', network: 'settings.modes.beaconsNetwork', timed: 'settings.modes.beaconsTimed' },
             when: on('dmr.enabled'),
           },
@@ -248,10 +275,10 @@ export const PAGES: readonly PageSpec[] = [
         fields: [
           { path: 'ysf.enabled', label: 'settings.modes.ysf' },
           { path: 'ysf.suffix', label: 'settings.modes.suffix', help: 'settings.modes.suffixHelp', mono: true, when: on('ysf.enabled') },
-          { path: 'ysf.inactivity_timeout_min', label: 'settings.modes.inactivity', help: 'settings.modes.inactivityHelp', unit: 'settings.unit.min', when: on('ysf.enabled') },
+          { path: 'ysf.inactivity_timeout_min', label: 'settings.modes.inactivity', help: 'settings.modes.inactivityHelp', tip: 'settings.modes.inactivityTip', unit: 'settings.unit.min', when: on('ysf.enabled') },
           { path: 'ysf.revert', label: 'settings.modes.revert', when: on('ysf.enabled') },
           { path: 'ysf.wires_x_passthrough', label: 'settings.modes.wiresX', when: on('ysf.enabled') },
-          { path: 'ysf.options', label: 'settings.modes.ysfOptions', help: 'settings.modes.ysfOptionsHelp', mono: true, when: on('ysf.enabled') },
+          { path: 'ysf.options', label: 'settings.modes.ysfOptions', tip: 'settings.modes.ysfOptionsTip', mono: true, when: on('ysf.enabled') },
         ],
       },
     ],
@@ -281,9 +308,16 @@ export const PAGES: readonly PageSpec[] = [
               advice: passwordAdvice,
               autoComplete: 'new-password',
             },
-            { path: 'id', label: 'settings.networks.id', help: 'settings.networks.idHelp', mono: true, warning: StationIdWarning },
+            // The suffix select, the login it gives and a login of its own
+            // (#622, LoginId.tsx); `id` is drawn there and listed only for its
+            // name in the review and the mistakes list.
+            { path: 'essid', label: 'settings.networks.essid', control: 'login' },
+            { path: 'id', label: 'settings.networks.id', when: () => false },
             { path: 'pass_all_tg', label: 'settings.networks.passTg', control: 'slots' },
             { path: 'pass_all_pc', label: 'settings.networks.passPc', control: 'slots' },
+            // Per-slot Radio only / Radio and web (#510), BrandMeister only:
+            // the preset rule uses its 4000, 5000 and 9990.
+            { path: 'tg_dyn_rewrite', label: 'settings.networks.tgTitle', control: 'talkgroups', when: (_doc, entry) => isBrandMeister(entry?.address) },
             { path: 'options', label: 'settings.networks.options', help: 'settings.networks.optionsHelp', mono: true },
             { path: 'location', label: 'settings.networks.location' },
           ],
@@ -334,12 +368,81 @@ export const PAGES: readonly PageSpec[] = [
       {
         title: 'settings.hostfiles.talkgroupsTitle',
         fields: [
-          { path: 'hostfiles.talkgroups.enabled', label: 'settings.hostfiles.talkgroups', help: 'settings.hostfiles.talkgroupsHelp' },
+          {
+            path: 'hostfiles.talkgroups.enabled',
+            label: 'settings.hostfiles.talkgroups',
+            help: 'settings.hostfiles.talkgroupsHelp',
+            tip: 'settings.hostfiles.talkgroupsTip',
+          },
           { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true },
         ],
       },
       // #429: DVRef's credit and the generator that builds the lists.
       { fields: [], render: HostfilesCredit },
+    ],
+  },
+  {
+    // #348: one section, type first; its component adds the *No screen*
+    // line, the OLED's host note and the Nextion's *Connected to*. The OLED
+    // model and layout are numbers in the config, words here.
+    page: 'screen',
+    sections: [
+      {
+        title: 'settings.screen.title',
+        render: ScreenSection,
+        fields: [
+          {
+            path: 'display.type',
+            label: 'settings.screen.type',
+            options: { none: 'settings.screen.typeNone', oled: 'settings.screen.typeOled', nextion: 'settings.screen.typeNextion' },
+            // OLED contrast 0–255 on one, Nextion backlight % on the other.
+            perVariant: ['brightness'],
+          },
+          {
+            path: 'display.oled_type',
+            label: 'settings.screen.oledModel',
+            control: 'choice',
+            names: true,
+            options: { 3: 'settings.screen.oled096', 6: 'settings.screen.oled13' },
+          },
+          { path: 'display.brightness', label: 'settings.screen.oledBrightness', help: 'settings.screen.oledBrightnessHelp', when: isOled },
+          { path: 'display.invert', label: 'settings.screen.invert' },
+          { path: 'display.rotate', label: 'settings.screen.rotate' },
+          { path: 'display.scroll', label: 'settings.screen.scroll' },
+          { path: 'display.logo_screensaver', label: 'settings.screen.logo', tip: 'settings.screen.logoTip' },
+          {
+            path: 'display.port',
+            label: 'settings.screen.port',
+            mono: true,
+            autoComplete: 'off',
+            keepEmpty: true,
+            // `modem` in words in *Changed, was …* and the review; no reset to it here.
+            options: { modem: 'settings.screen.modemHeader' },
+            noDefault: true,
+            when: ownPort,
+          },
+          { path: 'display.speed', label: 'settings.screen.speed', unit: 'settings.unit.baud', when: ownPort },
+          {
+            path: 'display.screen_layout',
+            label: 'settings.screen.layout',
+            tip: 'settings.screen.layoutTip',
+            control: 'choice',
+            names: true,
+            options: { 0: 'settings.screen.layoutG4klx', 2: 'settings.screen.layoutOn7lds', 3: 'settings.screen.layoutDiy' },
+          },
+          {
+            path: 'display.brightness',
+            label: 'settings.screen.backlightCall',
+            unit: 'settings.unit.percent',
+            when: isNextion,
+          },
+          { path: 'display.idle_brightness', label: 'settings.screen.backlightIdle', unit: 'settings.unit.percent' },
+          { path: 'display.sleep_when_idle', label: 'settings.screen.sleep', help: 'settings.screen.sleepHelp', unit: 'settings.unit.s', when: layout3 },
+          { path: 'display.clock', label: 'settings.screen.clock' },
+          { path: 'display.utc', label: 'settings.screen.utc' },
+          { path: 'display.fahrenheit', label: 'settings.screen.fahrenheit' },
+        ],
+      },
     ],
   },
   {
@@ -350,7 +453,7 @@ export const PAGES: readonly PageSpec[] = [
         intro: 'gps.settings.intro',
         fields: [
           { path: 'gps.enabled', label: 'gps.settings.enabled' },
-          { path: 'gps.host', label: 'gps.settings.host', help: 'gps.settings.hostHint', mono: true, autoComplete: 'off', when: on('gps.enabled') },
+          { path: 'gps.host', label: 'gps.settings.host', mono: true, autoComplete: 'off', when: on('gps.enabled') },
           { path: 'gps.port', label: 'gps.settings.port', when: on('gps.enabled') },
           { path: 'gps.device', label: 'gps.settings.device', help: 'gps.settings.deviceHint', mono: true, autoComplete: 'off', when: on('gps.enabled') },
         ],
@@ -372,7 +475,7 @@ export const PAGES: readonly PageSpec[] = [
               off: 'gps.settings.precision.off',
             },
           },
-          { path: 'gps.sky_card', label: 'gps.settings.skyCard', help: 'gps.settings.skyCardHelp' },
+          { path: 'gps.sky_card', label: 'gps.settings.skyCard', tip: 'gps.settings.skyCardTip' },
         ],
       },
     ],

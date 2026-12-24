@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sameValues, sparkPath, sparkRange, sparkSummary } from './sparkline.ts'
+import { sameValues, sparkLevel, sparkPath, sparkRange, sparkSummary } from './sparkline.ts'
 
 describe('sparkRange', () => {
   it('is undefined with no finite readings', () => {
@@ -79,5 +79,13 @@ describe('sameValues', () => {
     expect(sameValues(a, [1, null])).toBe(false)
     expect(sameValues(a, [1, 2, 3])).toBe(false)
     expect(sameValues([Number.NaN], [Number.NaN])).toBe(true)
+  })
+})
+
+describe('sparkLevel', () => {
+  it('places a value in the box: 2 units of padding, a flat range along the middle', () => {
+    expect(sparkLevel(10, 24, { min: 0, max: 10 })).toBe(2)
+    expect(sparkLevel(0, 24, { min: 0, max: 10 })).toBe(22)
+    expect(sparkLevel(5, 24, { min: 5, max: 5 })).toBe(12)
   })
 })

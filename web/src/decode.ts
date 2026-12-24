@@ -18,10 +18,14 @@ import type {
   Capability,
   DmrMaster,
   DmrSettings,
+  DstarIgnored,
   DstarLink,
+  DstarStation,
   Heartbeat,
   IdCheck,
+  MinuteCount,
   IdResult,
+  M17GatewayLink,
   ModeState,
   ModemInfo,
   NetworkLink,
@@ -244,6 +248,15 @@ const ysfGatewayDecoder = object<YsfGatewayLink>({
   since: text(),
 })
 
+/** m17-gateway's link (#275), sanitised and capped like YSFGateway's. */
+const m17GatewayDecoder = object<M17GatewayLink>({
+  action: text(),
+  reason: optional(text()),
+  reflector: optional(text()),
+  module: optional(text()),
+  since: text(),
+})
+
 /** Most D-Star links read: a hotspot's one repeater has one at a time. */
 export const MAX_DSTAR_LINKS = 4
 
@@ -252,6 +265,34 @@ const dstarLinkDecoder = object<DstarLink>({
   protocol: text(),
   linked: bool,
   outgoing: bool,
+})
+
+/** A D-Star field exactly as the radio sent it (#633): spaces are the
+ * point, so not `text()`, which folds and trims them. Printable ASCII, at
+ * most 8; anything else is left out rather than shown changed. */
+const dstarField: Decoder<string | undefined> = (v) =>
+  typeof v === 'string' && /^[ -~]{1,8}$/.test(v) ? v : undefined
+
+const dstarIgnoredDecoder = object<DstarIgnored>({
+  kind: oneOf(['wrong_repeater', 'not_repeater'] as const),
+  call: text(16),
+  rpt1: dstarField,
+  at: text(),
+})
+
+/** A notice this UI can't read (a newer server's kind) shows nothing,
+ * rather than rejecting the whole frame. */
+const dstarIgnored: Decoder<DstarIgnored | undefined> = (v, path) => {
+  try {
+    return dstarIgnoredDecoder(v, path)
+  } catch {
+    return undefined
+  }
+}
+
+const dstarStationDecoder = object<DstarStation>({
+  callsign: text(16),
+  module: text(1),
 })
 
 const radioDecoder = object<Radio>({
@@ -324,6 +365,7 @@ const stationDecoder = object<StationSettings>({
   modem: text(),
   modem_port: optional(text()),
   dmr: optional(dmrSettingsDecoder),
+  dstar: optional(dstarStationDecoder),
   lookup: stationLookup,
   radioid: optional(idCheckDecoder),
 })
@@ -349,11 +391,15 @@ const snapshotDecoder = object<Snapshot>({
   modem: optional(modemDecoder),
   dmr_networks: optional(record(networkLinkDecoder, MAX_NETWORKS)),
   ysf_gateway: optional(ysfGatewayDecoder),
+  m17_gateway: optional(m17GatewayDecoder),
   dstar_links: optional(array(dstarLinkDecoder, MAX_DSTAR_LINKS)),
+  dstar_ignored: dstarIgnored,
   radio: optional(radioDecoder),
   modes: optional(record(modeStateDecoder, MAX_MODES)),
   capabilities: optional(record(capabilityDecoder, MAX_CAPABILITIES)),
   station: optional(stationDecoder),
+  id_holdoff: optional(bool),
+  id_cut: optional(bool),
   services: record(
     text(),
     MAX_SERVICES,
@@ -418,6 +464,15 @@ export const DASHBOARD_HISTORY_CALLS = 8
 /** The `history.calls` of a `snapshot` event (#146), newest first. */
 export const decodeHistoryCalls = (v: unknown): Call[] =>
   array(callDecoder, MAX_HISTORY_CALLS)(v, 'history.calls')
+const minuteDecoder = object<{ t: number; modes?: Record<string, number> }>({
+  t: count,
+  modes: optional(record(count, MAX_MODES)),
+})
+/** The `history.minutes` of a `snapshot` event (#146), oldest first, with
+ * `t` in milliseconds: at most an hour of them. */
+export const decodeHistoryMinutes = (v: unknown): MinuteCount[] =>
+  array(minuteDecoder, 60)(v, 'history.minutes').map((m) => ({ t: m.t * 1000, modes: m.modes ?? {} }))
+
 /** The `radio_id` of a `call` event or a snapshot's `history` (#181):
  * absent from an older server, else checked as the status's. */
 export const decodeRadioId = (v: unknown, path: string): string | undefined => optional(radioId)(v, path)

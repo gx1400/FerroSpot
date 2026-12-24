@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 // Route table and pure routing helpers (docs/ux.md, "Page map"). The server
 // answers every non-API path with `index.html`, so the client decides which
 // page a path shows.
@@ -64,13 +65,26 @@ export const BUILT_SETTINGS: ReadonlySet<string> = new Set([
   'networks',
   'mqtt',
   'hostfiles',
+  'screen',
   'security',
   'gps',
 ])
 
-// Placeholders are filled in by later issues: networks (new),
-// system #126/#28, settings #40/#125/#43, simple #36, setup #127.
-export const ROUTES: readonly Route[] = [
+/** The public demo build (`vite build --mode demo`). The e2e suite reads
+ * this file in Node, without Vite's `env`: a release build. */
+export const DEMO = import.meta.env?.MODE === 'demo'
+
+/** Settings pages that aren't built: the demo shows their prototypes
+ * (decision 21); release builds leave them out (#575). */
+const UNBUILT: ReadonlySet<string> = new Set(
+  SETTINGS_PAGES.filter((p) => !BUILT_SETTINGS.has(p.page)).map((p) => `settings-${p.page}`),
+)
+
+/** The settings list: release builds list only the built pages (#575). */
+export const settingsList = (demo: boolean) => SETTINGS_PAGES.filter((p) => demo || BUILT_SETTINGS.has(p.page))
+export const LISTED_SETTINGS = settingsList(DEMO)
+
+const ALL_ROUTES: readonly Route[] = [
   {
     id: 'dashboard',
     path: '/',
@@ -151,19 +165,26 @@ export const ROUTES: readonly Route[] = [
   {
     id: 'setup',
     path: '/setup',
-    title: 'Setup',
+    title: 'Station setup',
     summary: 'Guided first-run setup: station, modem, modes and network.',
-    prototype: true,
     signIn: true,
   },
 ]
 
-/** Old paths and where they went; followed with `replaceState`. */
-export const REDIRECTS: Readonly<Record<string, string>> = {
-  '/links': '/networks',
-  '/config': '/settings',
-  '/profiles': '/settings/profiles',
-}
+/** The routes of a build: the demo has every one, a release no unbuilt
+ * settings page. */
+export const routeTable = (demo: boolean): readonly Route[] => (demo ? ALL_ROUTES : ALL_ROUTES.filter((r) => !UNBUILT.has(r.id)))
+export const ROUTES = routeTable(DEMO)
+
+/** Old paths and where they went; followed with `replaceState`. Only to a
+ * route this build has. */
+export const REDIRECTS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries({
+    '/links': '/networks',
+    '/config': '/settings',
+    '/profiles': '/settings/profiles',
+  }).filter(([, to]) => ROUTES.some((r) => r.path === to)),
+)
 
 export const APP_NAME = 'FerroSpot'
 

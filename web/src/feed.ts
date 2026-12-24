@@ -59,9 +59,10 @@ export interface ModemInfo {
   cpu?: string
   /** Modes the firmware supports; absent until a full report. */
   modes?: string[]
-  /** `uart`, `udp`, `i2c` or `null`. */
+  /** `uart`, `udp`, `i2c`, `null`, or `spi` (an SX1255-style radio that
+   * m17-gateway drives itself, decision 51). */
   connection?: string
-  /** Device path, I2C bus or UDP port. */
+  /** Device path, I2C bus, UDP port or SPI device. */
   port?: string
   speed?: number
   address?: string
@@ -92,6 +93,20 @@ export interface YsfGatewayLink {
   reflector?: string
   /** `fcs` or `ysf`. */
   protocol?: string
+  since: string
+}
+
+/** m17-gateway's latest `link` message (#275, `feed/m17.rs`). */
+export interface M17GatewayLink {
+  /** `linking`, `relinking`, `unlinked` or `failed`; a link the reflector
+   * accepted is `linking` with reason `established`. */
+  action: string
+  /** `startup`, `established`, `timer`, `rejected` or `shutdown`. */
+  reason?: string
+  /** Reflector name (`M17-M17`). */
+  reflector?: string
+  /** Reflector module, `A`–`Z`. */
+  module?: string
   since: string
 }
 
@@ -191,6 +206,23 @@ export interface IdCheck {
   ids: IdResult[]
 }
 
+export interface DstarStation {
+  callsign: string
+  /** `A` to `E`. */
+  module: string
+}
+
+/** The newest RF D-Star header MMDVM-Host ignored (#633,
+ * `feed/dstar_header.rs`). */
+export interface DstarIgnored {
+  kind: 'wrong_repeater' | 'not_repeater'
+  call: string
+  /** RPT1 exactly as received (wrong repeater only). */
+  rpt1?: string
+  /** When the newest such header came (RFC 3339). */
+  at: string
+}
+
 /** Station facts from the applied config (`StationSettings`, feed/station.rs). */
 export interface StationSettings {
   dmr_id: number
@@ -198,6 +230,9 @@ export interface StationSettings {
   modem: string
   modem_port?: string
   dmr?: DmrSettings
+  /** D-Star's callsign and module while D-Star is on (#633): RPT1 is the
+   * callsign padded to 7, then the module. */
+  dstar?: DstarStation
   /** `[web] lookup` (#304): where callsign lookup links go for a browser
    * that hasn't chosen in Display settings. */
   lookup?: LookupSite
@@ -224,8 +259,12 @@ export interface Snapshot {
   /** `DMRGateway` network name → its link (login) state. */
   dmr_networks?: Record<string, NetworkLink>
   ysf_gateway?: YsfGatewayLink
+  /** m17-gateway's reflector link; absent without m17-gateway. */
+  m17_gateway?: M17GatewayLink
   /** `DStarGateway`'s links while D-Star is on (decision 79). */
   dstar_links?: DstarLink[]
+  /** The Now card's D-Star notice (#633); absent while there is none. */
+  dstar_ignored?: DstarIgnored
   radio?: Radio
   /** MMDVM mode name (`DMR`, `YSF`) → its state. */
   modes?: Record<string, ModeState>
@@ -233,6 +272,10 @@ export interface Snapshot {
   capabilities?: Record<string, Capability>
   /** Station facts from the applied config. */
   station?: StationSettings
+  /** The CW ID timer holds new network calls off for an ID due (#485). */
+  id_holdoff?: boolean
+  /** It cut a call still on air at the limit for the ID (#485). */
+  id_cut?: boolean
   /** Service name → timestamp of its last message. */
   services: Record<string, string>
   /** Newest first. */
@@ -251,6 +294,20 @@ export interface Heartbeat {
   version: string
 }
 
+/** The server's per-minute counter (`history.minutes` of a snapshot, #146):
+ * calls started in the minute from `t` (ms since the epoch), per mode. */
+export interface MinuteCount {
+  t: number
+  modes: Readonly<Record<string, number>>
+}
+
+/** The server's counters for its last hour, whole up to `at` (when they
+ * arrived, by this device's clock, ms since the epoch). */
+export interface MinuteCounts {
+  at: number
+  minutes: readonly MinuteCount[]
+}
+
 export interface Feed {
   stream: StreamState
   snapshot?: Snapshot
@@ -259,6 +316,8 @@ export interface Feed {
   /** The server's call history from the last `snapshot` event (#146),
    * newest first: older than `snapshot.last_heard` goes back. */
   history?: readonly Call[]
+  /** The server's minute counters from the last `snapshot` event (#130). */
+  minutes?: MinuteCounts
 }
 
 /** The feed with only the snapshot fields `K`: what one card reads

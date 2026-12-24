@@ -1,9 +1,10 @@
 // Settings → Radio → Frequencies (#172) against the demo's config API: the
 // saved values exactly as they are, no change without an edit, the duplex
 // switch, the standard offset, the band check and its override.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetAuth } from '../../auth/session.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../../prefs/display.ts'
 import { DEMO_CONFIG, demoConfigResponse, resetDemoConfig, setDemoConfig } from '../../demo/config.ts'
 import { PERIOD_S, snapshotAt } from '../../demo/scenario.ts'
 import Settings from '../Settings.tsx'
@@ -66,7 +67,7 @@ async function settle() {
 async function open(region: string | null = '2') {
   render(<Settings page="radio" />)
   await screen.findByRole('heading', { name: 'Frequencies' })
-  await screen.findByText(region ? new RegExp(`^On: both frequencies must be in an amateur band of ITU Region ${region}`) : 'Band check off.')
+  await screen.findByText(region ? new RegExp(`^Both frequencies must be in an amateur band of ITU Region ${region}`) : 'Band check off.')
 }
 
 const rf = (key: string) => getIn(editor.get().draft, ['rf', key])
@@ -107,7 +108,7 @@ describe('FrequencySection', () => {
     type(screen.getByRole('textbox', { name: 'Frequency' }), '438.8125')
     expect([rf('tx_frequency_hz'), rf('rx_frequency_hz')]).toEqual([438_812_500, 438_812_500])
     await settle()
-    expect(screen.getByTestId('config-bar')).toHaveTextContent('2 changes · restarts MMDVM-Host')
+    expect(screen.getByTestId('config-bar')).toHaveTextContent('2 changes · DMR and YSF go off the air')
   })
 
   it('switches between duplex and simplex, bringing the saved pair back', async () => {
@@ -244,9 +245,74 @@ describe('FrequencySection', () => {
     render(<Settings page="radio" />)
     await screen.findByText(/^The band plan didn't load/)
     expect(tx()).toHaveValue('433.800')
+    // Without the plan the line still names the region; the bands' (i)
+    // comes with the plan.
+    expect(screen.getByText('Both frequencies must be in an amateur band of ITU Region 2.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'About Band check' })).not.toBeInTheDocument()
     planFails = false
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
-    await screen.findByText(/^On: both frequencies must be in an amateur band of ITU Region 2/)
+    await screen.findByRole('button', { name: 'About Band check' })
     expect(screen.queryByText(/^The band plan didn't load/)).not.toBeInTheDocument()
+  })
+})
+
+describe('Radio help on demand (#570)', () => {
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  it('names the region in the band-check line, with its bands behind the (i)', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    await open()
+    expect(screen.getByText('Both frequencies must be in an amateur band of ITU Region 2.')).toBeInTheDocument()
+    expect(screen.queryByText(/^The amateur bands of/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Band check' }))
+    expect(screen.getByText(/^The amateur bands of ITU Region 2: .*70 cm \(420\.000–450\.000 MHz\)/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Band check' }))
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'ITU region' }), { target: { value: 'itu1' } })
+    expect(screen.getByText('Both frequencies must be in an amateur band of ITU Region 1.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'About Band check' }))
+    expect(screen.getByText(/^The amateur bands of ITU Region 1: .*70 cm \(430\.000–440\.000 MHz\)/)).toBeInTheDocument()
+  })
+
+  it('puts the region text behind its (i), and under the field with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    await open()
+    const region = screen.getByRole('combobox', { name: 'ITU region' })
+    expect(region).not.toHaveAccessibleDescription(/Where the hotspot is/)
+    fireEvent.click(screen.getByRole('button', { name: 'About ITU region' }))
+    expect(screen.getByText(/^Where the hotspot is\./)).toBeInTheDocument()
+    cleanup()
+    resetEditor()
+
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    await open()
+    expect(screen.queryByRole('button', { name: 'About ITU region' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'About Band check' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'ITU region' })).toHaveAccessibleDescription(/^Where the hotspot is\./)
+    expect(screen.getByText(/^The amateur bands of ITU Region 2: /)).toBeInTheDocument()
+  })
+
+  it('says the duplex switch in one short line either way', async () => {
+    await open()
+    expect(screen.getByRole('switch', { name: 'Duplex' })).toHaveAccessibleDescription('Separate receive and transmit frequencies. Needs a duplex board.')
+    fireEvent.click(screen.getByRole('switch', { name: 'Duplex' }))
+    expect(screen.getByRole('switch', { name: 'Duplex' })).toHaveAccessibleDescription(/^One frequency for receive and transmit\./)
+  })
+
+  it('keeps the calibration procedure once, behind How to calibrate, following Help text', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    await open()
+    const how = screen.getByText('How to calibrate').closest('details')!
+    expect(how).not.toHaveAttribute('open')
+    expect(screen.getByText("Corrects the radio's crystal. Most hotspots need 0.")).toBeInTheDocument()
+    expect(screen.getAllByText(/try -100 first/)).toHaveLength(1)
+    expect(screen.getByLabelText('Receive offset (RX)')).toHaveAccessibleDescription('Hz')
+    cleanup()
+    resetEditor()
+
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    await open()
+    expect(screen.getByText('How to calibrate').closest('details')).toHaveAttribute('open')
+    expect(screen.getAllByText(/try -100 first/)).toHaveLength(1)
   })
 })

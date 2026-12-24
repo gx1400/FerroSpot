@@ -9,9 +9,9 @@
 }
 
 .card h2 {
-  margin: 0 0 0.5rem;
+  margin: 0 0 var(--space-2);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -24,7 +24,7 @@
 .status-row {
   display: grid;
   grid-template-columns: minmax(6rem, 40%) 1fr;
-  gap: 0.25rem 0.75rem;
+  gap: var(--space-1) var(--space-3);
   align-items: center;
   padding: 0.6rem 0;
   border-top: 1px solid var(--border);
@@ -32,7 +32,7 @@
 
 .status-row:first-child {
   border-top: none;
-  padding-top: 0.25rem;
+  padding-top: var(--space-1);
 }
 
 .status-row:last-child {
@@ -55,7 +55,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.6rem;
+  gap: var(--space-1) 0.6rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -78,14 +78,16 @@
   align-items: center;
   gap: 0.35rem;
   padding: 0.12rem 0.55rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
   white-space: nowrap;
   color: var(--pending-fg);
   background: var(--pending-bg);
   max-width: 100%;
   min-width: 0;
+  /* A fact, not a control (#130): never the text cursor (shell.css `.pill`). */
+  cursor: default;
 }
 
 /* Badge text can come off the air (mode, reflector): keep it to one line. */
@@ -131,7 +133,7 @@
 }
 
 .empty {
-  margin: 0.5rem 0 0;
+  margin: var(--space-2) 0 0;
   color: var(--muted);
 }
 
@@ -168,7 +170,7 @@
 .dash-toolbar h1 {
   margin: 0;
   font-size: var(--text-lg);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-tight);
 }
 
 .dash-actions {
@@ -180,6 +182,42 @@
 .dash-toolbar .chips {
   order: 3;
   width: 100%;
+}
+
+/* Add card: optional cards this hotspot can't show yet (#296). */
+.dash-toolbar .cards-unavailable {
+  order: 4;
+  inline-size: 100%;
+  margin-block: 0;
+  margin-inline: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* --- First start: no config yet (dashboard/FirstStart.tsx, #109) --------- */
+
+.first-start {
+  flex: none;
+  margin-block-end: var(--space-4);
+}
+
+.first-start p {
+  margin-block: 0 var(--space-3);
+  margin-inline: 0;
+}
+
+.first-start p:last-child {
+  margin-block-end: 0;
+}
+
+.first-start-link {
+  text-decoration: none;
+}
+
+.dashboard[data-device='phone'] .first-start,
+.dashboard[data-device='tablet'] .first-start {
+  margin-block: 0 var(--space-3);
+  margin-inline: var(--space-1);
 }
 
 /* --- Desktop grid: 1, 2, 3 or 4 columns as width allows ------------------- */
@@ -240,8 +278,8 @@
 .edit-title {
   flex: 1;
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--accent);
 }
@@ -374,8 +412,8 @@
 .pager-page .tile-body-inner {
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 0.25rem;
-  margin: -0.25rem;
+  padding: var(--space-1);
+  margin: calc(-1 * var(--space-1));
 }
 
 /* A pull at a scrolled body's top stays in it: no refresh by accident. Only
@@ -395,7 +433,7 @@
 .pager-page .tile-body-inner thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-raised);
   background: var(--surface);
 }
 
@@ -406,7 +444,7 @@
   position: sticky;
   bottom: 0;
   height: 1.5rem;
-  margin-top: -1.5rem;
+  margin-top: calc(-1 * var(--space-5));
   background: linear-gradient(to bottom, transparent, var(--surface));
   pointer-events: none;
 }
@@ -448,8 +486,8 @@
 
 /* Each dot has a 44 px target around a small visible dot. */
 .pager-dots button {
-  width: 2.25rem;
-  height: 2.75rem;
+  width: var(--target-fine);
+  height: var(--target-touch);
   padding: 0;
   border: 0;
   background: none;
@@ -462,7 +500,7 @@
   content: '';
   width: 0.5rem;
   height: 0.5rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   /* Full strength: a faded dot fell below 3:1 against the card (WCAG 1.4.11). */
   background: var(--muted);
   transition: width var(--motion) var(--ease), background-color var(--motion) var(--ease);
@@ -480,13 +518,13 @@
 }
 
 .now-call {
-  font-size: 2rem;
-  line-height: 1.15;
+  font-size: var(--text-2xl);
+  line-height: var(--leading-tight);
   letter-spacing: 0.01em;
 }
 
 .now-call .callsign {
-  font-weight: 700;
+  font-weight: var(--weight-data);
 }
 
 .now-call .detail {
@@ -506,8 +544,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--target-touch);
+  height: var(--target-touch);
   flex: none;
   vertical-align: middle;
   border-radius: var(--radius-control);
@@ -525,8 +563,8 @@
 
 @media (pointer: fine) {
   .lookup-icon {
-    width: 2.25rem;
-    height: 2.25rem;
+    width: var(--target-fine);
+    height: var(--target-fine);
   }
 }
 
@@ -552,7 +590,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   color: var(--accent);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
@@ -565,7 +603,7 @@
 
 @media (pointer: fine) {
   .lookup-text {
-    min-height: 1.5rem;
+    min-height: var(--target-min);
   }
 }
 
@@ -596,8 +634,8 @@
   padding-top: var(--space-3);
   border-top: 1px solid var(--border);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -633,6 +671,91 @@
   white-space: nowrap;
 }
 
+/* The Links block (#606): one line per mode, under the caller. */
+.now-links-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: var(--space-4) 0 var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.now-links-head .now-earlier-title {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.now-links-head .more-link {
+  min-height: var(--target-min);
+  font-size: var(--text-sm);
+}
+
+.now-links-list {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+/* Tag and value side by side; the value moves under the tag when it has
+ * less than 9rem beside it (320 px, larger text: #606 line 24). */
+.now-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: 0.2rem 0;
+}
+
+.now-link dt {
+  flex: none;
+  max-width: 100%;
+}
+
+.now-link dd {
+  flex: 1 1 9rem;
+  min-width: 0;
+  margin: 0;
+}
+
+/* A chip here carries a state word or a reflector: it wraps, never cuts.
+ * The radius stays a pill on one line and rounds the corners on two. */
+.now-link .badge {
+  white-space: normal;
+  border-radius: 1em;
+}
+
+.now-link .badge-text {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+/* A number or reflector wraps whole; only a talkgroup name is cut, first. */
+.now-link-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.35em;
+  min-width: 0;
+}
+
+.now-link-tg {
+  display: inline-flex;
+  gap: 0.35em;
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.now-link-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .health-items {
   display: flex;
   flex-wrap: wrap;
@@ -658,7 +781,7 @@
 }
 
 .dashboard[data-device='phone'] .now .now-call {
-  font-size: 2.5rem;
+  font-size: var(--text-3xl);
   margin-top: var(--space-4);
 }
 
@@ -668,26 +791,29 @@
   margin-bottom: var(--space-3);
 }
 
+/* A faint baseline; quiet minutes draw nothing over it. A minute with calls
+ * is as tall as its calls (at least 40 %, inline) and stacked by mode,
+ * the most heard at the bottom (#130). */
 .heartbeat-bar {
   display: grid;
   grid-template-columns: repeat(60, 1fr);
   gap: 2px;
   height: 1.75rem;
-}
-
-.heartbeat-bar {
   align-items: end;
+  border-bottom: 1px solid var(--border);
 }
 
-/* Quiet minutes: a faint stub; minutes with calls: a full bar in the mode's hue. */
-.heartbeat-bar span {
-  height: 25%;
-  border-radius: 2px;
-  background: var(--border);
+.heartbeat-bar > span {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  height: 0;
+  overflow: hidden;
+  border-radius: 2px 2px 0 0;
 }
 
 .heartbeat-bar span[data-mode] {
-  height: 100%;
+  min-height: 2px;
   background: var(--hue, var(--mode-other));
   /* Striped for some modes (shell.css, #312). */
   mask-image: var(--mode-mask, none);
@@ -695,15 +821,14 @@
 
 /* A minute before the oldest call the page is sure of (#383): not known, so
  * not drawn as quiet. An empty full-height box, dashed. */
-.heartbeat-bar span[data-unknown] {
+.heartbeat-bar > span[data-unknown] {
   height: 100%;
-  background: none;
   border: 1px dashed var(--border-control);
+  border-radius: 2px;
 }
 
 /* A minute with only kerchunks (#178): still shown, but faded. */
-.heartbeat-bar span[data-mode][data-dim] {
-  height: 60%;
+.heartbeat-bar > span[data-dim] {
   opacity: 0.4;
 }
 
@@ -754,16 +879,76 @@
   border-top: 1px solid var(--border);
 }
 
+.call-row,
+.calls-head {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) 1.75rem 4.75rem 4rem;
+  grid-template-areas: 'time who badge mode dur';
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* Column heads (#130): in their columns' grid areas; the badge column has none. */
+.calls-head {
+  margin: 0 calc(-1 * var(--space-2));
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Only the call lists' heads (CallsHead) place their columns by data-col. */
+:is(.calls-head, .activity-head) > [data-col='time'] {
+  grid-area: time;
+}
+
+:is(.calls-head, .activity-head) > [data-col='who'] {
+  grid-area: who;
+}
+
+:is(.calls-head, .activity-head) > [data-col='mode'] {
+  grid-area: mode;
+}
+
+:is(.calls-head, .activity-head) > [data-col='to'] {
+  grid-area: to;
+}
+
+:is(.calls-head, .activity-head) > [data-col='src'] {
+  grid-area: src;
+}
+
+:is(.calls-head, .activity-head) > [data-col='dur'] {
+  grid-area: dur;
+  text-align: end;
+}
+
+.calls-head [data-col='to'],
+.calls-head [data-col='src'] {
+  display: none;
+}
+
+.calls-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A head wider than its numbers' column reaches left, into the gap. */
+.calls-head > [data-col='dur'] {
+  justify-self: end;
+  overflow: visible;
+}
+
+/* 40–44 px rows (#130): two lines, the callsign over the name and DMR ID. */
 .call-row {
   position: relative;
   width: 100%;
-  display: grid;
-  grid-template-columns: 4rem minmax(0, 1fr) 4.75rem 4rem;
-  grid-template-areas: 'time who mode dur';
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 2.75rem;
-  padding: 0.35rem var(--space-2);
+  min-height: var(--target-touch);
   margin: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -782,6 +967,12 @@
   }
 }
 
+/* Pressed (#130): the row answers a finger too. No chevron: six to eight of
+ * them would be a column of noise on a small card. */
+.call-row:active {
+  background: var(--hover);
+}
+
 .calls li[data-active] .call-row {
   background: var(--accent-bg);
 }
@@ -794,17 +985,20 @@
   text-overflow: ellipsis;
 }
 
-/* RF or Net: a small neutral chip (#178). */
-.src-chip {
-  display: inline-block;
+/* RF or Network: an icon, named in its tooltip and for screen readers (#130). */
+.src-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
   vertical-align: middle;
-  padding: 0 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  line-height: 1.5;
   color: var(--muted);
+}
+
+/* Identifiers and times in monospace (#130); words stay proportional. */
+.call-time,
+.call-dur,
+.call-id {
+  font-family: var(--font-mono);
 }
 
 .kerchunk-note {
@@ -813,12 +1007,13 @@
 }
 
 /* The 12-hour clock (display settings) needs a wider time column. */
-:root[data-clock='12h'] .call-row {
-  grid-template-columns: 5.5rem minmax(0, 1fr) 4.75rem 4rem;
+:root[data-clock='12h'] :is(.call-row, .calls-head) {
+  grid-template-columns: 5.5rem minmax(0, 1fr) 1.75rem 4.75rem 4rem;
 }
 
 .call-time {
   grid-area: time;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
@@ -832,19 +1027,40 @@
   white-space: nowrap;
 }
 
-.call-who .badge {
-  flex: none;
+/* The callsign has the first line to itself; the name and the DMR ID share
+ * the second (#130). */
+.call-who {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 0 var(--space-2);
+  line-height: 1.25;
 }
 
-/* Narrow (paged) cards: the end-state badge shrinks to its icon; the row's
- * label and the detail sheet still say it in words. */
-.pager .call-note,
-.pager .late-entry {
+.call-row .call-who > .callsign {
+  flex: 1 0 100%;
+}
+
+.call-who .caller-name {
+  font-size: var(--text-xs);
+}
+
+/* End states and late entry in a column of their own (#130), as icons: the
+ * tooltip, the row's label and the detail sheet say them in words. */
+.call-badges {
+  grid-area: badge;
+  display: flex;
+  gap: 0.2rem;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.call-badges .badge {
+  flex: none;
   padding: 0.2rem;
 }
 
-.pager .late-text,
-.pager .call-note-text {
+.call-badges .late-text,
+.call-badges .call-note-text {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -880,13 +1096,32 @@
 
 /* Wide card: show target and source columns too. */
 @media (min-width: 1280px) {
-  .grid .call-row {
-    grid-template-columns: 4.5rem minmax(9rem, 1.4fr) 5.5rem minmax(5rem, 1fr) 2.5rem 4.5rem;
-    grid-template-areas: 'time who mode to src dur';
+  .grid :is(.call-row, .calls-head) {
+    grid-template-columns: 4.5rem minmax(7rem, 1.4fr) 4.75rem 5.5rem minmax(4rem, 1fr) 3.5rem 4.5rem;
+    grid-template-areas: 'time who badge mode to src dur';
   }
 
-  :root[data-clock='12h'] .grid .call-row {
-    grid-template-columns: 6rem minmax(9rem, 1.4fr) 5.5rem minmax(5rem, 1fr) 2.5rem 4.5rem;
+  :root[data-clock='12h'] .grid :is(.call-row, .calls-head) {
+    grid-template-columns: 6rem minmax(7rem, 1.4fr) 4.75rem 5.5rem minmax(4rem, 1fr) 3.5rem 4.5rem;
+  }
+
+  /* Room for the words when a call has one badge. */
+  .grid .call-badges .badge:only-child {
+    padding: 0.12rem 0.55rem;
+  }
+
+  .grid .call-badges .badge:only-child :is(.late-text, .call-note-text) {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: hidden;
+    clip-path: none;
+    text-overflow: ellipsis;
+  }
+
+  .grid .calls-head [data-col='to'],
+  .grid .calls-head [data-col='src'] {
+    display: block;
   }
 
   .grid .call-to,
@@ -936,7 +1171,36 @@
 
 .spark-row .stat-label {
   display: block;
+}
+
+/* The latest reading and its unit, over the line (#130). */
+.spark-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
   margin-bottom: var(--space-1);
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-now[data-tone='warn'] {
+  color: var(--warn-fg);
+}
+
+.spark-high {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-strong);
+}
+
+.spark-range {
+  display: block;
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--muted);
 }
 
 .spark-row .sparkline {
@@ -968,7 +1232,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 0.5rem;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 
@@ -1035,6 +1299,32 @@
   font-size: var(--text-xs);
 }
 
+/* Program your radio (#439): the Radio card's button, and the sheet's long
+ * facts (a slot's talkgroups) on a row of their own. */
+.radio .program-open {
+  margin-block: var(--space-3);
+}
+
+.fact[data-wide] {
+  grid-column: 1 / -1;
+}
+
+/* *Copied.* level with the middle of Copy as text, not its top. */
+.program-actions {
+  align-items: center;
+}
+
+/* The copy fallback's text (copyText, About and Program your radio): in the
+ * page, out of sight. */
+.copy-buffer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
 /* --- System health: folded while healthy, first and highlighted when not --- */
 
 .grid .slot-health:has([data-degraded]) {
@@ -1062,18 +1352,69 @@
   min-width: 0;
 }
 
+/* An (i)'s tip opens right above the row that holds it (#572), so a
+ * hover-opened tip can be reached without leaving it (WCAG 1.4.13). */
+.display-settings .setting-label-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Beside a 44 px checkbox row the (i) is as tall as the row: no gap
+ * between it and the tip above. */
+.display-settings .setting-label-row:has(> .choice) > .toggletip {
+  align-self: stretch;
+}
+
+.display-settings .setting-label-row:has(> .choice) .toggletip-button {
+  height: auto;
+  margin-block: 0;
+}
+
+/* The first setting (Language) has no room above it: its tip opens below
+ * its name, over its first choices. */
+.display-settings > fieldset:first-of-type .toggletip-tip {
+  inset-block-start: 100%;
+  inset-block-end: auto;
+}
+
+.display-settings .setting > .setting-label-row {
+  margin-bottom: var(--space-1);
+}
+
+.display-settings .setting-label-row > label:not(.choice) {
+  margin-bottom: 0;
+}
+
+.display-settings .setting-group {
+  margin-top: var(--space-3);
+}
+
+.display-settings .setting-group > .setting-label-row {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
 .display-settings legend,
 .display-settings label:not(.choice) {
   display: block;
   margin-bottom: var(--space-1);
   padding: 0;
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
+}
+
+/* A legend shrinks to its text; full width, so a tip anchored to its
+ * row is as wide as the sheet. */
+.display-settings legend {
+  width: 100%;
 }
 
 .display-settings select {
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   padding: 0 var(--space-3);
   border: 1px solid var(--border-control);
   border-radius: var(--radius-control);
@@ -1101,7 +1442,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 2.75rem;
+  min-height: var(--target-touch);
   font-size: var(--text-sm);
   cursor: pointer;
 }
@@ -1109,7 +1450,7 @@
 .choice {
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .choice:has(input:checked) {

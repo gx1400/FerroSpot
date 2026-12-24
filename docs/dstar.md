@@ -76,6 +76,38 @@ stream: `from` is MYCALL with its suffix (`N0CALL/ID51`), `to` is URCALL
 the reflector it came from. With D-Star on, `D-Star` is in the station's
 `modes`.
 
+## Program your radio
+
+MMDVM-Host only takes a **DR** (repeater) call whose RPT1 is this hotspot,
+byte for byte. In the examples, `·` stands for a space.
+
+- **RPT1 (repeater):** the station callsign padded to 7 characters, then the
+  module letter (`[dstar] module`) as the 8th: `NZ0P···B` for NZ0P on
+  module B. `NZ0P··B·` (B in place 7) is another repeater to the hotspot.
+- **RPT2 (gateway):** the same callsign padded to 7, then `G`: `NZ0P···G`.
+- **Duplex:** a simplex hotspot is a repeater entry with DUP+ and offset
+  0.000 MHz (or simplex, if the radio allows it in DR mode).
+
+A header the hotspot ignores leaves no call in the last-heard list. MMDVM-Host
+logs only one of these lines, and FerroSpot keeps the newest for a notice on
+the dashboard's Now card with what the radio sent and what the hotspot
+needs (#633):
+
+```
+D-Star, received RF header for wrong repeater (NZ0P  B ) from NZ0P
+D-Star, non repeater RF header received from NZ0P
+```
+
+The first is a wrong RPT1; the second is a plain DV (simplex) call, not DR.
+It is `dstar_ignored` in the status snapshot and the stream's `modem` event:
+`{"kind": "wrong_repeater" | "not_repeater", "call", "rpt1", "at"}`, with
+`rpt1` exactly as received. A repeat of the same header within 2 minutes
+only moves `at`, without an event of its own. An RF call from that callsign
+that gets through clears it, and so does turning D-Star off. The station's
+callsign and module are `station.dstar` (`{"callsign", "module"}`) while
+D-Star is on. Both are on air already, so viewers who aren't signed in get
+them too.
+
 ## Registrations
 
 Nothing below is needed for XRF, DCS or XLX linking.

@@ -1,5 +1,6 @@
 //! Synthetic hotspot traffic: an endless, deterministic (seeded) stream of
-//! the JSON events MMDVM-Host and YSFGateway publish on MQTT.
+//! the JSON events MMDVM-Host and YSFGateway publish on MQTT, or with
+//! [`Variant::M17`] those of m17-gateway (`m17.rs`).
 //!
 //! Message shapes follow the pinned upstream sources and their `schema.json`
 //! files (checked by the conformance test). Callsigns and IDs are the usual
@@ -12,6 +13,8 @@
 use serde_json::{Value, json};
 
 use crate::capture::{Event, Record};
+
+mod m17;
 
 const MMDVM: &str = "mmdvm-host/json";
 const YSFGW: &str = "ysf-gateway/json";
@@ -46,6 +49,9 @@ pub enum Variant {
     /// Every few minutes the modem reports overflows, then stops answering
     /// for 20 s (`Modem` `open` false, then true again).
     ModemFault,
+    /// An M17-only radio (the SX1255 shield, decision 51): m17-gateway owns
+    /// it, so every call is an M17 call, with packets and positions.
+    M17,
 }
 
 /// Seconds between `DMRGateway`'s failed login reports.
@@ -188,6 +194,10 @@ impl Scenario {
     }
 
     fn startup(&mut self) {
+        if self.variant == Variant::M17 {
+            self.m17_startup();
+            return;
+        }
         self.push(0.0, MMDVM, json!({ "Modem": modem_info() }));
         self.push(
             0.1,
@@ -252,7 +262,7 @@ impl Scenario {
             return;
         }
         match self.variant {
-            Variant::Normal => {}
+            Variant::Normal | Variant::M17 => {}
             Variant::NetworkAuthFailure => {
                 self.login_failed(self.t);
                 self.t += 0.1;
@@ -301,11 +311,10 @@ impl Scenario {
                 "src_id": id, "src_info": call, "dst_id": dst,
                 "group": if private { "no" } else { "yes" }}})
         } else {
-            let reflector = if rf {
-                String::new()
-            } else {
-                self.ysf_link.to_owned()
-            };
+            // MMDVM-Host's `reflector` is the network packet's gateway field:
+            // the station that sent it (`WA4IRU` for WA4IRU's own gateway),
+            // not the linked reflector, as on the rigs (#554).
+            let reflector = if rf { String::new() } else { call.to_owned() };
             let ysf_mode = if self.rng.chance(0.7) {
                 "voice_dn"
             } else {
@@ -372,7 +381,11 @@ impl Iterator for Scenario {
             self.startup();
         }
         if self.pending.is_empty() {
-            self.call();
+            if self.variant == Variant::M17 {
+                self.m17_call();
+            } else {
+                self.call();
+            }
         }
         self.pending.pop_front()
     }
@@ -432,7 +445,7 @@ mod tests {
     }
 
     #[test]
-    fn network_ysf_calls_come_from_the_linked_reflector() {
+    fn network_ysf_calls_carry_the_sending_gateway_not_the_reflector() {
         for seed in [1, 2, 3] {
             let recs = generate(seed, 1800.0);
             let link = recs
@@ -451,7 +464,8 @@ mod tests {
                     && y["action"] == "start"
                     && y["source"] == "network"
                 {
-                    assert_eq!(y["reflector"], link, "seed {seed}");
+                    assert_eq!(y["reflector"], y["src_callsign"], "seed {seed}");
+                    assert_ne!(y["reflector"], link, "seed {seed}");
                 }
             }
         }

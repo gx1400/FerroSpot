@@ -1,0 +1,180 @@
+/* The simple view's hero (#36, docs/ux.md "Simple view"): plain content on
+ * the page surface, with no card, border, shadow or gradient. Its type and
+ * gaps are the --kiosk-* tokens, which scale with the container it is in
+ * and with the screen's height, so one hero serves a 7" 800 x 480 panel and
+ * a 1080p screen. */
+
+.simple-now {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--kiosk-space-sm);
+  /* A long press on a touch panel selects nothing. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.simple-now p,
+.simple-stats,
+.simple-stats dd {
+  margin: 0;
+}
+
+.simple-tags,
+.simple-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--kiosk-space);
+  font-size: var(--kiosk-sm);
+}
+
+/* The shared tags are sized in rem for the dashboard: here their type,
+ * marks and gaps follow the hero's. */
+.simple-now :is(.mode-tag, .dir-tag) {
+  font-size: inherit;
+}
+
+.simple-now :is(.mode-tag, .dir-tag, .src-icon) {
+  gap: var(--kiosk-space-sm);
+}
+
+.simple-now .dir-tag {
+  padding-inline: var(--kiosk-space-sm);
+}
+
+.simple-now .live-dot,
+.simple-now .mode-tag::before {
+  width: 0.55em;
+  height: 0.55em;
+}
+
+.simple-now .src-icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+.simple-call,
+.simple-name,
+.simple-to {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.simple-call {
+  font-family: var(--font-mono);
+  font-size: var(--kiosk-3xl);
+  font-weight: var(--weight-data);
+  line-height: var(--leading-tight);
+}
+
+.simple-name {
+  font-size: var(--kiosk-md);
+  color: var(--muted);
+}
+
+.simple-target {
+  display: flex;
+  align-items: center;
+  gap: var(--kiosk-space);
+  font-size: var(--kiosk-lg);
+}
+
+.simple-target .src-icon {
+  flex: none;
+  font-size: var(--kiosk-md);
+}
+
+.simple-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--kiosk-space-sm) var(--kiosk-space-lg);
+  padding-block-start: var(--kiosk-space-sm);
+}
+
+.simple-stat dt {
+  font-size: var(--kiosk-xs);
+  color: var(--muted);
+}
+
+.simple-stat dd {
+  font-size: var(--kiosk-xl);
+  font-weight: var(--weight-strong);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--leading-tight);
+}
+
+/* Words in place of the timer once contact is lost: smaller, so they fit. */
+.simple-stat[data-stopped] dd {
+  font-size: var(--kiosk-md);
+  line-height: var(--leading-snug);
+}
+
+/* Idle: the last caller, muted (4.5:1 on the page in both themes,
+ * contrast.ts) and still the largest text on the screen. */
+.simple-eyebrow {
+  font-size: var(--kiosk-sm);
+  color: var(--muted);
+}
+
+.simple-now[data-state='idle'] .simple-call {
+  font-size: var(--kiosk-2xl);
+  color: var(--muted);
+}
+
+.simple-last {
+  font-size: var(--kiosk-md);
+  color: var(--muted);
+}
+
+.simple-now:is([data-state='loading'], [data-state='empty']) {
+  align-items: center;
+}
+
+.simple-note {
+  font-size: var(--kiosk-xl);
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .simple-now[data-live] .live-dot {
+    animation: live-pulse var(--motion-loop) ease-in-out infinite;
+  }
+}
+
+/* A tall screen gives the hero the full width: its type goes a step up. */
+@media (max-aspect-ratio: 99/100) {
+  .simple-call {
+    font-size: var(--kiosk-3xl-tall);
+  }
+
+  .simple-now[data-state='idle'] .simple-call {
+    font-size: var(--kiosk-3xl);
+  }
+
+  .simple-tags,
+  .simple-meta,
+  .simple-eyebrow {
+    font-size: var(--kiosk-md);
+  }
+
+  .simple-name,
+  .simple-last,
+  .simple-target .src-icon {
+    font-size: var(--kiosk-lg);
+  }
+
+  .simple-target {
+    font-size: var(--kiosk-xl);
+  }
+
+  .simple-stat dd {
+    font-size: var(--kiosk-2xl);
+  }
+
+  .simple-stat dt {
+    font-size: var(--kiosk-sm);
+  }
+}

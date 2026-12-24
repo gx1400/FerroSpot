@@ -217,6 +217,7 @@ function start() {
       if (prev.stream !== 'open' || prev.snapshot !== next || prev.unreadable) {
         const feed: Feed = { stream: 'open', snapshot: next }
         if (prev.history) feed.history = prev.history
+        if (prev.minutes) feed.minutes = prev.minutes
         set({ feed, link })
       } else {
         set({ link })
@@ -224,7 +225,11 @@ function start() {
       armWatchdog()
       update()
     },
-    history: (calls) => set({ feed: { ...store.get().feed, history: calls } }),
+    history: (calls, minutes) => {
+      const feed: Feed = { ...store.get().feed, history: calls }
+      if (minutes) feed.minutes = { at: Date.now(), minutes }
+      set({ feed })
+    },
     health: (h) => setQueryData(HEALTH_KEY, h),
     config: (c) => setQueryData(CONFIG_STATUS_KEY, c),
     // Restarts change the run state at once; the next `service` check is up

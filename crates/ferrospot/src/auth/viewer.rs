@@ -3,10 +3,12 @@
 //!
 //! The status snapshot keeps calls, modes, frequencies, network names and
 //! their login states, but loses where things are: the modem's device path,
-//! bus or UDP port and address, and each DMR network's master address and
-//! port (a private master's LAN address, for instance), and the check of the
-//! station's IDs against `RadioID` (#441), which says which settings have a
-//! mistake, as the config status does. The typed stream
+//! bus, SPI device or UDP port and address, and each DMR network's master
+//! address and port (a private master's LAN address, for instance), and the
+//! check of the station's IDs against `RadioID` (#441), which says which
+//! settings have a mistake, as the config status does. The YSF and M17
+//! reflector links name only the reflector (and M17's module), so they stay.
+//! The typed stream
 //! loses its `config` (which settings have mistakes), `apply` (what was
 //! changed) and `log` events, and its `gps` event and snapshot part carry
 //! the position only as precisely as `[gps] location_precision` allows.
@@ -146,6 +148,24 @@ mod tests {
         let mut odd = json!({ "modem": 5, "station": "x" });
         redact_status(&mut odd);
         assert_eq!(odd, json!({ "modem": 5, "station": "x" }));
+    }
+
+    #[test]
+    fn an_m17_hotspot_loses_the_spi_device_and_keeps_its_reflector() {
+        // m17-gateway's link names a reflector and module, never an address
+        // or port (#275), so a viewer sees it whole, as YSFGateway's.
+        let link = json!({ "action": "linking", "reason": "established", "reflector": "M17-M17", "module": "C", "since": "t" });
+        let mut v = json!({
+            "modem": { "firmware": "SX1255", "connection": "spi", "port": "/dev/spidev0.0" },
+            "m17_gateway": link,
+        });
+        redact_status(&mut v);
+        assert_eq!(
+            v,
+            json!({ "modem": { "firmware": "SX1255", "connection": "spi" }, "m17_gateway": link })
+        );
+        let event = json!({ "ysf_link": null, "dmr_networks": {}, "ysf_gateway": null, "m17_gateway": link }).to_string();
+        assert_eq!(event_data(Kind::Link, &event), Some(event));
     }
 
     #[test]

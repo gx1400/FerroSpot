@@ -58,6 +58,10 @@ tester.run('ferrospot/no-literal-strings', rule, {
       code: "const a = <b aria-label={'Close'} title={`Show ${x}`} aria-description={x ? 'More' : y} />",
       errors: [{ messageId: 'attribute' }, { messageId: 'attribute' }, { messageId: 'attribute' }],
     },
+    // The setting components' text props (#572).
+    { filename: NEW, code: 'const a = <Choice legend="Theme" />', errors: [{ messageId: 'attribute', data: { name: 'legend' } }] },
+    { filename: NEW, code: "const a = <Choice hint={'Kept here'} />", errors: [{ messageId: 'attribute', data: { name: 'hint' } }] },
+    { filename: NEW, code: 'const a = <Choice tip={`At most ${n}`} />', errors: [{ messageId: 'attribute', data: { name: 'tip' } }] },
     // translate="no" on a sibling doesn't cover the text.
     { filename: NEW, code: '<p><span translate="no">NZ0P</span> is on air</p>', errors: [{ messageId: 'text' }] },
     { filename: NEW, code: '<p translate="yes">Hi</p>', errors: [{ messageId: 'text' }] },

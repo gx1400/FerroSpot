@@ -27,6 +27,13 @@ account. The API never returns stored secrets.
 Please report vulnerabilities privately via GitHub's "Report a vulnerability"
 (Security → Advisories) on this repository rather than in a public issue.
 
+Hardening, crash and denial-of-service findings may go in a public issue
+without step-by-step exploit detail. Anything that gives access without
+signing in, discloses a stored secret or changes what the station transmits
+is handled in a private advisory until it is fixed (decision 100). The threat
+model and the security requirements are in
+[`docs/security.md`](docs/security.md).
+
 ## Listening beyond loopback
 
 Before the admin account exists, the server refuses an `FSP_LISTEN` address

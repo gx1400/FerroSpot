@@ -1,0 +1,44 @@
+/* The visible-space call field (#637 lines 1–7): 8 mono cells that never
+ * wrap or trim, each space drawn as a dot over a real space. The row may
+ * wrap, so a long Copy status goes under it instead of squeezing the cells;
+ * the cells themselves are one unshrinking item. */
+.dsf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.call-field,
+.call-copy {
+  flex-shrink: 0;
+}
+
+.call-field {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+  letter-spacing: 0.08em;
+}
+
+.call-space {
+  position: relative;
+}
+
+/* Generated content isn't copied, so a hand copy gets the real space. The
+ * dot is the text colour, so it keeps the text's contrast and shows in
+ * forced colours too. */
+.call-space::after {
+  content: '\00b7';
+  position: absolute;
+  inset: 0;
+  text-align: center;
+}
+
+.call-spelled {
+  display: block;
+}
+
+.call-copy {
+  min-width: var(--target-touch);
+}

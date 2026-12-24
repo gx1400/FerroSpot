@@ -5,12 +5,13 @@ import Icon from '../../icons.tsx'
 import { DEMO_MARKER } from '../install.ts'
 import type { Field } from './hooks.tsx'
 
-/** The visible "Prototype" marker every prototype page carries. */
-export function ProtoFlag({ children }: { children?: ReactNode }) {
+/** The visible "Prototype" marker every prototype page carries: only the
+ * tag, beside the page heading. That the data is simulated and nothing is
+ * saved is the demo banner's to say, once (#130). */
+export function ProtoFlag() {
   return (
     <p className="proto-flag" data-marker={DEMO_MARKER}>
       <span className="proto-tag">Prototype</span>
-      <span>{children ?? 'A clickable mock on simulated data. Nothing is saved.'}</span>
     </p>
   )
 }
