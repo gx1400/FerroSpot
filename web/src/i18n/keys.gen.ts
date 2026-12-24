@@ -16,6 +16,16 @@ export interface Messages {
   'activity.summary': { filtered: string | number; total: number; shown: number; window: string | number; folded: string | number; stations: number; hidden: number }
   'announce.call': { more: number; callsign: string | number; mode: string | number; target: string | number }
   'announce.callNoTarget': { more: number; callsign: string | number; mode: string | number }
+  'aprs.settings.beacon': Record<never, never>
+  'aprs.settings.beaconTip': Record<never, never>
+  'aprs.settings.enabled': Record<never, never>
+  'aprs.settings.intro': Record<never, never>
+  'aprs.settings.passcode': Record<never, never>
+  'aprs.settings.passcodeHelp': Record<never, never>
+  'aprs.settings.port': Record<never, never>
+  'aprs.settings.server': Record<never, never>
+  'aprs.settings.ssid': Record<never, never>
+  'aprs.settings.ssidHelp': Record<never, never>
   'auth.field.password': Record<never, never>
   'auth.field.passwordAgain': Record<never, never>
   'auth.field.passwordHint': { min: number }
@@ -702,6 +712,8 @@ export interface Messages {
   'settings.networks.ysfTitle': Record<never, never>
   'settings.page.advanced': Record<never, never>
   'settings.page.advancedSummary': Record<never, never>
+  'settings.page.aprs': Record<never, never>
+  'settings.page.aprsSummary': Record<never, never>
   'settings.page.gps': Record<never, never>
   'settings.page.gpsSummary': Record<never, never>
   'settings.page.hostfiles': Record<never, never>

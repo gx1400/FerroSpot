@@ -111,7 +111,7 @@ describe('the demo config API', () => {
   })
 
   it('never shows the APRS-IS passcode back, and keeps it behind the placeholder (#236)', async () => {
-    const aprs = (passcode: string) => `${DEMO_CONFIG}\n[aprs]\nenabled = true\npasscode = "${passcode}"\n`
+    const aprs = (passcode: string) => DEMO_CONFIG.replace('[aprs]\nenabled = false', `[aprs]\nenabled = true\npasscode = "${passcode}"`)
     await demoConfigResponse('PUT', url('/api/v1/config'), aprs('13023'))
     const text = await (await demoConfigResponse('GET', url('/api/v1/config'), undefined))!.text()
     expect(text).toContain('passcode = "********"')

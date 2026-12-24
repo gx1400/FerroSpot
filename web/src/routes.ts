@@ -54,6 +54,7 @@ export const SETTINGS_PAGES: readonly { page: string; title: string; summary: st
   { page: 'advanced', title: 'Advanced', summary: 'The raw configuration as TOML.' },
   { page: 'security', title: 'Security', summary: 'Who may look at the dashboard without signing in.' },
   { page: 'gps', title: 'GPS', summary: 'Position and clock check from a gpsd server, and the Satellites card.' },
+  { page: 'aprs', title: 'APRS', summary: 'A beacon for this hotspot on the public APRS-IS network.' },
 ]
 
 /** Settings pages that are built, not placeholders or demo prototypes: the
@@ -68,6 +69,7 @@ export const BUILT_SETTINGS: ReadonlySet<string> = new Set([
   'screen',
   'security',
   'gps',
+  'aprs',
 ])
 
 /** The public demo build (`vite build --mode demo`). The e2e suite reads

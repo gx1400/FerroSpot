@@ -938,3 +938,14 @@ build of this branch, Playwright 1.66 (Chromium, the pinned image,
 height: `system-desktop`, `system-mobile` (dark) and their `-light`. System
 now ends with the *Station setup* card (*Run setup again*); the demo banner
 is main's shorter one.
+
+New for #236 part 2c (Settings › APRS) on 2026-12-23: demo build of this
+branch, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, signed in, 1280×800 and 390×844
+(touch) at 2×: `settings-aprs-desktop`, `settings-aprs-mobile` and their
+`-dark`. *Connect to APRS-IS* and *Send a station beacon* are switched on in
+the draft, with a made-up passcode and SSID 10, so the review bar says
+*4 changes*. axe (WCAG 2.x A/AA plus `target-size`) found nothing with the
+section closed or open, in either theme. The other desktop settings shots
+still show the settings list without its new last row, *APRS*: they weren't
+re-taken, as nothing else on them changed.

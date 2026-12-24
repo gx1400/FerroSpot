@@ -61,6 +61,11 @@ enabled = true
 host = "gpsd.local"
 port = 2947
 sky_card = true
+
+[aprs]
+enabled = false
+server = "rotate.aprs2.net"
+port = 14580
 `
 
 /** The secrets the server never sends back (`writeOnly` in the schema). */

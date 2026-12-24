@@ -9,9 +9,7 @@ The work comes in three parts:
 | Part | What | State |
 |---|---|---|
 | 1 | The client: login, server filter, keepalive, reconnect, and the `[aprs]` section that starts it | this page |
-| 2a | The passcode as a write-only secret, and nothing sent after a login the server didn't verify | this page |
-| 2b | The station beacon | this page |
-| 2c | Settings › APRS | planned |
+| 2 | The passcode as a write-only secret, the station beacon, and Settings › APRS | this page |
 | 3 | Relaying DMR and YSF positions, per mode, with per-station rate limits and a privacy note | planned |
 
 Without a passcode the client logs in **receive-only** (`pass -1`) and sends nothing but its login line and keepalive comments. Any packet handed to it is dropped. The same holds when the server answers that it did not verify the login.
@@ -36,9 +34,9 @@ ssid = ""                     # "10" sends as N0CALL-10
 - `tls`: TLS checked against the system's CA certificates. The public pool's port 14580 is plain TCP, so leave it off there.
 - `filter`: the server filter sent at login (what the server sends back to you), printable ASCII, at most 256 bytes. Empty sends no filter.
 
-- `passcode`: the APRS-IS passcode that goes with `[station] callsign`, a number from 0 to 32767. FerroSpot stores what you enter and doesn't work it out for you. It is a secret (decision 36): the API, the TOML editor, exports and the preview's diff show `********` in its place, it is in no rendered INI file and in no log line.
+- `passcode`: the APRS-IS passcode that goes with `[station] callsign`, a number from 0 to 32767. FerroSpot stores what you enter and doesn't work it out for you. It is a secret (decision 36): the API, the settings pages, exports and the preview's diff show `********` in its place, it is in no rendered INI file and in no log line.
 
-The login uses `[station] callsign`. `[aprs]` isn't on a settings page yet: edit it in the TOML editor. An apply takes effect at once and restarts no service: the client drops its connection and logs in again with the new settings, or stops when `enabled` goes off.
+The login uses `[station] callsign`. **Settings → APRS** has the switch, the passcode, the beacon, the server and the port; `tls` and `filter` are in the TOML editor. An apply takes effect at once and restarts no service: the client drops its connection and logs in again with the new settings, or stops when `enabled` goes off.
 
 ## The station beacon
 

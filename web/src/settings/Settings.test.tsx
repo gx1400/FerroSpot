@@ -631,7 +631,7 @@ describe('every settings page in the shell (#429)', () => {
     const titles = within(nav)
       .getAllByRole('link')
       .map((a) => a.querySelector('strong')!.textContent)
-    expect(titles).toEqual(['Station', 'Radio', 'Modes', 'Network logins', 'MQTT', 'Host files', 'Screen', 'Security', 'GPS'])
+    expect(titles).toEqual(['Station', 'Radio', 'Modes', 'Network logins', 'MQTT', 'Host files', 'Screen', 'Security', 'GPS', 'APRS'])
     expect(document.body.textContent).not.toMatch(/not built yet|Prototype/i)
     cleanup()
     for (const page of ['profiles', 'advanced']) {

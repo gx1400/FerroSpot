@@ -132,6 +132,7 @@ const on = (path: string) => (doc: Doc) => {
   for (const seg of path.split('.')) cur = isTable(cur) ? cur[seg] : undefined
   return cur === true
 }
+const beaconOn = (doc: Doc) => on('aprs.enabled')(doc) && on('aprs.beacon.enabled')(doc)
 const beaconsTimed = (doc: Doc) =>
   isTable(doc.dmr) && isTable(doc.dmr.beacons) && doc.dmr.beacons.mode === 'timed'
 
@@ -475,6 +476,23 @@ export const PAGES: readonly PageSpec[] = [
       },
     ],
   },
+  {
+    // #236: one opt-in section. The filter and TLS stay in the TOML editor.
+    page: 'aprs',
+    sections: [
+      {
+        intro: 'aprs.settings.intro',
+        fields: [
+          { path: 'aprs.enabled', label: 'aprs.settings.enabled' },
+          { path: 'aprs.passcode', label: 'aprs.settings.passcode', help: 'aprs.settings.passcodeHelp', mono: true, autoComplete: 'off', when: on('aprs.enabled') },
+          { path: 'aprs.beacon.enabled', label: 'aprs.settings.beacon', tip: 'aprs.settings.beaconTip', when: on('aprs.enabled') },
+          { path: 'aprs.beacon.ssid', label: 'aprs.settings.ssid', help: 'aprs.settings.ssidHelp', mono: true, autoComplete: 'off', when: beaconOn },
+          { path: 'aprs.server', label: 'aprs.settings.server', mono: true, autoComplete: 'off', when: on('aprs.enabled') },
+          { path: 'aprs.port', label: 'aprs.settings.port', when: on('aprs.enabled') },
+        ],
+      },
+    ],
+  },
 ]
 
 /** Every settings page's name and one-line summary in the catalogue, in
@@ -492,6 +510,7 @@ export const PAGE_WORDS: Readonly<Record<string, { title: Key; summary: Key }>> 
   advanced: { title: 'settings.page.advanced', summary: 'settings.page.advancedSummary' },
   security: { title: 'settings.page.security', summary: 'settings.page.securitySummary' },
   gps: { title: 'settings.page.gps', summary: 'settings.page.gpsSummary' },
+  aprs: { title: 'settings.page.aprs', summary: 'settings.page.aprsSummary' },
 }
 
 /** Settings pages built on this engine (routes.ts). */

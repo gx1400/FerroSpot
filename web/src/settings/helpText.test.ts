@@ -173,6 +173,32 @@ describe('Screen (UI criterion 6, #570)', () => {
   })
 })
 
+describe('APRS (#236: one opt-in section, short static lines)', () => {
+  it('shows only the switch until APRS-IS is on, and the SSID only with the beacon', () => {
+    const spec = pageSpec('aprs')!
+    expect(spec.sections).toHaveLength(1)
+    const [section] = spec.sections
+    const fields = 'fields' in section! ? section.fields : []
+    const visible = (doc: Parameters<NonNullable<(typeof fields)[number]['when']>>[0]) => fields.filter((f) => !f.when || f.when(doc)).map((f) => f.path)
+    expect(visible({})).toEqual(['aprs.enabled'])
+    expect(visible({ aprs: { enabled: true } })).toEqual(['aprs.enabled', 'aprs.passcode', 'aprs.beacon.enabled', 'aprs.server', 'aprs.port'])
+    expect(visible({ aprs: { enabled: true, beacon: { enabled: true } } })).toContain('aprs.beacon.ssid')
+    expect(visible({ aprs: { enabled: false, beacon: { enabled: true } } })).toEqual(['aprs.enabled'])
+  })
+
+  it('says that APRS-IS is public, and keeps the beacon details behind the (i)', () => {
+    const [section] = pageSpec('aprs')!.sections
+    expect('intro' in section! && t(section.intro!)).toBe('APRS-IS is public, and sites such as aprs.fi keep what it carries.')
+    expect(shown('aprs', 'aprs.passcode')).toEqual({ label: 'Passcode', help: 'The APRS-IS passcode for your callsign. Without one, nothing is sent.', tip: null })
+    expect(shown('aprs', 'aprs.beacon.enabled')).toEqual({
+      label: 'Send a station beacon',
+      help: null,
+      tip: "This hotspot's position, frequency, offset and modes, every 30 minutes. The position is only as exact as Position shown to visitors (Settings → GPS) allows.",
+    })
+    expect(shown('aprs', 'aprs.beacon.ssid').help).toBe('10 sends as your callsign with -10. Empty sends the callsign alone.')
+  })
+})
+
 describe('GPS (UI criterion 7, #570)', () => {
   it('has exactly the lines and tips of the criteria', () => {
     const [server] = pageSpec('gps')!.sections

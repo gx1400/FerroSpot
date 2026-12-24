@@ -54,6 +54,7 @@ describe('routes (docs/ux.md page map)', () => {
       'advanced',
       'security',
       'gps',
+      'aprs',
     ])
     const demo = routeTable(true)
     expect(new Set(demo.map((r) => r.id)).size).toBe(demo.length)
