@@ -42,6 +42,31 @@ describe('the config API', () => {
     await expect(getConfig(BASE)).rejects.toThrow(/^That is more than the hotspot accepts in one go\. Remove/)
   })
 
+  it('reads the DMR ID fix of a refusal, and sends it only when asked (#490)', async () => {
+    const fix = { field: 'station.dmr_id', old: 123456701, station_id: 1234567, essid: 1, network: 0, network_name: 'BM' }
+    const refused = { valid: false, errors: [{ path: 'station.dmr_id', kind: 'invalid_value', message: 'm' }], more: 0 }
+    answer(reply({ ...refused, fix }, 422))
+    expect((await validate(BASE, 'x')).fix).toEqual({ old: 123456701, station_id: 1234567, essid: 1, network: 0, network_name: 'BM' })
+    expect(await preview(BASE, 'x')).toHaveProperty('fix.station_id', 1234567)
+    expect(await apply(BASE, 'x', 'now')).toHaveProperty('fix.essid', 1)
+    // A fix the page can't read is left out; the mistakes still stand.
+    answer(reply({ ...refused, fix: { old: 'x' } }, 422))
+    const v = await validate(BASE, 'x')
+    expect(v.fix).toBeUndefined()
+    expect(v.errors).toHaveLength(1)
+    answer(reply({ valid: true, errors: [], warnings: [] }))
+    await validate(BASE, 'x', undefined, true)
+    await validate(BASE, 'x')
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/v1/config/validate?fix=dmr_id', '/api/v1/config/validate'])
+    answer(reply({ changes: [], more: 0, restarts: [] }))
+    await preview(BASE, 'x', undefined, true)
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/config/preview?fix=dmr_id')
+    answer(reply({ report: { restarted: [], restart_errors: [] } }))
+    await apply(BASE, 'x', 'idle', undefined, true)
+    await apply(BASE, 'x', 'now')
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/v1/config?when=idle&fix=dmr_id', '/api/v1/config?when=now'])
+  })
+
   it('reads the schema, and refuses something else', async () => {
     answer(reply({ properties: {} }))
     expect(await getSchema(BASE)).toEqual({ properties: {} })

@@ -613,6 +613,25 @@ export interface Messages {
   'settings.cwId.interval': Record<never, never>
   'settings.cwId.intro': Record<never, never>
   'settings.cwId.title': Record<never, never>
+  'settings.dmrFix.caption': Record<never, never>
+  'settings.dmrFix.colBackup': Record<never, never>
+  'settings.dmrFix.colDraft': Record<never, never>
+  'settings.dmrFix.colSetting': Record<never, never>
+  'settings.dmrFix.colSuggested': Record<never, never>
+  'settings.dmrFix.done': { station: string | number; network: string | number; login: string | number }
+  'settings.dmrFix.keep': Record<never, never>
+  'settings.dmrFix.keepBackup': { current: string | number; currentLogin: string | number; value: string | number }
+  'settings.dmrFix.keepBackupEmpty': Record<never, never>
+  'settings.dmrFix.keepDraft': { value: string | number }
+  'settings.dmrFix.legendBackup': { value: string | number }
+  'settings.dmrFix.legendDraft': { value: string | number }
+  'settings.dmrFix.notSet': Record<never, never>
+  'settings.dmrFix.note': { station: string | number; suffix: string | number }
+  'settings.dmrFix.onAir': { network: string | number }
+  'settings.dmrFix.rowLogin': { network: string | number }
+  'settings.dmrFix.rowStation': Record<never, never>
+  'settings.dmrFix.use': Record<never, never>
+  'settings.dmrFix.useHelp': { station: string | number; login: string | number }
   'settings.elsewhere.item': { setting: string | number; problem: string | number }
   'settings.elsewhere.open': { page: string | number }
   'settings.elsewhere.title': Record<never, never>

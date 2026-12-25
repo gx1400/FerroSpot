@@ -2,6 +2,7 @@
 // the checks the browser can make before asking the hotspot, and the
 // mapping of the hotspot's diagnostics onto fields.
 import type { ConfigDiagnostic } from '../api.ts'
+import type { DmrFix } from './api.ts'
 import { t } from '../i18n/index.ts'
 import { parsePath, pathText, type Path, type Setting } from './schema.ts'
 import { isTable, type Doc, type Value } from './toml.ts'
@@ -165,4 +166,14 @@ export function errorsAt(map: Map<string, ConfigDiagnostic[]>, path: Path): Conf
 export function shownOn(errorPath: string, fields: readonly string[], tables: readonly string[]): boolean {
   const p = pathText(parsePath(errorPath))
   return fields.includes(p) || tables.some((t) => p === t || p.startsWith(`${t}.`) || p.startsWith(`${t}[`))
+}
+
+/** `doc` with the DMR ID fix made, as the hotspot makes it (#490,
+ * `dmr_id::with_fix`): the station ID, and the network's suffix in place of
+ * a login ID that was the old station ID. */
+export function withDmrFix(doc: Doc, fix: DmrFix): Doc {
+  const net = ['dmr', 'networks', fix.network]
+  let out = setIn(doc, ['station', 'dmr_id'], fix.station_id)
+  if (getIn(out, [...net, 'id']) === fix.old) out = setIn(out, [...net, 'id'], undefined)
+  return setIn(out, [...net, 'essid'], fix.essid)
 }

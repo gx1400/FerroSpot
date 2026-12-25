@@ -99,6 +99,7 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
   const dflt = m.default !== undefined ? `${id}-default` : undefined
   const Warning = spec.warning
   const warn = Warning && `${id}-warn`
+  const After = spec.after
   const describedBy = [unit, hint, tipLine, warned, warn, was, dflt, err].filter(Boolean).join(' ') || undefined
   const props: ControlProps = { id, spec, path, setting, value, describedBy, invalid: shown.length > 0, onLeave: () => setLeft(true), editor }
   let control: ReactNode
@@ -178,6 +179,7 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
           <span>{shown.join(' ')}</span>
         </span>
       )}
+      {After && <After editor={editor} />}
     </div>
   )
 }

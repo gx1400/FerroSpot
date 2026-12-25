@@ -331,9 +331,13 @@ export function applyText(a: ApplyState): string | undefined {
       return t('settings.apply.applying')
     case 'waiting':
       return a.busy.length ? t('settings.apply.waitingFor', { modes: list(a.busy) }) : t('settings.apply.waiting')
-    case 'done':
-      if (a.restartFailed > 0) return t('settings.apply.doneRestartFailed', { count: a.restartFailed })
-      return a.restarted.length ? t('settings.apply.doneRestarted', { services: list(a.restarted.map(serviceName)) }) : t('settings.apply.done')
+    case 'done': {
+      // A confirmed DMR ID fix is named first (#490, UI criteria line 10).
+      const f = a.fixed
+      const fixed = f ? `${t('settings.dmrFix.done', { station: String(f.station_id), network: f.network_name, login: String(f.station_id * 100 + f.essid) })} ` : ''
+      if (a.restartFailed > 0) return fixed + t('settings.apply.doneRestartFailed', { count: a.restartFailed })
+      return fixed + (a.restarted.length ? t('settings.apply.doneRestarted', { services: list(a.restarted.map(serviceName)) }) : t('settings.apply.done'))
+    }
     case 'busy':
       return t('settings.apply.stillBusy', { modes: list(a.busy) })
     case 'error':

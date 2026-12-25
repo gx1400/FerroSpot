@@ -14,6 +14,7 @@ import Sheet from '../Sheet.tsx'
 import ToneIcon from '../ToneIcon.tsx'
 import { tRich } from '../i18n/rich.tsx'
 import type { Change, Preview } from './api.ts'
+import { withDmrFix } from './model.ts'
 import { PAGE_WORDS } from './pages.ts'
 import { applyEditor, cancelApply, discard, isDirty, undoDiscard, type Editor } from './store.ts'
 import type { Doc } from './toml.ts'
@@ -125,6 +126,8 @@ export function ReviewBody({
 }) {
   const p = editor.preview
   const a = editor.apply
+  // The preview is of the draft with the chosen DMR ID fix (#490).
+  const draft = editor.useFix && editor.dmrFix ? withDmrFix(editor.draft, editor.dmrFix) : editor.draft
   const busy = p?.busy ?? []
   const working = a.state === 'applying' || a.state === 'waiting'
   const done = a.state === 'done'
@@ -133,7 +136,7 @@ export function ReviewBody({
       {p && !done && (
         <>
           <h3>{t('settings.review.changesTitle')}</h3>
-          <Changes preview={p} saved={editor.saved} draft={editor.draft} onEdit={onEdit} />
+          <Changes preview={p} saved={editor.saved} draft={draft} onEdit={onEdit} />
           <h3>{t('settings.review.restartsTitle')}</h3>
           <p>{restartText(p.restarts, editor.saved)}</p>
           {busy.length > 0 && !working && (

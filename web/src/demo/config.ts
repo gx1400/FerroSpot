@@ -9,7 +9,8 @@ import bandPlan from '../fixtures/band-plan.json'
 import type { ListLine } from '../api.ts'
 import { checkLines } from '../settings/hostfiles/own.ts'
 import { bandProblems, decodeBandPlan, isRegion, standardRx } from '../settings/radio/bandPlan.ts'
-import { dropSecrets, PLACEHOLDER } from '../settings/model.ts'
+import type { DmrFix } from '../settings/api.ts'
+import { dropSecrets, PLACEHOLDER, withDmrFix } from '../settings/model.ts'
 import { pathText } from '../settings/schema.ts'
 import { isTable, parseToml, stringifyToml, type Doc, type Value } from '../settings/toml.ts'
 import { snapshotAt } from './scenario.ts'
@@ -326,6 +327,21 @@ export const DEMO_IDLE_BOUND_MS = 60_000
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+/** The DMR ID fix for `doc`, as `dmr_id::proposal` gives it: a 9-digit
+ * station ID that doesn't end in 00, one BrandMeister network that can take
+ * the suffix, and a config that is then valid. */
+export function demoDmrFix(doc: Doc): DmrFix | undefined {
+  const old = isTable(doc.station) ? doc.station.dmr_id : undefined
+  if (typeof old !== 'number' || old < 100_000_000 || old > 999_999_999 || old % 100 === 0) return undefined
+  const nets = isTable(doc.dmr) && Array.isArray(doc.dmr.networks) ? doc.dmr.networks : []
+  const takers = nets.flatMap((n, network) => (isTable(n) && /brandmeister/i.test(String(n.address)) && (n.id === undefined || n.id === old) ? [{ n, network }] : []))
+  const essid = old % 100
+  const [one] = takers
+  if (takers.length !== 1 || (one!.n.essid !== undefined && one!.n.essid !== essid)) return undefined
+  const fix = { old, station_id: Math.floor(old / 100), essid, network: one!.network, network_name: String(one!.n.name) }
+  return demoCheck(withDmrFix(doc, fix)).length === 0 ? fix : undefined
+}
+
 /** The answer to a config request, or `undefined` for any other path. */
 export async function demoConfigResponse(
   method: string,
@@ -350,8 +366,13 @@ export async function demoConfigResponse(
   } catch (err) {
     return json({ valid: false, errors: [{ path: '', kind: 'syntax', message: String(err) }], more: 0 }, 422)
   }
+  // A station ID that is a BrandMeister login ID gets the fix proposed, and
+  // `?fix=dmr_id` makes it, as the hotspot does (#490, `dmr_id.rs`).
+  const fix = demoDmrFix(doc)
+  const fixed = !!fix && url.searchParams.get('fix') === 'dmr_id'
+  if (fixed) doc = withDmrFix(doc, fix)
   const errors = demoCheck(doc)
-  if (errors.length) return json({ valid: false, errors, more: 0 }, 422)
+  if (errors.length) return json({ valid: false, errors, more: 0, ...(fix && !fixed && { fix }) }, 422)
   if (path === '/api/v1/config/validate') return json({ valid: true, errors: [], warnings: [] })
   if (path === '/api/v1/config/preview') return json(demoPreview(doc, now()))
   if (m === 'PUT' && path === '/api/v1/config') {

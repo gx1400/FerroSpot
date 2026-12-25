@@ -50,11 +50,30 @@ export interface Preview {
   busy: string[]
 }
 
-/** A draft the hotspot refused: its mistakes, and how many more. */
+/** The fix the hotspot proposes for a station ID that is a BrandMeister
+ * login ID (#490, decision 97): the station ID becomes `station_id`, and
+ * network `network` logs in with the suffix `essid` instead (its `id`, when
+ * it is `old`, goes). Made only when the draft is sent with `?fix=dmr_id`. */
+export interface DmrFix {
+  old: number
+  station_id: number
+  essid: number
+  network: number
+  network_name: string
+}
+
+const fixDecoder = object<DmrFix>({ old: count, station_id: count, essid: count, network: count, network_name: text(64) })
+
+/** A draft the hotspot refused: its mistakes, and how many more; `fix`
+ * when it proposes one. */
 export interface Refusal {
   errors: ConfigDiagnostic[]
   more: number
+  fix?: DmrFix
 }
+
+/** `?fix=dmr_id`, or `&` after a query: the user chose the fix (#490). */
+const fixQuery = (fix: boolean | undefined, after = '?') => (fix ? `${after}fix=dmr_id` : '')
 
 /** One value of a change as short text: JSON is close enough to how the
  * settings read (`true`, `438800000`, `[1, 2]`); strings without quotes. */
@@ -191,17 +210,25 @@ export async function getSchema(base: string, signal?: AbortSignal): Promise<Sch
 const TOML = { 'Content-Type': 'application/toml' }
 
 function refusal(v: unknown): Refusal {
+  let r: RefusalWire
   try {
-    const r = refusalDecoder(v, 'refusal')
-    return { errors: r.errors, more: r.more ?? 0 }
+    r = refusalDecoder(v, 'refusal')
   } catch {
     throw new ApiError(t('settings.api.unreadable'))
   }
+  let fix: DmrFix | undefined
+  try {
+    fix = fixDecoder((v as { fix?: unknown }).fix, 'fix')
+  } catch {
+    // No fix, or one the page can't read: the mistakes still stand.
+  }
+  return { errors: r.errors, more: r.more ?? 0, ...(fix && { fix }) }
 }
 
-/** The draft's mistakes (none: `[]`) and warnings. */
-export async function validate(base: string, toml: string, signal?: AbortSignal): Promise<Verdict> {
-  const res = await send(`${base}/validate`, { method: 'POST', body: toml, headers: TOML, signal, timeoutMs: REQUEST_TIMEOUT_MS })
+/** The draft's mistakes (none: `[]`) and warnings; `fix`: with the DMR ID
+ * fix made (#490). */
+export async function validate(base: string, toml: string, signal?: AbortSignal, fix?: boolean): Promise<Verdict> {
+  const res = await send(`${base}/validate${fixQuery(fix)}`, { method: 'POST', body: toml, headers: TOML, signal, timeoutMs: REQUEST_TIMEOUT_MS })
   if (res.ok) {
     let warnings: ConfigWarning[] = []
     try {
@@ -217,8 +244,8 @@ export async function validate(base: string, toml: string, signal?: AbortSignal)
 }
 
 /** What applying the draft would do, or its mistakes. */
-export async function preview(base: string, toml: string, signal?: AbortSignal): Promise<Preview | Refusal> {
-  const res = await send(`${base}/preview`, { method: 'POST', body: toml, headers: TOML, signal, timeoutMs: REQUEST_TIMEOUT_MS })
+export async function preview(base: string, toml: string, signal?: AbortSignal, fix?: boolean): Promise<Preview | Refusal> {
+  const res = await send(`${base}/preview${fixQuery(fix)}`, { method: 'POST', body: toml, headers: TOML, signal, timeoutMs: REQUEST_TIMEOUT_MS })
   const v = await body(res)
   if (res.status === 422) return refusal(v)
   if (!res.ok) throw failed(`${base}/preview`, res, v)
@@ -246,9 +273,9 @@ export const APPLY_TIMEOUT_MS = 60_000
 
 /** Apply the draft, now or once no call is on air on a mode it interrupts
  * (`?when=idle`, held by the server for up to 10 minutes; `signal` drops
- * the wait). */
-export async function apply(base: string, toml: string, when: 'now' | 'idle', signal?: AbortSignal): Promise<Applied> {
-  const res = await send(`${base}?when=${when}`, {
+ * the wait). `fix`: with the DMR ID fix made (#490). */
+export async function apply(base: string, toml: string, when: 'now' | 'idle', signal?: AbortSignal, fix?: boolean): Promise<Applied> {
+  const res = await send(`${base}?when=${when}${fixQuery(fix, '&')}`, {
     method: 'PUT',
     body: toml,
     headers: TOML,

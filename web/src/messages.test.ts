@@ -336,6 +336,21 @@ const ROWS: Row[] = [
   { name: 'settings: login on another DMR ID', message: () => ({ text: t('settings.networks.idOtherBase', { id: '1234567' }) }), problem: true },
   { name: 'settings: BrandMeister suffix 00', message: () => ({ text: t('settings.networks.idSuffix00') }), problem: true },
   { name: 'settings: repeater ID takes no suffix', message: () => ({ text: t('settings.networks.repeaterNoSuffix') }), problem: false },
+  // The DMR ID fix (#490): a 9-digit DMR ID, what keeping it does. The two
+  // choices are the next step; a kept backup value leaves nothing to do.
+  ...(
+    [
+      ['typed', t('settings.dmrFix.legendDraft', { value: '123456701' }), t('settings.dmrFix.keepDraft', { value: '123456701' }), true],
+      ['backup', t('settings.dmrFix.legendBackup', { value: '123456701' }), t('settings.dmrFix.keepBackup', { current: '1234567', currentLogin: '123456702', value: '123456701' }), false],
+      ['backup, no DMR ID', t('settings.dmrFix.legendBackup', { value: '123456701' }), t('settings.dmrFix.keepBackupEmpty'), true],
+    ] as const
+  ).map(([what, text, detail, problem]): Row => ({ name: `settings: 9-digit DMR ID (${what})`, message: () => ({ text, detail }), problem })),
+  { name: 'settings: DMR ID fix on air', message: () => ({ text: t('settings.dmrFix.onAir', { network: 'BrandMeister' }) }), problem: false },
+  {
+    name: 'settings: DMR ID fix applied',
+    message: () => ({ text: t('settings.dmrFix.done', { station: '1234567', network: 'BrandMeister', login: '123456701' }) }),
+    problem: false,
+  },
   // GPS (System health): every gpsd connection problem (#284).
   ...(['silent', 'unreachable', 'closed', 'not_gpsd', 'refused'] as const).map(
     (state): Row => ({

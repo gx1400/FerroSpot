@@ -1,5 +1,23 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #490 part C (the DMR ID fix's confirm block) on 2026-12-25 from
+`vite build --mode demo` of the branch on `main` @ `7579b4e7`, Playwright 1.66
+(Chromium, the pinned image), reduced motion, 2× pixels, demo clock as it ran.
+The demo's config API now answers a 9-digit station ID as the hotspot does
+(a refused draft with a `fix`, made with `?fix=dmr_id`). New, each with
+`123456701` typed in Settings → Station's *DMR ID* (the demo's BM network logs
+in as `123456701`): `settings-station-dmrfix-mobile` and `-mobile-dark`
+(390×844, *Keep my current IDs* checked, rows stacked), `-desktop-dark`
+(1280×800, Keep), `-desktop` and `-800x480` (*Use the suggested IDs* chosen,
+three columns), `settings-review-dmrfix-desktop` (the review with that
+choice: one *BM: Login ID* row) and `settings-dmrfix-applied-mobile` (the
+result line *DMR ID set to 1234567; BM login ID set to 123456701. Applied. …*).
+axe (WCAG 2.x A/AA plus `target-size`) found nothing in any of these states.
+At 320 px nothing scrolls sideways, the radio labels are 44 px tall, and
+ArrowDown moves from Keep to Use. No other screenshot was retaken: the block
+shows only while the hotspot proposes a fix. The import preview's screenshots
+(criteria lines 23–26) belong to #501's PR.
+
 Taken for #701 part B (Settings → Account → Change password, fs-ux's UI
 criteria) on 2026-12-24 from the PR's CI image (`image-amd64` of 14ce5128) in
 simulator mode, signed in as `admin` through first-run setup with a random
