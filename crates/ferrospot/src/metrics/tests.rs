@@ -181,6 +181,7 @@ fn view<'a>(build: &'a crate::about::Build, s: &'a Snapshot) -> View<'a> {
             name: "mmdvm-host",
             state: RunState::Running,
             for_secs: Some(42),
+            pause: crate::supervise::Pause::default(),
         }],
         statuses: vec![
             ("mmdvm-host", Some(status(85, 0x0100))),
@@ -388,6 +389,8 @@ fn labels_are_fixed_sets() {
         (RunState::WaitingForConfig, "waiting_for_config"),
         (RunState::Off, "off"),
         (RunState::WaitingForNetwork, "waiting_for_network"),
+        (RunState::BackingOff, "backing_off"),
+        (RunState::WaitingForReflector, "waiting_for_reflector"),
         (RunState::Restarting, "restarting"),
         (RunState::Stopping, "stopping"),
         (RunState::Stopped, "stopped"),

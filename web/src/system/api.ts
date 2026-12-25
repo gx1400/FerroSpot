@@ -1,6 +1,6 @@
 // The System page's API (#126): `GET /api/v1/system`, checked by a decoder
 // before the page sees it. Signed in only (decision 53).
-import type { RunState } from '../api.ts'
+import type { RunState, ServicePause } from '../api.ts'
 import { getJson } from '../api.ts'
 import { cpuPercent } from './model.ts'
 import {
@@ -12,6 +12,7 @@ import {
   finite,
   object,
   oneOf,
+  PAUSE,
   optional,
   RUN_STATES,
   text,
@@ -36,7 +37,7 @@ export interface LastRestart {
   modes?: string[]
 }
 
-export interface SystemService {
+export interface SystemService extends ServicePause {
   name: string
   state: RunState
   for_secs?: number
@@ -120,6 +121,7 @@ const service = object<SystemService>({
       modes: optional(boundedArray(text(16), 8)),
     }),
   ),
+  ...PAUSE,
 })
 
 const resources = object<Resources>({

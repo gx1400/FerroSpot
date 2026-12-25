@@ -629,6 +629,9 @@ async fn services_now(state: &Arc<State>) -> Value {
                 "name": s.name,
                 "state": s.state,
                 "since": s.for_secs.map(|f| now.saturating_sub(f) / 10 * 10),
+                "next_try": s.pause.next_try,
+                "delay_secs": s.pause.delay_secs,
+                "reflector": s.pause.reflector,
             })
         })
         .collect();

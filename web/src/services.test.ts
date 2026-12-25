@@ -34,6 +34,26 @@ describe('serviceRuns', () => {
     ])
     expect(serviceRuns({ services: [] }, NOW)).toEqual([])
   })
+
+  it("keeps a back-off's next try (as ms) and a reflector wait's name (#742)", () => {
+    expect(
+      serviceRuns(
+        {
+          services: [
+            { name: 'm17-gateway', state: 'backing_off', next_try: 1_800_000_000, delay_secs: 64 },
+            { name: 'm17-gateway', state: 'waiting_for_reflector', reflector: 'M17-SEC' },
+          ],
+        },
+        NOW,
+      ),
+    ).toEqual([
+      { name: 'm17-gateway', state: 'backing_off', nextTry: 1_800_000_000_000, delaySecs: 64 },
+      { name: 'm17-gateway', state: 'waiting_for_reflector', reflector: 'M17-SEC' },
+    ])
+    expect(streamRuns([{ name: 'ysfgateway', state: 'backing_off', since: 10, next_try: 20, delay_secs: 2 }])).toEqual([
+      { name: 'ysfgateway', state: 'backing_off', since: 10_000, nextTry: 20_000, delaySecs: 2 },
+    ])
+  })
 })
 
 describe('serviceStatus', () => {
@@ -88,6 +108,45 @@ describe('serviceStatus', () => {
       'Stopped',
       'Not running. Restart the FerroSpot container to start it again',
     ])
+  })
+
+  it('reads a short back-off as a restart, a long one as Keeps stopping (#742)', () => {
+    const backingOff = (delaySecs?: number, nextTry?: number): ServiceRun => ({
+      name: 'm17-gateway',
+      state: 'backing_off',
+      ...(delaySecs === undefined ? {} : { delaySecs }),
+      ...(nextTry === undefined ? {} : { nextTry }),
+    })
+    const restart = { tone: 'pending', text: 'Restarting', detail: 'Starting again in a moment' }
+    expect(serviceStatus(backingOff(16, NOW + 16_000), undefined, NOW, false)).toEqual(restart)
+    expect(serviceStatus(backingOff(), undefined, NOW, false)).toEqual(restart)
+    const next = NOW + 32_000
+    const time = new Intl.DateTimeFormat('en', { timeStyle: 'short' }).format(next)
+    expect(serviceStatus(backingOff(32, next), undefined, NOW, false)).toEqual({
+      tone: 'warn',
+      text: 'Keeps stopping',
+      detail: `Next try at ${time}`,
+    })
+    // No next try known: nothing to promise.
+    expect(serviceStatus(backingOff(300), undefined, NOW, false)).toEqual(restart)
+  })
+
+  it('names the reflector m17-gateway waits for (#742)', () => {
+    const waiting = (reflector?: string): ServiceRun => ({
+      name: 'm17-gateway',
+      state: 'waiting_for_reflector',
+      ...(reflector === undefined ? {} : { reflector }),
+    })
+    expect(serviceStatus(waiting('M17-SEC'), undefined, NOW, false)).toEqual({
+      tone: 'warn',
+      text: 'Waiting for a reflector',
+      detail: "M17-SEC isn't in the M17 reflector list. Checks again every minute.",
+    })
+    expect(serviceStatus(waiting(), undefined, NOW, false)).toEqual({
+      tone: 'warn',
+      text: 'Waiting for a reflector',
+      detail: undefined,
+    })
   })
 
   it('falls back to the feed when the state is unknown', () => {

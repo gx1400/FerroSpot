@@ -505,6 +505,20 @@ describe('decodeServices', () => {
     }
   })
 
+  it("takes a back-off's next try and a reflector wait's name (#742)", () => {
+    const r = decodeServices({
+      services: [
+        { name: 'm17-gateway', state: 'backing_off', next_try: 1_800_000_000, delay_secs: 64, reflector: null },
+        { name: 'm17-gateway', state: 'waiting_for_reflector', reflector: 'M17\u202e-SEC' },
+      ],
+    })
+    expect(r.services).toEqual([
+      { name: 'm17-gateway', state: 'backing_off', next_try: 1_800_000_000, delay_secs: 64 },
+      { name: 'm17-gateway', state: 'waiting_for_reflector', reflector: 'M17-SEC' },
+    ])
+    expect(() => decodeServices({ services: [{ name: 'x', state: 'backing_off', next_try: -1 }] })).toThrow()
+  })
+
   it('leaves out a null for_secs, drops unknown fields and cleans names', () => {
     const r = decodeServices({
       services: [{ name: 'mmdvm\u202e-host\n', state: 'off', for_secs: null, pid: 7 }],

@@ -4,9 +4,10 @@
 // is up it sends the run state itself (`snapshot` and `service` events, #146;
 // connection.ts), so nothing polls; otherwise `GET /api/v1/services` is
 // fetched when the card mounts, on focus and when contact comes back.
-import { getServices, type RunState, type ServicesReply } from './api.ts'
+import { getServices, type RunState, type ServicePause, type ServicesReply } from './api.ts'
 import type { StreamServiceRun } from './decode.ts'
-import { age, HIDDEN_WHEN_OFF, OPTIONAL_SERVICES } from './format.ts'
+import { age, HIDDEN_WHEN_OFF, OPTIONAL_SERVICES, shortTime } from './format.ts'
+import { t } from './i18n/index.ts'
 import { PUSHED, SERVICES_KEY } from './queries.ts'
 import { useQuery } from './query.ts'
 import { summaryStatus, type Status } from './status.ts'
@@ -17,6 +18,24 @@ export interface ServiceRun {
   state: RunState
   /** When the service last went up or down (ms since epoch), if known. */
   since?: number
+  /** `backing_off`: the next start (ms since epoch) and the delay between
+   * starts (seconds); `waiting_for_reflector`: the reflector (#742). */
+  nextTry?: number
+  delaySecs?: number
+  reflector?: string
+}
+
+/** A back-off this long or longer reads as a problem; a shorter one, as
+ * after a single crash, reads as an ordinary restart (#742 UI criteria). */
+export const KEEPS_STOPPING_SECS = 30
+
+/** The pause fields of a reply or stream entry as card-row fields. */
+export function pauseOf(p: ServicePause): Pick<ServiceRun, 'nextTry' | 'delaySecs' | 'reflector'> {
+  return {
+    ...(p.next_try === undefined ? {} : { nextTry: p.next_try * 1000 }),
+    ...(p.delay_secs === undefined ? {} : { delaySecs: p.delay_secs }),
+    ...(p.reflector === undefined ? {} : { reflector: p.reflector }),
+  }
 }
 
 /** s6 service name for each Services card row (feed ids differ). */
@@ -46,16 +65,20 @@ export function shownServices<R extends readonly [string, string, string | undef
 /** The decoded reply as card rows. `fetchedAt` turns the relative
  * `for_secs` into a point in time. */
 export function serviceRuns(reply: ServicesReply, fetchedAt: number): ServiceRun[] {
-  return reply.services.map(({ name, state, for_secs }) =>
-    for_secs === undefined ? { name, state } : { name, state, since: fetchedAt - for_secs * 1000 },
-  )
+  return reply.services.map((s) => {
+    const { name, state, for_secs } = s
+    const row = { name, state, ...pauseOf(s) }
+    return for_secs === undefined ? row : { ...row, since: fetchedAt - for_secs * 1000 }
+  })
 }
 
 /** The stream's run state as card rows: its `since` is Unix seconds. */
 export function streamRuns(run: readonly StreamServiceRun[]): ServiceRun[] {
-  return run.map(({ name, state, since }) =>
-    since === undefined ? { name, state } : { name, state, since: since * 1000 },
-  )
+  return run.map((s) => {
+    const { name, state, since } = s
+    const row = { name, state, ...pauseOf(s) }
+    return since === undefined ? row : { ...row, since: since * 1000 }
+  })
 }
 
 /** `8 s`, `5 min`, `3 h`, `2 d`: `age()` without the "ago". */
@@ -104,6 +127,24 @@ export function serviceStatus(
         tone: 'warn',
         text: 'Waiting for network',
         detail: 'Starts when the hotspot can look up reflector servers (DNS)',
+      }
+    case 'backing_off':
+      // backoff-finish (#742): one crash reads as a restart; a program
+      // that keeps exiting, with its next try.
+      if (run.delaySecs !== undefined && run.delaySecs >= KEEPS_STOPPING_SECS && run.nextTry !== undefined) {
+        return {
+          tone: 'warn',
+          text: t('system.service.keepsStopping'),
+          detail: t('system.service.nextTry', { time: shortTime(run.nextTry) }),
+        }
+      }
+      return { tone: 'pending', text: 'Restarting', detail: 'Starting again in a moment' }
+    case 'waiting_for_reflector':
+      // m17-gateway's run script (#742): its reflector isn't listed.
+      return {
+        tone: 'warn',
+        text: t('system.service.waitReflector'),
+        detail: run.reflector ? t('system.service.waitReflectorDetail', { reflector: run.reflector }) : undefined,
       }
     case 'restarting':
       return { tone: 'pending', text: 'Restarting', detail: 'Starting again in a moment' }

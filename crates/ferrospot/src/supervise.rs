@@ -52,6 +52,18 @@ const ALWAYS_RENDERED: &[&str] = &["MMDVM-Host.ini", ferrospot_config::m17::M17_
 /// waits for the host names the program must resolve at start (#143).
 const DNS_WAIT: &str = "dns-wait";
 
+/// Written in a service's directory by `backoff-finish` after the program
+/// exited on its own (#742): `<exits in a row> <delay s> <next try, Unix
+/// s>`. Until the next try, the run script waits (`backoff-wait`).
+const BACKOFF: &str = "backoff";
+
+/// Written in m17-gateway's directory by its run script while the
+/// reflector it links to isn't in the host files (#742): the name.
+const REFLECTOR_WAIT: &str = "reflector-wait";
+
+/// Both files are one short line; a larger file isn't one of them.
+const MARKER_MAX: u64 = 64;
+
 /// One decoded status file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Status {
@@ -113,6 +125,10 @@ pub enum RunState {
     Off,
     /// Up, waiting for DNS before it starts the program (#143).
     WaitingForNetwork,
+    /// Up, holding the next start: the program kept exiting (#742).
+    BackingOff,
+    /// Up, m17-gateway waiting for its reflector to be listed (#742).
+    WaitingForReflector,
     /// Down or stopping, and the supervisor is bringing it back.
     Restarting,
     /// Stopping, and not wanted up.
@@ -157,6 +173,22 @@ pub struct Service {
     /// Seconds since the last up/down change; absent when unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub for_secs: Option<u64>,
+    #[serde(flatten)]
+    pub pause: Pause,
+}
+
+/// Why a service that s6 sees as up isn't running its program (#742).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Pause {
+    /// `BackingOff`: when the next start comes, Unix seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_try: Option<u64>,
+    /// `BackingOff`: the current delay between starts, seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delay_secs: Option<u64>,
+    /// `WaitingForReflector`: the reflector that isn't listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reflector: Option<String>,
 }
 
 /// Body of `GET /api/v1/services`.
@@ -231,10 +263,18 @@ pub fn read_all(scan_dir: Option<&Path>, rendered_dir: &Path, now_unix: u64) -> 
                             RunState::Running if has(DNS_WAIT) => RunState::WaitingForNetwork,
                             state => state,
                         };
+                    let (state, pause) = match (state, dir.as_deref()) {
+                        (
+                            RunState::Running | RunState::Starting | RunState::WaitingForNetwork,
+                            Some(d),
+                        ) => paused(d, name, now_unix).unwrap_or((state, Pause::default())),
+                        _ => (state, Pause::default()),
+                    };
                     Service {
                         name,
                         state,
                         for_secs: Some(now.saturating_sub(st.stamp)),
+                        pause,
                     }
                 }
                 None => unknown(name),
@@ -243,11 +283,71 @@ pub fn read_all(scan_dir: Option<&Path>, rendered_dir: &Path, now_unix: u64) -> 
         .collect()
 }
 
+/// A run script that is up but holding its program back (#742): a
+/// back-off whose next try is still to come, or m17-gateway's reflector
+/// wait.
+fn paused(dir: &Path, name: &str, now_unix: u64) -> Option<(RunState, Pause)> {
+    if let Some((delay, next)) = marker(&dir.join(BACKOFF))
+        .as_deref()
+        .and_then(parse_backoff)
+        .filter(|&(_, next)| next > now_unix)
+    {
+        let pause = Pause {
+            next_try: Some(next),
+            delay_secs: Some(delay),
+            reflector: None,
+        };
+        return Some((RunState::BackingOff, pause));
+    }
+    if name != "m17-gateway" {
+        return None;
+    }
+    let text = marker(&dir.join(REFLECTOR_WAIT))?;
+    let reflector = text.trim();
+    // The name goes into the page: only a plain one, else none.
+    let plain = !reflector.is_empty()
+        && reflector.len() <= 32
+        && reflector.bytes().all(|b| b.is_ascii_graphic() || b == b' ');
+    let pause = Pause {
+        reflector: plain.then(|| reflector.to_owned()),
+        ..Pause::default()
+    };
+    Some((RunState::WaitingForReflector, pause))
+}
+
+/// A small regular file's text; `None` when absent, larger than a marker
+/// line or not UTF-8.
+fn marker(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > MARKER_MAX {
+        return None;
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(MARKER_MAX)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
+}
+
+/// `backoff-finish`'s line as (delay, next try).
+fn parse_backoff(text: &str) -> Option<(u64, u64)> {
+    let mut it = text.split_whitespace().map(str::parse::<u64>);
+    let (Some(Ok(_exits)), Some(Ok(delay)), Some(Ok(next)), None) =
+        (it.next(), it.next(), it.next(), it.next())
+    else {
+        return None;
+    };
+    Some((delay, next))
+}
+
 fn unknown(name: &'static str) -> Service {
     Service {
         name,
         state: RunState::Unknown,
         for_secs: None,
+        pause: Pause::default(),
     }
 }
 
@@ -493,6 +593,85 @@ mod tests {
         s.rendered("YSFGateway.ini", "");
         std::fs::remove_file(s.scan.join("ysfgateway").join(DNS_WAIT)).unwrap();
         assert_eq!(s.read()[3].1, RunState::Running);
+    }
+
+    /// `backoff-finish` holds a program that keeps exiting (#742): the
+    /// state says so until the next try, with its time and delay.
+    #[test]
+    fn a_backoff_reads_backing_off_until_the_next_try() {
+        let s = Scan::new("sv-backoff");
+        s.status("m17-gateway", &UP);
+        s.rendered("m17-gateway.ini", "");
+        let dir = s.scan.join("m17-gateway");
+        let m17 = || read_all(Some(&s.scan), &s.t.paths.rendered_dir, UP_NOW)[6].clone();
+        std::fs::write(dir.join(BACKOFF), format!("5 32 {}\n", UP_NOW + 20)).unwrap();
+        let svc = m17();
+        assert_eq!(svc.state, RunState::BackingOff);
+        assert_eq!(
+            serde_json::to_value(&svc).unwrap(),
+            serde_json::json!({
+                "name": "m17-gateway",
+                "state": "backing_off",
+                "for_secs": 8,
+                "next_try": UP_NOW + 20,
+                "delay_secs": 32,
+            })
+        );
+        // The next try has come: the program runs (or is starting).
+        std::fs::write(dir.join(BACKOFF), format!("5 32 {UP_NOW}\n")).unwrap();
+        assert_eq!(m17().state, RunState::Running);
+        assert_eq!(m17().pause, Pause::default());
+        // A damaged or oversized file is no back-off.
+        for bad in ["5 32\n", "5 x 9999999999\n", "1 2 3 4\n", &"9".repeat(80)] {
+            std::fs::write(dir.join(BACKOFF), bad).unwrap();
+            assert_eq!(m17().state, RunState::Running, "{bad:?}");
+        }
+        std::fs::write(dir.join(BACKOFF), b"5 32 \xff\n").unwrap();
+        assert_eq!(m17().state, RunState::Running, "not UTF-8");
+        // Down between two runs: s6's own state, not the file's.
+        std::fs::write(dir.join(BACKOFF), format!("5 32 {}\n", UP_NOW + 20)).unwrap();
+        s.status("m17-gateway", &with_flags(DOWN, 0x04));
+        assert_eq!(m17().state, RunState::Restarting);
+        // Switched off in the config: a leftover file doesn't matter.
+        s.status("m17-gateway", &UP);
+        std::fs::remove_file(s.t.paths.rendered_dir.join("m17-gateway.ini")).unwrap();
+        s.rendered("MMDVM-Host.ini", "");
+        assert_eq!(m17().state, RunState::Off);
+    }
+
+    /// m17-gateway's run script waits for a reflector its host files don't
+    /// list (#742 part A); the state names it.
+    #[test]
+    fn a_reflector_wait_reads_waiting_for_reflector() {
+        let s = Scan::new("sv-reflector");
+        for svc in ["m17-gateway", "ysfgateway"] {
+            s.status(svc, &UP);
+            std::fs::write(s.scan.join(svc).join(REFLECTOR_WAIT), "M17-SEC\n").unwrap();
+        }
+        s.rendered("m17-gateway.ini", "");
+        s.rendered("YSFGateway.ini", "");
+        let read = || read_all(Some(&s.scan), &s.t.paths.rendered_dir, UP_NOW);
+        let m17 = read()[6].clone();
+        assert_eq!(m17.state, RunState::WaitingForReflector);
+        assert_eq!(m17.pause.reflector.as_deref(), Some("M17-SEC"));
+        assert_eq!(
+            serde_json::to_value(&m17).unwrap()["state"],
+            "waiting_for_reflector"
+        );
+        // Only m17-gateway has that wait.
+        assert_eq!(read()[3].state, RunState::Running);
+        // A name that isn't plain text isn't passed on; the state still is.
+        let file = s.scan.join("m17-gateway").join(REFLECTOR_WAIT);
+        for odd in ["\n", "M17\u{7}SEC\n", "Ä\n", &"M".repeat(40)] {
+            std::fs::write(&file, odd).unwrap();
+            let m17 = read()[6].clone();
+            assert_eq!(m17.state, RunState::WaitingForReflector, "{odd:?}");
+            assert_eq!(m17.pause.reflector, None, "{odd:?}");
+        }
+        std::fs::write(&file, "M".repeat(70)).unwrap();
+        assert_eq!(read()[6].state, RunState::Running, "not a marker line");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(read()[6].state, RunState::Running);
     }
 
     #[test]

@@ -1194,6 +1194,10 @@ export interface Messages {
   'system.restart.noAir': Record<never, never>
   'system.restart.offAir': { count: number; modes: string | number }
   'system.restart.offNetwork': { count: number; modes: string | number }
+  'system.service.keepsStopping': Record<never, never>
+  'system.service.nextTry': { time: string | number }
+  'system.service.waitReflector': Record<never, never>
+  'system.service.waitReflectorDetail': { reflector: string | number }
   'system.services.lastExit': { how: string | number }
   'system.services.log': { name: string | number }
   'system.services.restarts': { n: number }

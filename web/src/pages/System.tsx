@@ -12,7 +12,7 @@ import Link from '../Link.tsx'
 import { filtersQuery, DEFAULT_FILTERS } from '../logs/model.ts'
 import ProblemText, { LOGS_PATH } from '../ProblemText.tsx'
 import { useQuery } from '../query.ts'
-import { serviceStatus } from '../services.ts'
+import { pauseOf, serviceStatus } from '../services.ts'
 import { modemStatus, type Load } from '../status.ts'
 import { useDisplayPrefs } from '../prefs/display.ts'
 import { getSystem, SYSTEM_KEY, SYSTEM_REFRESH_MS, type Resources, type SystemReport } from '../system/api.ts'
@@ -86,7 +86,12 @@ function Services({ report }: { report: SystemReport }) {
     <ul className="system-list" data-testid="system-services-list">
       {report.services.map((s) => {
         const name = SERVICE_NAME[s.name] ?? s.name
-        const run = { name: s.name, state: s.state, since: s.for_secs === undefined ? undefined : now - s.for_secs * 1000 }
+        const run = {
+          name: s.name,
+          state: s.state,
+          since: s.for_secs === undefined ? undefined : now - s.for_secs * 1000,
+          ...pauseOf(s),
+        }
         const status = serviceStatus(run, undefined, now, false)
         const log = LOG_ID[s.name]
         const facts = [
