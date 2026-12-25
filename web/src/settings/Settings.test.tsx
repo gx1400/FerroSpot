@@ -286,7 +286,7 @@ describe('Settings', () => {
      * the page holds is what the apply itself left; with `hold`, the apply
      * waits for `release`. */
     function slow(hold: boolean) {
-      const answer = fetchMock
+      const answer = fetch
       const held = new Promise<void>((r) => (release = r))
       let applied = false
       vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
