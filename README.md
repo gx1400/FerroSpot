@@ -135,7 +135,8 @@ ferrospot-sim check capture.jsonl \
 
 Captures are JSON Lines, one event per line: `{"t":1.25,"kind":"mqtt","topic":"mmdvm-host/json","payload":{...}}`,
 or for the fake modem's serial link `{"t":1.3,"kind":"serial","dir":"to_modem","frame":"e00301"}`
-(one whole MMDVM frame as hex; `replay` and `check` leave serial records out).
+(one whole MMDVM frame as hex; `ferrospot-sim modem --record serial.jsonl` writes them, and
+`replay` and `check` leave them out).
 Recordings from real hardware use the same format and double as test fixtures.
 
 ## First start and login

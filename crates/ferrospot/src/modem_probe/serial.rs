@@ -179,7 +179,7 @@ mod tests {
             description: "MMDVM_HS_Hat-v1.6.1".into(),
             ..Settings::default()
         };
-        std::thread::spawn(move || modem.serve(Device::new(settings)));
+        std::thread::spawn(move || modem.serve(Device::new(settings), None));
         let timing = Timing {
             settle: Duration::ZERO,
             reply_wait: Duration::from_secs(5),
