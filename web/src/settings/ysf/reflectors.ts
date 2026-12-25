@@ -77,22 +77,35 @@ export function decodeReflectors(v: unknown): Reflectors {
 }
 
 let cached: Promise<Reflectors> | undefined
+/** The list once it has arrived, and when. */
+let arrived: { list: Reflectors; at: number } | undefined
 
 /** The list, asked for once per page load (the browser revalidates it with
  * its `ETag`); a failed request is asked for again next time. */
 export function loadReflectors(force = false): Promise<Reflectors> {
   if (!cached || force) {
-    cached = getJson(REFLECTORS_PATH, decodeReflectors).catch((err: unknown) => {
-      cached = undefined
-      throw err
-    })
+    cached = getJson(REFLECTORS_PATH, decodeReflectors).then(
+      (list) => {
+        arrived = { list, at: Date.now() }
+        return list
+      },
+      (err: unknown) => {
+        cached = undefined
+        throw err
+      },
+    )
   }
   return cached
 }
 
+/** The list if it has already arrived (Network logins asks for it with the
+ * config), so the picker draws it in its first paint (#571). */
+export const arrivedReflectors = () => arrived
+
 /** Forget the cached list (tests). */
 export function resetReflectors(): void {
   cached = undefined
+  arrived = undefined
 }
 
 /** The entry `value` links to, compared as YSFGateway does: FCS rooms
