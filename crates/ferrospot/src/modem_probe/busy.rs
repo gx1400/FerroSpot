@@ -156,6 +156,8 @@ fn holds(state: RunState, supervised: bool) -> bool {
         RunState::Running
         | RunState::Starting
         | RunState::WaitingForNetwork
+        | RunState::BackingOff
+        | RunState::WaitingForReflector
         | RunState::Restarting
         | RunState::Stopping => true,
     }

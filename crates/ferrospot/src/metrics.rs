@@ -554,6 +554,8 @@ fn state_label(state: RunState) -> &'static str {
         RunState::WaitingForConfig => "waiting_for_config",
         RunState::Off => "off",
         RunState::WaitingForNetwork => "waiting_for_network",
+        RunState::BackingOff => "backing_off",
+        RunState::WaitingForReflector => "waiting_for_reflector",
         RunState::Restarting => "restarting",
         RunState::Stopping => "stopping",
         RunState::Stopped => "stopped",

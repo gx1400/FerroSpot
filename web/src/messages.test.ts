@@ -287,6 +287,19 @@ const ROWS: Row[] = [
       problem: false,
     }),
   ),
+  // The next step is the row's own links (log, choose a reflector; #742).
+  {
+    name: 'service keeps stopping',
+    message: () =>
+      serviceStatus({ name: 'm17-gateway', state: 'backing_off', delaySecs: 64, nextTry: 64_000 }, undefined, 0),
+    problem: false,
+  },
+  {
+    name: 'service waiting for a reflector',
+    message: () =>
+      serviceStatus({ name: 'm17-gateway', state: 'waiting_for_reflector', reflector: 'M17-SEC' }, undefined, 0),
+    problem: false,
+  },
   {
     name: 'service stopped',
     message: () => serviceStatus({ name: 'mmdvm-host', state: 'stopped' }, undefined, 0),

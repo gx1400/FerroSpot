@@ -27,6 +27,13 @@ function cached<T extends Intl.DateTimeFormat | Intl.NumberFormat | Intl.ListFor
   return f
 }
 
+/** `when` (ms since epoch) as a short local time in the active locale's own
+ * 12- or 24-hour style, e.g. `14:05` or `2:05 PM`: when something will
+ * happen next (#742). */
+export function shortTime(when: number): string {
+  return cached('short-time', (l) => new Intl.DateTimeFormat(l, { timeStyle: 'short' })).format(when)
+}
+
 /** Local wall-clock time in the active locale (docs/i18n.md), `HH:MM:SS`,
  * or `h:MM:SS AM` with `hour12` (the display settings' 12-hour clock, #178).
  * `utc`: in UTC instead of this device's time zone (the display settings'
