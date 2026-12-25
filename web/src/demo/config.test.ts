@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEMO_CONFIG, demoBandCheck, demoCheck, demoConfigResponse, demoPreview, DEMO_IDLE_BOUND_MS, resetDemoConfig } from './config.ts'
+import { DEMO_CONFIG, demoBandCheck, demoCheck, demoConfigResponse, demoKeyReport, demoPreview, DEMO_IDLE_BOUND_MS, resetDemoConfig, setDemoConfig } from './config.ts'
 import { parseToml } from '../settings/toml.ts'
 import { PERIOD_S, snapshotAt } from './scenario.ts'
 
@@ -108,6 +108,28 @@ describe('the demo config API', () => {
     // A renamed network doesn't keep it.
     const renamed = await demoConfigResponse('POST', url('/api/v1/config/preview'), sent.replace('name = "BM"', 'name = "BM2"'))
     expect((await renamed!.json()).changes.map((c: { path: string }) => c.path)).toContain('dmr.networks[0].password')
+  })
+
+  it('keeps a BrandMeister API key write-only, and says the check found it works (#508)', async () => {
+    expect(demoKeyReport()).toEqual({ network: 'BM', status: 'not_set', checked_at: null })
+    const sent = DEMO_CONFIG.replace('demo-password', '********').replace('id = 123456701', 'api_key = "fake-demo-key"\nid = 123456701')
+    await demoConfigResponse('PUT', url('/api/v1/config'), sent)
+    const text = await (await demoConfigResponse('GET', url('/api/v1/config'), undefined))!.text()
+    expect(text).toContain('api_key = "********"')
+    expect(text).not.toContain('fake-demo-key')
+    expect(demoKeyReport()).toMatchObject({ network: 'BM', status: 'valid' })
+    // The placeholder keeps it; the preview never says it.
+    const kept = await demoConfigResponse('POST', url('/api/v1/config/preview'), text)
+    expect((await kept!.json()).changes).toEqual([])
+    const removed = await demoConfigResponse('POST', url('/api/v1/config/preview'), text.replace('api_key = "********"\n', ''))
+    expect(await removed!.json()).toMatchObject({ changes: [{ path: 'dmr.networks[0].api_key', kind: 'removed', old: null, new: null, secret: true }] })
+    // Only the first enabled BrandMeister network, while DMR is on, is checked.
+    setDemoConfig(DEMO_CONFIG.replace('name = "BM"', 'name = "BM"\nenabled = false'))
+    expect(demoKeyReport()).toBeUndefined()
+    setDemoConfig(DEMO_CONFIG.replace('[dmr]\nenabled = true', '[dmr]\nenabled = false'))
+    expect(demoKeyReport()).toBeUndefined()
+    setDemoConfig(DEMO_CONFIG.replace('name = "BM"', 'name = 7'))
+    expect(demoKeyReport()).toBeUndefined()
   })
 
   it('waits for the call to end with ?when=idle, and gives up after a bound', async () => {

@@ -16,6 +16,18 @@ export type How = 'live' | 'restart' | 'unavailable'
 
 export type Action = 'link' | 'unlink'
 
+/** The BrandMeister API key check's answer (`bm_api::KeyStatus`, decision
+ * 116): `not_set` when the network has no key. */
+export type KeyStatus = 'valid' | 'refused' | 'unreachable' | 'not_set'
+
+/** The last key check (`targets.api_key`), for the first enabled
+ * BrandMeister network; signed in only, never the key itself. Absent while
+ * a changed key waits for its check. */
+export interface KeyReport {
+  network: string
+  status: KeyStatus
+}
+
 /** One DMR slot: `live` switches from here, `radio` from the radio only. */
 export interface SlotCapability {
   slot: number
@@ -87,6 +99,8 @@ export interface Provider {
   selected: Record<number, number>
   /** M17: the reflector list and the configured link. */
   m17?: M17Targets
+  /** DMR: the BrandMeister API key check, signed in only. */
+  apiKey?: KeyReport
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -159,6 +173,13 @@ function decodeM17(v: unknown): M17Targets | undefined {
   return out
 }
 
+const KEY_STATUSES: readonly string[] = ['valid', 'refused', 'unreachable', 'not_set']
+
+function decodeKey(v: unknown): KeyReport | undefined {
+  if (!isObj(v) || typeof v.network !== 'string' || typeof v.status !== 'string' || !KEY_STATUSES.includes(v.status)) return undefined
+  return { network: v.network, status: v.status as KeyStatus }
+}
+
 /** The server's `providers` in the UI's terms; anything unexpected is left out. */
 export function decodeLinks(v: unknown): Provider[] {
   if (!isObj(v) || !Array.isArray(v.providers)) throw new TypeError('links: expected providers')
@@ -185,6 +206,8 @@ export function decodeLinks(v: unknown): Provider[] {
     if (parrot) out.parrot = parrot
     const m17 = decodeM17(caps.targets)
     if (m17) out.m17 = m17
+    const apiKey = decodeKey(isObj(caps.targets) ? caps.targets.api_key : undefined)
+    if (apiKey) out.apiKey = apiKey
     return [out]
   })
 }

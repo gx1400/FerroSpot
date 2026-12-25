@@ -102,6 +102,22 @@ describe('decodeLinks, the M17 provider', () => {
   })
 })
 
+describe('decodeLinks, the BrandMeister API key check (#508)', () => {
+  const dmr = (apiKey: unknown) =>
+    decodeLinks({ providers: [{ mode: 'dmr', capabilities: { how: 'live', targets: { slots: [], api_key: apiKey } } }] })[0]!
+  it('keeps the network and the status, and nothing else', () => {
+    for (const status of ['valid', 'refused', 'unreachable', 'not_set']) {
+      expect(dmr({ network: 'BM', status, checked_at: 1_766_000_000, key: 'never-sent' }).apiKey).toEqual({ network: 'BM', status })
+    }
+  })
+
+  it('leaves out a check it can’t read, as for a viewer', () => {
+    for (const v of [undefined, null, 'valid', { network: 'BM', status: 'checking' }, { network: 1, status: 'valid' }, { network: 'BM' }]) {
+      expect(dmr(v)).not.toHaveProperty('apiKey')
+    }
+  })
+})
+
 describe('decodeLinks, a slot read from the BrandMeister profile', () => {
   it('keeps the dynamic, timed and auto-static lists as well as the statics', () => {
     const [dmr] = decodeLinks({

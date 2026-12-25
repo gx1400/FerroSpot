@@ -699,6 +699,15 @@ export interface Messages {
   'settings.networks.add': Record<never, never>
   'settings.networks.address': Record<never, never>
   'settings.networks.addressHelp': Record<never, never>
+  'settings.networks.apiKey': Record<never, never>
+  'settings.networks.apiKeyHelp': Record<never, never>
+  'settings.networks.apiKeyNotChecked': Record<never, never>
+  'settings.networks.apiKeyRefused': Record<never, never>
+  'settings.networks.apiKeyRemove': Record<never, never>
+  'settings.networks.apiKeyShow': Record<never, never>
+  'settings.networks.apiKeyTip': Record<never, never>
+  'settings.networks.apiKeyUnreachable': Record<never, never>
+  'settings.networks.apiKeyValid': Record<never, never>
   'settings.networks.bmPasswordLong': Record<never, never>
   'settings.networks.bmPasswordSpecial': Record<never, never>
   'settings.networks.dmrIntro': Record<never, never>
@@ -817,6 +826,7 @@ export interface Messages {
   'settings.review.restartsNoModes': { count: number; services: string | number }
   'settings.review.restartsTitle': Record<never, never>
   'settings.review.secretChanged': Record<never, never>
+  'settings.review.secretRemoved': Record<never, never>
   'settings.review.set': Record<never, never>
   'settings.review.summary': { count: number }
   'settings.review.summaryModes': { count: number; modeCount: number; modes: string | number }
@@ -864,6 +874,7 @@ export interface Messages {
   'settings.secret.keep': Record<never, never>
   'settings.secret.notSet': Record<never, never>
   'settings.secret.pending': Record<never, never>
+  'settings.secret.removing': Record<never, never>
   'settings.secret.replacing': Record<never, never>
   'settings.secret.saved': Record<never, never>
   'settings.secret.show': Record<never, never>

@@ -107,7 +107,8 @@ export function fieldMeta(f: {
 /** A review row's change; with the field, its choices in words
  * (*0.96″ SSD1306 → 1.3″ SH1106*, never the type numbers). */
 export function changeText(c: Change, spec?: FieldSpec): string {
-  if (c.secret) return t('settings.review.secretChanged')
+  // A secret never shows its value: only that it changed, or went.
+  if (c.secret) return c.kind === 'removed' ? t('settings.review.secretRemoved') : t('settings.review.secretChanged')
   const words = (v: string | undefined) => {
     const key = v === undefined ? undefined : spec?.options?.[v]
     return key ? t(key) : v

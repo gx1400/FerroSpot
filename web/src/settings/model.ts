@@ -27,6 +27,23 @@ export function dropSecrets(doc: Doc, isSecret: (path: Path) => boolean, at: Pat
   return out
 }
 
+/** `doc` with each secret `isSecret` names that holds a value as the
+ * placeholder, the way `GET /api/v1/config` shows it: what the page keeps
+ * of a draft once it is applied, so a typed key or password leaves the page
+ * at once. With `sent`, only the values equal to `sent`'s at the same path
+ * (an edit made during the apply stays). A copy: `doc` is left as it is. */
+export function maskSecrets(doc: Doc, isSecret: (path: Path) => boolean, sent?: Doc, at: Path = []): Doc {
+  const out: Doc = {}
+  for (const [k, v] of Object.entries(doc)) {
+    const p = [...at, k]
+    if (isSecret(p)) out[k] = typeof v === 'string' && (!sent || getIn(sent, p) === v) ? PLACEHOLDER : v
+    else if (isTable(v)) out[k] = maskSecrets(v, isSecret, sent, p)
+    else if (Array.isArray(v)) out[k] = v.map((x, i) => (isTable(x) ? maskSecrets(x, isSecret, sent, [...p, i]) : x))
+    else out[k] = v
+  }
+  return out
+}
+
 export function getIn(doc: Doc, path: Path): Value | undefined {
   let cur: unknown = doc
   for (const seg of path) {

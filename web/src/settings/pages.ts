@@ -24,6 +24,7 @@ import { isTable, type Doc } from './toml.ts'
 import GpsTest from '../gps/GpsTest.tsx'
 import HostfilesCredit from './HostfilesCredit.tsx'
 import StationIdWarning from './StationIdWarning.tsx'
+import ApiKeyStatus from './dmr/ApiKeyStatus.tsx'
 import FrequencySection from './radio/FrequencySection.tsx'
 import StartupSection from './ysf/StartupSection.tsx'
 import ScreenSection from './screen/ScreenSection.tsx'
@@ -66,8 +67,12 @@ export interface FieldSpec {
   /** An emptied optional text box stays empty instead of falling back to
    * the default, which would mean something else (a Nextion's own port). */
   keepEmpty?: boolean
-  /** A warning of its own under the help, e.g. RadioID's word on a DMR ID. */
+  /** A line of its own under the help, in the field's description, e.g.
+   * RadioID's word on a DMR ID or a BrandMeister API key's check. */
   warning?: ComponentType<import('./Fields.tsx').WarningProps>
+  /** A secret's words where *password* doesn't fit: its *Show* button, and
+   * *Remove*, which only a secret that names it offers (#508). */
+  secret?: { show: Key; remove: Key }
   /** Shown only while this holds, e.g. beacon timing only for timed beacons. */
   when?: (doc: Doc, entry?: Doc) => boolean
   autoComplete?: string
@@ -307,6 +312,19 @@ export const PAGES: readonly PageSpec[] = [
               helpFor: passwordHelp,
               advice: passwordAdvice,
               autoComplete: 'new-password',
+            },
+            // Write-only (#508, decision 116), BrandMeister only; shown on
+            // another network while it holds one, so it can be removed.
+            {
+              path: 'api_key',
+              label: 'settings.networks.apiKey',
+              help: 'settings.networks.apiKeyHelp',
+              tip: 'settings.networks.apiKeyTip',
+              mono: true,
+              autoComplete: 'off',
+              secret: { show: 'settings.networks.apiKeyShow', remove: 'settings.networks.apiKeyRemove' },
+              warning: ApiKeyStatus,
+              when: (_doc, entry) => isBrandMeister(entry?.address) || entry?.api_key !== undefined,
             },
             // The suffix select, the login it gives and a login of its own
             // (#622, LoginId.tsx); `id` is drawn there and listed only for its

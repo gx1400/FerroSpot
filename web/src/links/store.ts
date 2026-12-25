@@ -56,6 +56,12 @@ export function useLinks(): LinksState {
   return useStore(store, (x) => x)
 }
 
+/** What is loaded, without asking the hotspot: for a part of a page that
+ * shouldn't add a request to its first load (#508's key check line). */
+export function useLinksSnapshot(): LinksState {
+  return useStore(store, (x) => x)
+}
+
 /** One mode's provider, if the hotspot has it. */
 export function useProvider(mode: string): LinksState & { provider?: Provider } {
   const state = useLinks()

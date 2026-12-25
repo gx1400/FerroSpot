@@ -1,5 +1,28 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #508 (a BrandMeister network's write-only API key and its check
+line on Settings → Network logins) on 2026-12-24 from `vite build --mode demo`
+of the branch and of its base, `main` @ `1f2b8883`, Playwright 1.66 (Chromium,
+the pinned image, `--disable-dev-shm-usage`), reduced motion, signed in, the
+demo notice dismissed, clock 2026-12-19 12:02:30Z; desktop 1280×800 at 2×,
+phone 390×844 touch at 2×. New: `settings-networks-bm-key-desktop` and
+`-mobile` (a made-up key typed and applied through the review: *Saved
+(hidden)* with *Change* and *Remove key*, which wrap together under it on the
+phone, and the check line *BrandMeister accepted the API key.*, which the
+demo's check always answers). Every other `settings-networks-*` shot was taken
+from both builds in its state and only those that differ were kept, retaken
+because the key field now sits between the password and the suffix:
+`settings-networks-essid-mobile` and `-mobile-dark`, `-essid-tip-desktop`,
+`-custom-login-mobile`, `-repeater-mobile`, `-no-dmrid-mobile` and
+`-login-help-{desktop,mobile}-{light,dark}` (setups as described below; the
+config set through the demo's config API in the tab). The others
+(`settings-networks-desktop`, `-mobile`, `-dark-desktop`,
+`-custom-rule-mobile`, `-talkgroups-review-mobile`, `-tgweb-tip-mobile`,
+`-ysf-off-*`) came out the same and are unchanged. axe (WCAG 2.x A/AA plus
+`target-size`) found nothing with the key saved (light and dark), removed
+(dark phone), or typed with Help text: Detailed; the phone page doesn't scroll
+sideways, with the (i) open too, and the key's buttons are 44 px tall.
+
 Taken for #615 (Host files → Talkgroup names, fs-ux's UI criteria lines 13
 and 14) on 2026-12-24 from `vite build --mode demo` of the branch on `main` @
 `3930997f`, Playwright 1.66 (Chromium, the pinned image,

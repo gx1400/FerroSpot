@@ -10,8 +10,8 @@ import { invalidate } from '../query.ts'
 import { CONFIG_STATUS_KEY, SERVICES_KEY } from '../queries.ts'
 import { createStore } from '../store.ts'
 import { apply as applyDraft, ApiError, getConfig, getSchema, preview, validate, type Preview } from './api.ts'
-import { changedPaths, deepEqual, setIn } from './model.ts'
-import { floatPaths, pathText, type Path, type Schema } from './schema.ts'
+import { changedPaths, deepEqual, maskSecrets, setIn } from './model.ts'
+import { floatPaths, pathText, settingAt, type Path, type Schema } from './schema.ts'
 import { parseToml, stringifyToml, type Doc, type Value } from './toml.ts'
 
 export type ApplyState =
@@ -211,12 +211,16 @@ export async function applyEditor(when: 'now' | 'idle'): Promise<void> {
     if (r.applied) {
       invalidate(CONFIG_STATUS_KEY)
       invalidate(SERVICES_KEY)
-      // What was sent is what is saved now.
-      const applied = sent.draft
-      const edited = editor.get().draft !== applied
-      update({ saved: applied, missing: false, preview: undefined, apply: { state: 'done', restarted: r.restarted, restartFailed: r.restartFailed } })
+      // What was sent is what is saved now, its secrets as placeholders at
+      // once: a typed key or password stays in the page no longer.
+      const secret = (doc: Doc) => (p: Path) => !!e.schema && settingAt(e.schema, p, doc)?.secret === true
+      const applied = maskSecrets(sent.draft, secret(sent.draft))
+      const now = editor.get().draft
+      const edited = now !== sent.draft
+      const draft = edited ? maskSecrets(now, secret(now), sent.draft) : applied
+      update({ saved: applied, draft, missing: false, preview: undefined, apply: { state: 'done', restarted: r.restarted, restartFailed: r.restartFailed } })
       if (edited) scheduleCheck()
-      // The hotspot's own copy (secrets as placeholders again), quietly.
+      // The hotspot's own copy, quietly.
       void getConfig(e.base).then(
         (text) => {
           if (text === undefined || editor.get().draft !== applied) return
