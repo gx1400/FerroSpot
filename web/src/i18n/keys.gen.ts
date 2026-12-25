@@ -391,6 +391,33 @@ export interface Messages {
   'links.dmr.switching': { slot: string | number; tg: string | number }
   'links.dmr.talkgroup': Record<never, never>
   'links.dmr.tg': { tg: string | number }
+  'links.dstar.already': { target: string | number }
+  'links.dstar.badModule': Record<never, never>
+  'links.dstar.badName': Record<never, never>
+  'links.dstar.chooseModule': Record<never, never>
+  'links.dstar.find': Record<never, never>
+  'links.dstar.how': Record<never, never>
+  'links.dstar.howRef': Record<never, never>
+  'links.dstar.link': Record<never, never>
+  'links.dstar.linkTo': { target: string | number }
+  'links.dstar.linkedNow': { target: string | number }
+  'links.dstar.linking': { target: string | number }
+  'links.dstar.loadingList': Record<never, never>
+  'links.dstar.matches': { total: number; shown: number }
+  'links.dstar.module': Record<never, never>
+  'links.dstar.moduleLetter': Record<never, never>
+  'links.dstar.noAnswer': { target: string | number }
+  'links.dstar.noList': Record<never, never>
+  'links.dstar.noMatch': Record<never, never>
+  'links.dstar.notListed': { reflector: string | number }
+  'links.dstar.notStarted': { target: string | number; logs: string | number }
+  'links.dstar.placeholder': Record<never, never>
+  'links.dstar.refOff': Record<never, never>
+  'links.dstar.results': Record<never, never>
+  'links.dstar.typeToFind': Record<never, never>
+  'links.dstar.unlink': { count: number }
+  'links.dstar.unlinkedNow': Record<never, never>
+  'links.dstar.unlinking': Record<never, never>
   'links.goAhead': Record<never, never>
   'links.loading': Record<never, never>
   'links.m17.already': { target: string | number }
