@@ -6,11 +6,13 @@
 // Loaded on its own chunk when first opened (App.tsx).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ConfigDiagnostic } from '../api.ts'
+import { feedSlice, useFeedSlice } from '../connection.ts'
 import { useCurrentRadio } from '../currentRadio.ts'
 import { t } from '../i18n/index.ts'
 import Link from '../Link.tsx'
 import { navigate, replace } from '../location.ts'
 import ProblemText from '../ProblemText.tsx'
+import ProgramRadioButton from '../program/ProgramRadioButton.tsx'
 import { useStore } from '../store.ts'
 import ToneIcon from '../ToneIcon.tsx'
 import { configBase } from '../settings/api.ts'
@@ -95,11 +97,21 @@ function StepForm({ step, e, flagged, restored }: { step: SetupStep; e: Editor; 
   )
 }
 
+const RADIO = feedSlice('radio')
+
+/** The end of setup's *Program your radio* (#439, UI criteria line 27): the
+ * Radio card's button, once the hotspot has reported its frequencies. */
+function ProgramAtEnd() {
+  const { snapshot } = useFeedSlice(RADIO)
+  return snapshot?.radio ? <ProgramRadioButton /> : null
+}
+
 /** The last step: what changes, what restarts, then the apply. A refused
  * apply (`error` with mistakes) shows the mistakes, not *Apply* again. */
 function Review({ e, onOpen }: { e: Editor; onOpen: (s: StepId) => void }) {
   const working = e.apply.state !== 'idle' && e.apply.state !== 'error'
-  if (working || canApply(e)) return <ReviewBody editor={e} onClose={() => navigate('/')} />
+  if (working || canApply(e))
+    return <ReviewBody editor={e} onClose={() => navigate('/')} afterApply={<ProgramAtEnd />} />
   const p = e.preview
   const nothing = e.errors.length === 0 && !e.checking && (!isDirty(e) || (p !== undefined && p.changes.length + p.more === 0))
   return (

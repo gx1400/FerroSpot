@@ -113,15 +113,18 @@ function ReviewSheet({ editor, onClose, onEdit }: { editor: Editor; onClose: () 
 /** The diff, the restarts, the call on air, the apply and its result: the
  * review sheet's content, and the setup's last step (#127). `onClose` is
  * the *Done* button's, once there is nothing left to apply; `onEdit` runs
- * as an *Edit* link is followed. */
+ * as an *Edit* link is followed. `afterApply` sits before *Done* once the
+ * apply has succeeded (the setup's *Program your radio*, #439). */
 export function ReviewBody({
   editor,
   onClose,
   onEdit,
+  afterApply,
 }: {
   editor: Editor
   onClose: () => void
   onEdit?: () => void
+  afterApply?: React.ReactNode
 }) {
   const p = editor.preview
   const a = editor.apply
@@ -150,9 +153,12 @@ export function ReviewBody({
       {a.state === 'waiting' && <p className="detail">{t('settings.apply.waitingClose')}</p>}
       <div className="cfg-actions cfg-review-actions">
         {done || !p ? (
-          <button type="button" className="button primary" onClick={onClose}>
-            {t('settings.review.close')}
-          </button>
+          <>
+            {done && afterApply}
+            <button type="button" className="button primary" onClick={onClose}>
+              {t('settings.review.close')}
+            </button>
+          </>
         ) : working ? (
           a.state === 'waiting' && (
             <>

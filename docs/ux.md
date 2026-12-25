@@ -154,7 +154,10 @@ built from the [settings pages'](#settings-sub-pages) own sections and fields
    apply; nothing is half-applied. A page's *Edit* opens its settings
    page. With mistakes, no *Apply*: a list, each with *Fix on <step>* (or
    *Fix in Settings* for a setting no step shows), also after a refused
-   apply.
+   apply. Once the apply succeeds, the end of setup: the result, then
+   [*Program your radio*](#program-your-radio) (the Radio card's button and
+   sheet, once the hotspot has reported its frequencies; #439) and *Done*,
+   which opens the dashboard.
 
 - **Stepper:** a numbered list of the four steps as buttons, any of them
   reachable at any time; the current one is bold with a filled number and
@@ -189,9 +192,10 @@ built from the [settings pages'](#settings-sub-pages) own sections and fields
   and column. A viewer is never sent, and sees the first-start card's viewer
   text instead. System's *Station setup* card has *Run setup again*.
 - **Not yet** (#127 parts C to E): probing the modem, network checks and help,
-  *Program your radio*, the parrot test and the verdict.
-- Screenshots: `station-setup-<step>-<desktop|mobile>-<light|dark>.png`
-  and `station-setup-mistake-*` (a mistake sent back to Station).
+  the parrot test and the verdict.
+- Screenshots: `station-setup-<step>-<desktop|mobile>-<light|dark>.png`,
+  `station-setup-mistake-*` (a mistake sent back to Station) and
+  `station-setup-applied-*` (the end, after the apply).
 
 ### System sections
 
@@ -1331,7 +1335,8 @@ frequency that doesn't match is the most common reason a radio hears
 nothing, finding 31). It opens from the Radio card's *Program your radio*
 button and from the frequency pill's sheet, which it replaces (two sheets
 never stack); focus returns to the button or pill that opened it. The end of
-first-run setup will link to it too, once #309's new setup screen lands.
+[first-run setup](#first-run-setup) has the same button, by *Done* once the
+apply has succeeded.
 The sheet is its own chunk, loaded when it first opens
 (`web/src/program/`).
 
