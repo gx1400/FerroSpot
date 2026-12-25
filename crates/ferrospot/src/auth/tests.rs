@@ -476,6 +476,15 @@ fn counting_auth() -> (Arc<Auth>, Arc<std::sync::atomic::AtomicUsize>) {
     (Arc::new(auth), hashes)
 }
 
+/// A source that doesn't say what its users may do leaves their API keys
+/// with nothing (#183): the trait's default is no role.
+#[test]
+fn a_source_without_roles_gives_its_keys_nothing() {
+    let (auth, _) = counting_auth();
+    assert!(auth.identities.has_admin());
+    assert_eq!(auth.identities.role_of("admin"), None);
+}
+
 /// Send `n` sign-ins at once, from the addresses `addr(i)` gives.
 async fn parallel_logins(
     app: &Router,

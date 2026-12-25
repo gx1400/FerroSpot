@@ -3,12 +3,15 @@
 //! A key is `fsp_<keyid>_<secret>`: the key id is public, the secret is 32
 //! random bytes and is handed out once, by [`Keys::create`]. The file under
 //! `/data` holds only `HMAC-SHA256(pepper, secret)`; the pepper is a second
-//! file beside it. Checking a presented key comes with the next part.
+//! file beside it. A key is refused without its pepper, after its expiry,
+//! from an address outside its ranges, and once its creator is gone; what it
+//! may do is its scopes less whatever its creator may no longer do.
 #![cfg_attr(
     not(test),
     expect(dead_code, reason = "the bearer check (#183 part A2) uses it")
 )]
 
+use std::net::IpAddr;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -18,7 +21,7 @@ use ring::hmac;
 use serde::{Deserialize, Serialize};
 
 use super::scope::ScopeSet;
-use super::{AuthError, Identity, hex, lock, random_bytes};
+use super::{AuthError, Identity, IdentitySource, constant_time_eq, hex, lock, random_bytes};
 
 /// Every key starts with this, so secret scanners can find a leaked one.
 pub const PREFIX: &str = "fsp_";
@@ -32,8 +35,13 @@ pub const MAX_KEYS: usize = 64;
 pub const MAX_NAME_CHARS: usize = 64;
 /// Most source ranges on one key.
 pub const MAX_RANGES: usize = 16;
+/// A key's last use reaches the file at most this often, in seconds (#93:
+/// few SD-card writes); in memory it is always current.
+const LAST_USED_SAVE_EVERY: u64 = 3600;
 const VERSION: u32 = 1;
 const DAY: u64 = 24 * 3600;
+/// Compared with for an unknown key id; no HMAC is all zeros.
+const NO_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// What the API and the UI may show of a key: everything but its hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,6 +71,9 @@ struct Record {
     info: KeyInfo,
     /// `HMAC-SHA256(pepper, secret)` in hex.
     hash: String,
+    /// The last use that reached the file.
+    #[serde(skip)]
+    last_use_saved: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -85,6 +96,32 @@ pub struct NewKey {
     pub scopes: ScopeSet,
     pub expiry: Expiry,
     pub ranges: Vec<String>,
+}
+
+/// A key that passed [`Keys::verify`], and what it may do now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub id: String,
+    pub name: String,
+    pub creator: String,
+    pub scopes: ScopeSet,
+}
+
+/// Why a key was refused. For the log and the audit record; the caller
+/// answers every one of them the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// Not `fsp_<keyid>_<secret>`.
+    Malformed,
+    /// No such key, or the wrong secret.
+    Unknown,
+    Expired,
+    /// From an address outside the key's ranges.
+    Address,
+    /// Its creator is gone, or may do nothing the key was given.
+    Creator,
+    /// The pepper file is missing or unreadable: no key can be checked.
+    Unavailable,
 }
 
 struct State {
@@ -122,6 +159,15 @@ fn base64url(bytes: &[u8]) -> String {
         }
     }
     out
+}
+
+/// The key id and secret of a well-formed key.
+fn parse(key: &str) -> Option<(&str, &str)> {
+    let (id, secret) = key.strip_prefix(PREFIX)?.split_once('_')?;
+    let id_ok = id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let secret_ok = secret.len() == 43
+        && (secret.bytes()).all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    (id_ok && secret_ok).then_some((id, secret))
 }
 
 fn hash(pepper: &hmac::Key, secret: &str) -> String {
@@ -303,6 +349,7 @@ impl Keys {
         next.push(Record {
             info: info.clone(),
             hash: hash(pepper, &secret),
+            last_use_saved: 0,
         });
         self.save(&next)?;
         state.records = next;
@@ -322,6 +369,71 @@ impl Keys {
         }
         tracing::info!(key_id = id, "API key revoked");
         self.save(&state.records).map(|()| true)
+    }
+
+    /// Check a key presented from `from` at `now`.
+    pub fn verify(
+        &self,
+        key: &str,
+        from: Option<IpAddr>,
+        now: u64,
+        accounts: &dyn IdentitySource,
+    ) -> Result<Grant, Refused> {
+        self.verify_for(key, from, now, |user| {
+            accounts.role_of(user).map(super::Role::scopes)
+        })
+    }
+
+    /// [`Keys::verify`], with what each creator may do now from `rights`.
+    /// Expiry, address and creator are looked at only after the secret
+    /// matched, so a caller without it learns nothing about a key.
+    fn verify_for(
+        &self,
+        key: &str,
+        from: Option<IpAddr>,
+        now: u64,
+        rights: impl Fn(&str) -> Option<ScopeSet>,
+    ) -> Result<Grant, Refused> {
+        let (id, secret) = parse(key).ok_or(Refused::Malformed)?;
+        let mut state = lock(&self.state);
+        let State { records, pepper } = &mut *state;
+        let pepper = pepper.as_ref().ok_or(Refused::Unavailable)?;
+        let presented = hash(pepper, secret);
+        let found = records.iter_mut().find(|r| r.info.id == id);
+        // An unknown key id costs the same comparison as a wrong secret.
+        let stored = found.as_ref().map_or(NO_HASH, |r| r.hash.as_str());
+        let matches = constant_time_eq(presented.as_bytes(), stored.as_bytes());
+        let Some(record) = found.filter(|_| matches) else {
+            return Err(Refused::Unknown);
+        };
+        let info = &mut record.info;
+        if info.expires_at.is_some_and(|at| now >= at) {
+            return Err(Refused::Expired);
+        }
+        let in_range =
+            |ip| (info.ranges.iter()).any(|r| Cidr::parse(r).is_ok_and(|c| c.contains(ip)));
+        if !info.ranges.is_empty() && !from.is_some_and(in_range) {
+            return Err(Refused::Address);
+        }
+        let scopes = rights(&info.creator).map_or(ScopeSet::EMPTY, |r| r.intersection(info.scopes));
+        if scopes.is_empty() {
+            return Err(Refused::Creator);
+        }
+        info.last_used_at = Some(now);
+        info.last_used_from = from.map(|ip| ip.to_string());
+        let grant = Grant {
+            id: info.id.clone(),
+            name: info.name.clone(),
+            creator: info.creator.clone(),
+            scopes,
+        };
+        if now.saturating_sub(record.last_use_saved) >= LAST_USED_SAVE_EVERY {
+            record.last_use_saved = now;
+            if let Err(e) = self.save(records) {
+                tracing::warn!("API key last use not saved: {e}");
+            }
+        }
+        Ok(grant)
     }
 }
 
