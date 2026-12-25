@@ -20,7 +20,7 @@ const GATEWAY_FILES: [&str; 4] = [
 
 /// A `reflectors.json` as dvHostFileGeneration writes it, with a member and
 /// a list a later generator might add.
-fn doc() -> Value {
+pub(in crate::reflectors) fn doc() -> Value {
     json!({
         "format": 1,
         "generated_at": "2026-12-24T12:00:00Z",

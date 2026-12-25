@@ -26,7 +26,7 @@ use serde::Deserialize;
 use crate::talkgroups::write_file;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// The credit, licence and "modified" note, as on the project's site.
 pub const ATTRIBUTION_FILE: &str = "ATTRIBUTION.txt";

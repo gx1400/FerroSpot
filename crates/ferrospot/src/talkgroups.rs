@@ -165,12 +165,12 @@ pub fn next_weekly(checked: u64, slot: u64) -> u64 {
     if at > checked { at } else { at + WEEK }
 }
 
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     use std::hash::{BuildHasher as _, Hasher as _, RandomState};
     RandomState::new().build_hasher().finish()
 }
 
-fn between(range: (Duration, Duration)) -> Duration {
+pub(crate) fn between(range: (Duration, Duration)) -> Duration {
     let (lo, hi) = range;
     let span = hi.saturating_sub(lo).as_millis().max(1);
     lo + Duration::from_millis(u64::try_from(u128::from(random()) % span).unwrap_or(0))

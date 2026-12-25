@@ -22,11 +22,10 @@
 //!   one that fails the check, and the files in use stay.
 //!
 //! - The time of each request is written to the status file before it
-//!   goes out, with a `Retry-After` the server sent, so that whatever
-//!   schedules the downloads can keep to one request an hour for a URL
-//!   across restarts.
-//!
-//! Nothing starts this yet: the schedule is part 1c-3b.
+//!   goes out, with a `Retry-After` the server sent, so that the schedule
+//!   keeps to one request an hour for a URL across restarts.
+//! - When it runs is [`schedule`]: every six hours, and never the same
+//!   URL more often than hourly.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +41,7 @@ use crate::dmrid::fetch::{self, FetchError, Outcome, Timeouts};
 use crate::talkgroups::{Collect, unix_now, write_file};
 
 pub mod render;
+pub mod schedule;
 #[cfg(test)]
 mod tests;
 
@@ -158,6 +158,9 @@ pub struct Status {
     pub checked: u64,
     /// The last attempt, if it failed; `None` once one succeeds.
     pub rejected: Option<Rejected>,
+    /// This hotspot's second of the six hours for the download, drawn once
+    /// ([`schedule`]).
+    pub slot: Option<u64>,
     /// The last request: when it went out (Unix seconds) and where to.
     /// Written before the request, so that a restart doesn't ask the same
     /// URL again within the hour.
@@ -182,6 +185,7 @@ impl Status {
         }
         *self = Self {
             rejected: self.rejected.take(),
+            slot: self.slot,
             tried: self.tried,
             tried_url: std::mem::take(&mut self.tried_url),
             ..Self::default()
@@ -490,6 +494,7 @@ impl Downloader {
             fetched: now,
             checked: now,
             rejected: None,
+            slot: status.slot,
             tried: status.tried,
             tried_url: std::mem::take(&mut status.tried_url),
         };
