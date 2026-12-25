@@ -862,6 +862,14 @@ pub fn talkgroup_source(paths: &Paths) -> Option<crate::talkgroups::Source> {
     Some(crate::talkgroups::Source::from_config(&config))
 }
 
+/// Where the reflector lists come from (#741), per the config on disk;
+/// `None` without a valid config.
+pub fn reflector_source(paths: &Paths) -> Option<crate::reflectors::Source> {
+    let text = std::fs::read_to_string(&paths.config).ok()?;
+    let config = ferrospot_config::load_toml(&text).ok()?;
+    Some(crate::reflectors::Source::from_config(&config))
+}
+
 /// `[gps]` and the station position, per the config on disk (#284); `None`
 /// without a valid config.
 pub fn gps_source(paths: &Paths) -> Option<crate::gps::Source> {

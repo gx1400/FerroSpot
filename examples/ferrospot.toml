@@ -98,9 +98,10 @@ enabled = true
 # allow_local = false           # as for the DMR IDs above
 
 # Reflector lists (YSF, P25, NXDN, M17, URF, D-Star): where reflectors.json
-# comes from, the project's host-file site or a generator of your own. This
-# version doesn't download it yet and uses the lists that came with the image
-# (docs/hostfiles.md). These are the defaults.
+# comes from, the project's host-file site or a generator of your own. It is
+# downloaded every 6 hours, never more often than hourly; enabled = false
+# keeps the lists already on the hotspot (docs/hostfiles.md). These are the
+# defaults.
 # [hostfiles.reflectors]
 # enabled = true
 # url = "https://hostfiles.nz0p.com/reflectors.json"

@@ -26,3 +26,8 @@ enabled = true
 # No network connections: the DMR ID database isn't downloaded.
 [hostfiles.dmr_ids]
 enabled = false
+
+# Nor the reflector lists: the simulator, the tests and the demo use the ones
+# that came with the image.
+[hostfiles.reflectors]
+enabled = false

@@ -1036,11 +1036,13 @@ Planned: host-file and backup endpoints.
    `dmr-gateway/dynamic` on the same connection (`Feed::command`), embedded
    broker only.
 4. **Host files.** Each image bundles the host-file set built by
-   dvHostFileGeneration, seeded into `/data/hostfiles` on start. The hotspot's
-   own updater for the reflector lists and the talkgroup lists is still to
-   come (#11). A hotspot never calls DVRef; the method of decision 87
-   (#431) fetches `reflectors.json` from project hosting and renders the
-   gateway files with the pinned `dvhostfiles` crate. The DMR ID database is its first
+   dvHostFileGeneration, seeded into `/data/hostfiles` on start. A hotspot
+   never calls DVRef; by the method of decision 87 (#431) it fetches
+   `reflectors.json` from project hosting every 6 hours
+   (`reflectors/schedule.rs`, decision 133; `[hostfiles.reflectors]`) and
+   renders the gateway files with the pinned `dvhostfiles` crate
+   (`reflectors/render.rs`). Its status API and the Host files page are
+   still to come (#741). The DMR ID database is its first
    part (#184, decision 42; sources and checks in [host files](hostfiles.md)):
    `dmrid/updater.rs` downloads `RadioID.net`'s `user.csv` once a day at
    06:00 UTC plus a fixed per-process delay of up to 15 minutes (10 to 60 s
