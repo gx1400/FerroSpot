@@ -12,6 +12,7 @@ import { TYPING_PAUSE_MS } from './hostfiles/OwnEntries.tsx'
 import Settings from './Settings.tsx'
 import { CHECK_DELAY_MS, discard, editor, forgetDiscarded, isDirty, resetEditor, setLocalError } from './store.ts'
 import type { Doc } from './toml.ts'
+import { REFLECTORS_PATH, resetReflectors } from './ysf/reflectors.ts'
 
 class InertEventSource {
   addEventListener() {}
@@ -683,6 +684,32 @@ describe('every settings page in the shell (#429)', () => {
     expect(box).not.toHaveTextContent('Default:')
     fireEvent.change(url, { target: { value: '' } })
     expect(url).toHaveAccessibleDescription(/Default: https:\/\/radioid\.net\/static\/user\.csv/)
+  })
+
+  it('asks for the YSF reflector list with the config on Network logins, and lets a failure go (#571)', async () => {
+    resetReflectors()
+    // Nothing answers but the list, which fails: no form is ever drawn, so
+    // only the page itself can have asked for it.
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string) => {
+        const path = new URL(input, 'http://localhost').pathname
+        asked.push(path)
+        return path === REFLECTORS_PATH ? new Response('', { status: 500 }) : new Promise<Response>(() => {})
+      }),
+    )
+    render(<Settings page="networks" />)
+    await waitFor(() => expect(asked).toContain(REFLECTORS_PATH))
+    expect(screen.queryByLabelText('Server')).toBeNull()
+    // Not on another page.
+    cleanup()
+    asked.length = 0
+    resetReflectors()
+    render(<Settings page="mqtt" />)
+    await act(async () => {})
+    expect(asked).not.toContain(REFLECTORS_PATH)
+    resetReflectors()
   })
 
   it('says the MQTT topic prefix\'s default in words, and resets to it (#571, criterion 6)', async () => {
