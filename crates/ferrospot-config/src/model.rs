@@ -280,7 +280,8 @@ pub struct Reflectors {
     /// NAT's `100.64`-`127.x`). Either way, this machine itself, link-local
     /// and cloud metadata addresses are refused. It applies to a `url`
     /// other than the default (`docs/hostfiles.md`, "A source of your
-    /// own").
+    /// own"). It also decides whether a reflector in the lists may have an
+    /// address on your own network: only with `true`.
     #[serde(default)]
     pub allow_local: bool,
 }

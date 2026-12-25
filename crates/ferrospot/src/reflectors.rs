@@ -21,6 +21,11 @@
 //!   anything is replaced: a file that can't be rendered is refused like
 //!   one that fails the check, and the files in use stay.
 //!
+//! - The time of each request is written to the status file before it
+//!   goes out, with a `Retry-After` the server sent, so that whatever
+//!   schedules the downloads can keep to one request an hour for a URL
+//!   across restarts.
+//!
 //! Nothing starts this yet: the schedule is part 1c-3b.
 
 use std::collections::BTreeMap;
@@ -52,6 +57,10 @@ const LICENSE: &str = "CC-BY-4.0";
 /// A list may have at most this much fewer entries than in the last copy
 /// from the same URL: the generator's own limit (decision 87).
 const MAX_DROP_PERCENT: usize = 25;
+/// Most entries a file may have, all lists together: six times the 3,400
+/// of 2026. Rendering takes memory for each entry, not only for each byte
+/// (measured in decision 124), so the size limit alone doesn't bound it.
+const MAX_ENTRIES: usize = 20_000;
 /// The lists whose gateways take reflectors from the file.
 const REFLECTOR_LISTS: [&str; 5] = ["ysf", "p25", "nxdn", "m17", "urf"];
 const DMR_NETWORKS: &str = "dmr_networks";
@@ -73,6 +82,9 @@ pub struct Source {
     pub callsign: String,
     /// Which addresses the download may go to (`allow_local`).
     pub addresses: fetch::AddressPolicy,
+    /// A reflector in the lists may be on the operator's own network
+    /// (`allow_local`); otherwise such an address is left out.
+    pub own_network: bool,
 }
 
 impl Source {
@@ -83,6 +95,7 @@ impl Source {
             url: reflectors.url.clone(),
             callsign: config.station.callsign.clone(),
             addresses: Reach::of_reflectors(reflectors).into(),
+            own_network: reflectors.allow_local,
         }
     }
 
@@ -121,6 +134,10 @@ pub struct Rejected {
     pub at: u64,
     pub why: Why,
     pub reason: String,
+    /// The server's `Retry-After`, as the time (Unix seconds) before which
+    /// it isn't asked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at: Option<u64>,
 }
 
 /// `reflectors-status.json`.
@@ -141,6 +158,41 @@ pub struct Status {
     pub checked: u64,
     /// The last attempt, if it failed; `None` once one succeeds.
     pub rejected: Option<Rejected>,
+    /// The last request: when it went out (Unix seconds) and where to.
+    /// Written before the request, so that a restart doesn't ask the same
+    /// URL again within the hour.
+    pub tried: u64,
+    pub tried_url: String,
+}
+
+impl Status {
+    /// Forget the copy this describes when the files on disk aren't its:
+    /// `GENERATED_AT` says another time (`seed-hostfiles` put a newer
+    /// image's snapshot over a downloaded copy, or the gateway files were
+    /// written and this status then wasn't). What is there is then treated
+    /// as the copy that came with the image: the next download sends no
+    /// validators and compares no counts. `true` when it forgot one.
+    pub fn forget_a_replaced_copy(&mut self, dir: &Path) -> bool {
+        if self.url.is_empty() {
+            return false;
+        }
+        let on_disk = std::fs::read_to_string(dir.join(render::GENERATED_AT_FILE)).ok();
+        if on_disk.as_deref().map(str::trim) == self.generated_at.as_deref() {
+            return false;
+        }
+        *self = Self {
+            rejected: self.rejected.take(),
+            tried: self.tried,
+            tried_url: std::mem::take(&mut self.tried_url),
+            ..Self::default()
+        };
+        true
+    }
+
+    /// The copy in `dir` was downloaded from `url`.
+    pub fn current_for(&self, dir: &Path, url: &str) -> bool {
+        self.url == url && dir.join(REFLECTORS_FILE).is_file()
+    }
 }
 
 /// A file that passed [`check`].
@@ -229,6 +281,9 @@ pub fn check(body: &[u8], last: Option<&BTreeMap<String, usize>>) -> Result<Acce
     {
         return Err("the file lists no reflectors".to_owned());
     }
+    if counts.values().sum::<usize>() > MAX_ENTRIES {
+        return Err(format!("the file has more than {MAX_ENTRIES} entries"));
+    }
     // Walk the lists this build counts, not the names in `last`: a name it
     // doesn't know (a newer build's status file, a damaged one) is ignored,
     // and no name from a file ends up in the reason.
@@ -265,19 +320,27 @@ fn rejected(why: Why, reason: impl std::fmt::Display) -> Rejected {
         at: unix_now(),
         why,
         reason: reason.to_string(),
+        retry_at: None,
     }
 }
 
 impl From<FetchError> for Rejected {
     fn from(e: FetchError) -> Self {
+        let mut wait = None;
         let why = match &e {
             FetchError::Address { .. } => Why::Address,
             FetchError::TooLarge(_) => Why::TooLarge,
             FetchError::Timeout => Why::Timeout,
-            FetchError::Status(_) | FetchError::RateLimited { .. } => Why::Status,
+            FetchError::RateLimited { retry_after, .. } => {
+                wait = *retry_after;
+                Why::Status
+            }
+            FetchError::Status(_) => Why::Status,
             _ => Why::Network,
         };
-        rejected(why, e)
+        let mut rejected = rejected(why, e);
+        rejected.retry_at = wait.map(|wait| rejected.at.saturating_add(wait.as_secs()));
+        rejected
     }
 }
 
@@ -323,6 +386,9 @@ impl Downloader {
     /// the reason is returned and kept in the status file.
     pub async fn download(&self, src: &Source) -> Result<Download, Rejected> {
         let mut status = read_status(&self.dir).unwrap_or_default();
+        if status.forget_a_replaced_copy(&self.dir) {
+            tracing::info!("reflector lists: the copy in use isn't the last download");
+        }
         let result = self.attempt(src, &mut status).await;
         let host = HttpUrl::parse(&src.url).map_or_else(|_| String::new(), |u| u.host);
         match &result {
@@ -349,7 +415,12 @@ impl Downloader {
         // download useless.
         std::fs::create_dir_all(&self.dir)
             .map_err(|e| rejected(Why::Storage, format!("{}: {e}", self.dir.display())))?;
-        let current = status.url == src.url && self.dir.join(REFLECTORS_FILE).is_file();
+        let current = status.current_for(&self.dir, &src.url);
+        // Before the request, so that a restart can't ask the same URL again
+        // within the hour; without it nothing is asked.
+        status.tried = unix_now();
+        status.tried_url.clone_from(&src.url);
+        write_status(&self.dir, status)?;
         let request = fetch::Request {
             url,
             user_agent: src.user_agent(),
@@ -361,11 +432,14 @@ impl Downloader {
             max_body: self.max_body,
             addresses: src.addresses,
         };
+        let conditional = request.etag.is_some() || request.last_modified.is_some();
         let outcome = fetch::fetch(&request, || Ok(Collect::default())).await?;
         let now = unix_now();
         let Outcome::Fetched(fetched) = outcome else {
-            // Without validators a 304 says nothing about the copy in use.
-            if !current {
+            // Without validators a 304 says nothing about the copy in use:
+            // also when that copy is from this URL and its validators were
+            // dropped after a failed write.
+            if !conditional {
                 let reason = "the server answered HTTP 304 to a request without validators";
                 return Err(rejected(Why::Status, reason));
             }
@@ -376,6 +450,7 @@ impl Downloader {
         };
         let dir = self.dir.clone();
         let last = current.then(|| status.counts.clone());
+        let own_network = src.own_network;
         // On a blocking thread: the file is megabytes of JSON. The flag
         // says whether `reflectors.json` was replaced before it failed.
         let accepted = tokio::task::spawn_blocking(move || {
@@ -383,7 +458,7 @@ impl Downloader {
                 .map_err(|reason| (rejected(Why::Format, reason), false))?;
             // In memory first: nothing is replaced by a file that can't
             // become the gateway files.
-            let files = render::render(&fetched.value)
+            let files = render::render(&fetched.value, own_network)
                 .map_err(|reason| (rejected(Why::Format, reason), false))?;
             write_file(&dir, REFLECTORS_FILE, &fetched.value).map_err(|e| {
                 let reason = format!("writing {REFLECTORS_FILE}: {e}");
@@ -415,6 +490,8 @@ impl Downloader {
             fetched: now,
             checked: now,
             rejected: None,
+            tried: status.tried,
+            tried_url: std::mem::take(&mut status.tried_url),
         };
         write_status(&self.dir, status)?;
         Ok(Download::Updated(accepted))

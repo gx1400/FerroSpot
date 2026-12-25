@@ -20,7 +20,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
 use dvhostfiles::model::{Lists, Reflector, ReflectorList, Snapshot, Source, YsfInfo};
-use ferrospot_config::outbound::{NonPublic, non_public};
+use ferrospot_config::outbound::non_public;
 use serde::Deserialize;
 
 use crate::talkgroups::write_file;
@@ -110,28 +110,29 @@ fn plain(text: &str) -> bool {
 }
 
 /// `text` when it is an address of `T`'s family that a reflector can have:
-/// public, or on the operator's own network (a list of their own may name a
-/// reflector there). Never this machine, the local link, a metadata service
-/// or a reserved range, and never a name: the gateways would resolve it.
-fn address<T>(text: Option<String>) -> Option<String>
+/// public, or with `own_network` (the source's `allow_local`) on the
+/// operator's own network, where a list of their own may name a reflector.
+/// Never this machine, the local link, a metadata service or a reserved
+/// range, and never a name: the gateways would resolve it.
+fn address<T>(text: Option<String>, own_network: bool) -> Option<String>
 where
     T: std::str::FromStr + Into<IpAddr>,
 {
     let text = text?;
     let ip: IpAddr = text.parse::<T>().ok()?.into();
     non_public(ip)
-        .is_none_or(NonPublic::own_network)
+        .is_none_or(|class| own_network && class.own_network())
         .then_some(text)
 }
 
-fn reflector(e: Entry) -> Reflector {
+fn reflector(e: Entry, own_network: bool) -> Reflector {
     Reflector {
         designator: e.designator,
         name: e.name,
         description: e.description,
         country: e.country,
-        ipv4: address::<Ipv4Addr>(e.ipv4),
-        ipv6: address::<Ipv6Addr>(e.ipv6),
+        ipv4: address::<Ipv4Addr>(e.ipv4, own_network),
+        ipv6: address::<Ipv6Addr>(e.ipv6, own_network),
         port: e.port.filter(|port| *port != 0),
         ysf: e.ysf.map(|y| YsfInfo {
             use_xx_prefix: y.use_xx_prefix,
@@ -142,11 +143,11 @@ fn reflector(e: Entry) -> Reflector {
     }
 }
 
-fn list(list: Option<DocList>) -> Option<ReflectorList> {
+fn list(list: Option<DocList>, own_network: bool) -> Option<ReflectorList> {
     // An empty designator names no reflector a gateway could link to.
     let entries: Vec<Reflector> = (list?.entries.into_iter())
         .filter(|e| !e.designator.is_empty())
-        .map(reflector)
+        .map(|e| reflector(e, own_network))
         .collect();
     Some(ReflectorList {
         upstream_generated_at: String::new(),
@@ -164,8 +165,9 @@ pub struct Files(Vec<(&'static str, String)>);
 /// quotes the file.
 ///
 /// A list the file doesn't have, or one with no record a gateway can use,
-/// gives no file, so the one in use stays.
-pub fn render(body: &[u8]) -> Result<Files, String> {
+/// gives no file, so the one in use stays. `own_network`: keep a reflector's
+/// address on the operator's own network (the source's `allow_local`).
+pub fn render(body: &[u8], own_network: bool) -> Result<Files, String> {
     let doc: Doc = serde_json::from_slice(body)
         .map_err(|_| "this version can't render the file's reflector lists".to_owned())?;
     if !is_utc_time(&doc.generated_at) {
@@ -198,10 +200,10 @@ pub fn render(body: &[u8]) -> Result<Files, String> {
             modified: source.modified,
         },
         lists: Lists {
-            ysf: list(doc.lists.ysf),
-            p25: list(doc.lists.p25),
-            nxdn: list(doc.lists.nxdn),
-            m17: list(doc.lists.m17),
+            ysf: list(doc.lists.ysf, own_network),
+            p25: list(doc.lists.p25, own_network),
+            nxdn: list(doc.lists.nxdn, own_network),
+            m17: list(doc.lists.m17, own_network),
             ..Lists::default()
         },
     };
