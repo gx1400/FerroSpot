@@ -45,7 +45,7 @@ export interface FieldSpec {
   help?: Key
   /** Background behind the label's (i), at most 240 characters; shown
    * under the field with Help text: Detailed (#569). Neither is drawn on
-   * secret or slot fields, which have no label line. */
+   * slot fields, which have no label line. */
   tip?: Key
   /** Shown after the field; units like MHz are never translated. */
   unit?: Key
@@ -68,8 +68,12 @@ export interface FieldSpec {
   /** An emptied optional text box stays empty instead of falling back to
    * the default, which would mean something else (a Nextion's own port). */
   keepEmpty?: boolean
-  /** A warning of its own under the help, e.g. RadioID's word on a DMR ID. */
+  /** A line of its own under the help, in the field's description, e.g.
+   * RadioID's word on a DMR ID or a BrandMeister API key's check. */
   warning?: ComponentType<import('./Fields.tsx').WarningProps>
+  /** A secret's words where *password* doesn't fit: its *Show* button, and
+   * *Remove*, which only a secret that names it offers (#508). */
+  secret?: { show: Key; remove: Key }
   /** Shown only while this holds, e.g. beacon timing only for timed beacons. */
   when?: (doc: Doc, entry?: Doc) => boolean
   autoComplete?: string

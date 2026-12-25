@@ -7,6 +7,7 @@ import {
   deepEqual,
   diagnosticText,
   dropSecrets,
+  maskSecrets,
   errorsAt,
   getIn,
   PLACEHOLDER,
@@ -72,6 +73,26 @@ describe('secrets', () => {
       dmr: { networks: [{ name: 'BM', ids: [1, 2] }, { name: 'TGIF', password: PLACEHOLDER }] },
     })
     expect(doc).toEqual(before)
+  })
+
+  it('shows every set secret as the placeholder, or only those sent, leaving the document as it is (#508)', () => {
+    const doc = {
+      mqtt: { host: 'broker', password: 'typed' },
+      dmr: { networks: [{ name: 'BM', password: 'typed', api_key: 'fake-key', ids: [1, 2] }, { name: 'TGIF' }] },
+    }
+    const before = structuredClone(doc)
+    const isSecret = (p: (string | number)[]) => /(password|api_key)$/.test(pathText(p))
+    expect(maskSecrets(doc, isSecret)).toEqual({
+      mqtt: { host: 'broker', password: PLACEHOLDER },
+      dmr: { networks: [{ name: 'BM', password: PLACEHOLDER, api_key: PLACEHOLDER, ids: [1, 2] }, { name: 'TGIF' }] },
+    })
+    expect(doc).toEqual(before)
+    // An edit made while the apply ran (a newer key) stays as typed.
+    const sent = { ...doc, mqtt: { host: 'broker', password: 'older' } }
+    expect(maskSecrets(doc, isSecret, sent)).toEqual({
+      mqtt: { host: 'broker', password: 'typed' },
+      dmr: { networks: [{ name: 'BM', password: PLACEHOLDER, api_key: PLACEHOLDER, ids: [1, 2] }, { name: 'TGIF' }] },
+    })
   })
 })
 

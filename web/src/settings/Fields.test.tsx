@@ -1,12 +1,13 @@
 // The generic drop-down for a number picked by name (`control: 'choice'`)
 // and a variant switch that keeps a setting per variant (`perVariant`),
 // for Settings → Screen (#348), drawn from the real schema.
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import schemaJson from '../fixtures/config-schema.json'
 import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import { Field, SectionFrame } from './Fields.tsx'
+import { PLACEHOLDER } from './model.ts'
 import type { FieldSpec } from './pages.ts'
 import type { Schema } from './schema.ts'
 import { editor, resetEditor } from './store.ts'
@@ -161,5 +162,119 @@ describe('a variant switch', () => {
     editor.set({ ...editor.get(), draft: { display: { ...(editor.get().draft.display as Doc), brightness: 200 } } })
     fireEvent.change(select, { target: { value: 'nextion' } })
     expect(editor.get().draft.display).toMatchObject({ type: 'nextion', brightness: 50 })
+  })
+})
+
+// #508: what every write-only secret does. The words of other fields stand
+// in for a page's own *Show* ("Modem type") and *Remove* ("Removed").
+describe('a write-only secret', () => {
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  const PASSWORD: FieldSpec = { path: 'mqtt.password', label: 'settings.mqtt.password' }
+  const REMOVABLE: FieldSpec = {
+    ...PASSWORD,
+    tip: 'settings.station.dmrIdTip',
+    mono: true,
+    secret: { show: 'settings.radio.modem', remove: 'settings.review.secretRemoved' },
+  }
+  /** An obviously made-up secret. */
+  const TYPED = 'fake-secret-for-tests-only'
+  const stored = (): Doc => ({ mqtt: { mode: 'external', host: 'broker', password: PLACEHOLDER } })
+  const draft = (d: Doc) => act(() => editor.set({ ...editor.get(), draft: d }))
+
+  it('keeps what is typed in the box only, never in the markup', () => {
+    show(PASSWORD, { mqtt: { mode: 'external', host: 'broker' } })
+    const box = screen.getByLabelText('Password')
+    expect(box).toHaveAccessibleDescription(/^Not set/)
+    fireEvent.change(box, { target: { value: TYPED } })
+    expect(editor.get().draft).toEqual({ mqtt: { mode: 'external', host: 'broker', password: TYPED } })
+    expect(box).toHaveAccessibleDescription(/^New, saved when you apply/)
+    expect(box).toHaveValue(TYPED)
+    expect(box).not.toHaveAttribute('value')
+    expect(document.body.innerHTML).not.toContain(TYPED)
+    // Shown as text, it is still only in the box.
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(box).toHaveAttribute('type', 'text')
+    expect(box).not.toHaveAttribute('value')
+    expect(document.body.innerHTML).not.toContain(TYPED)
+    // The box follows the draft: a discard empties it, an undo fills it.
+    draft({ mqtt: { mode: 'external', host: 'broker' } })
+    expect(box).toHaveValue('')
+    draft({ mqtt: { mode: 'external', host: 'broker', password: TYPED } })
+    expect(box).toHaveValue(TYPED)
+    expect(document.body.innerHTML).not.toContain(TYPED)
+  })
+
+  it('offers no Remove unless its page names one; a secret left out is then an empty box', () => {
+    show(PASSWORD, stored())
+    expect(screen.getByText('Saved (hidden)')).toBeInTheDocument()
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Change'])
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveAccessibleDescription('Password')
+    draft({ mqtt: { mode: 'external', host: 'broker' } })
+    expect(screen.queryByText('Removed when you apply')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Password')).toHaveAccessibleDescription(/^Not set/)
+    expect(screen.getByRole('button', { name: 'Show password' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('removes with Remove, says so, and moves focus to the button that replaces the one pressed', () => {
+    show(REMOVABLE, stored())
+    const field = document.querySelector<HTMLElement>('[data-path="mqtt.password"]')!
+    const names = () => within(field).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)
+    // The (i), then Change, then the quieter Remove; both read with the field's name.
+    expect(names()).toEqual(['About Password', 'Change', 'Removed'])
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveAccessibleDescription('Password')
+    const remove = screen.getByRole('button', { name: 'Removed' })
+    expect(remove).toHaveAccessibleDescription('Password')
+    expect(remove).toHaveClass('ghost')
+    fireEvent.click(remove)
+    expect(editor.get().draft).toEqual({ mqtt: { mode: 'external', host: 'broker' } })
+    expect(within(field).getByText('Removed when you apply')).toBeInTheDocument()
+    expect(names()).toEqual(['About Password', 'Keep the saved one'])
+    expect(screen.getByRole('button', { name: 'Keep the saved one' })).toHaveFocus()
+    // Keep: the placeholder is back, and so is Change, with focus.
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the saved one' }))
+    expect(editor.get().draft).toEqual(stored())
+    expect(within(field).getByText('Saved (hidden)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus()
+  })
+
+  it('changes in a box with the page’s own words, and Keep goes back to Change', () => {
+    show(REMOVABLE, stored())
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    const box = screen.getByLabelText('Password')
+    expect(box).toHaveFocus()
+    expect(box).toHaveAccessibleDescription(/^Type the new one/)
+    expect(box).toHaveClass('mono')
+    expect(box).toHaveAttribute('translate', 'no')
+    expect(screen.getByRole('button', { name: 'About Password' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Modem type' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.change(box, { target: { value: TYPED } })
+    expect(editor.get().draft).toEqual({ mqtt: { mode: 'external', host: 'broker', password: TYPED } })
+    // Emptied again, the saved one stays.
+    fireEvent.change(box, { target: { value: '' } })
+    expect(editor.get().draft).toEqual(stored())
+    fireEvent.change(box, { target: { value: TYPED } })
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the saved one' }))
+    expect(editor.get().draft).toEqual(stored())
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveFocus()
+    expect(document.body.innerHTML).not.toContain(TYPED)
+  })
+
+  it('ends a change when an apply lands: the saved one, hidden', () => {
+    show(REMOVABLE, stored())
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: TYPED } })
+    // What the store does once the hotspot has taken it.
+    act(() => editor.set({ ...editor.get(), saved: stored(), draft: stored() }))
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    expect(screen.getByText('Saved (hidden)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toBeInTheDocument()
+  })
+
+  it('shows its tip under the field with Help text: Detailed', () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    show(REMOVABLE, stored())
+    expect(screen.queryByRole('button', { name: /^About / })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change' })).toHaveAccessibleDescription(`Password ${TIP_TEXT}`)
   })
 })

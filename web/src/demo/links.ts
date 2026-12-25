@@ -6,6 +6,7 @@
 // *Radio and web* (#510), slot 1 passes every talkgroup, as a BrandMeister
 // hotspot with one such rule would.
 import type { Snapshot } from '../feed.ts'
+import { demoKeyReport } from './config.ts'
 import { demoDstarChange, demoDstarLinks, demoDstarProvider, resetDemoDstarLinks } from './dstarLinks.ts'
 import { demoM17Change, demoM17Provider } from './m17Links.ts'
 import { demoReflectors } from './reflectors.ts'
@@ -56,6 +57,7 @@ const DISCONNECT = 4000
 
 function providers(now: number) {
   const s = withDemoLinks(snapshotAt(now), now)
+  const key = demoKeyReport()
   return {
     providers: [
       {
@@ -83,6 +85,8 @@ function providers(now: number) {
             ],
             // BrandMeister's statics (#413), as the hotspot read them a minute ago.
             profile: { network: 'BM', source: 'brandmeister_api', fetched_at: Math.floor(Date.now() / 1000) - 60, editable: false },
+            // The BrandMeister API key check (#508), signed in only on a hotspot.
+            ...(key && { api_key: key }),
           },
           parrot: { how: 'radio', private_call: 9990, slots: [1, 2], network: 'BM' },
         },

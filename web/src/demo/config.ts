@@ -100,15 +100,18 @@ function flatten(v: Value | undefined, path: string, out: Map<string, Value>): M
   return out
 }
 
+/** A network's secrets. */
+const NET_SECRETS = ['password', 'api_key'] as const
+
 /** With each placeholder replaced by the stored secret, as `secrets.rs` does. */
 function restore(doc: Doc): Doc {
   const out = structuredClone(doc)
   const nets = isTable(out.dmr) && Array.isArray(out.dmr.networks) ? out.dmr.networks : []
   const old = isTable(saved.dmr) && Array.isArray(saved.dmr.networks) ? saved.dmr.networks : []
   for (const n of nets) {
-    if (!isTable(n) || n.password !== PLACEHOLDER) continue
+    if (!isTable(n)) continue
     const before = old.find((o) => isTable(o) && o.name === n.name && o.address === n.address)
-    n.password = isTable(before) ? before.password : undefined
+    for (const k of NET_SECRETS) if (n[k] === PLACEHOLDER) n[k] = isTable(before) ? before[k] : undefined
   }
   return out
 }
@@ -117,8 +120,21 @@ function restore(doc: Doc): Doc {
 function shown(doc: Doc): string {
   const out = structuredClone(doc)
   const nets = isTable(out.dmr) && Array.isArray(out.dmr.networks) ? out.dmr.networks : []
-  for (const n of nets) if (isTable(n) && n.password !== undefined) n.password = PLACEHOLDER
+  for (const n of nets) for (const k of NET_SECRETS) if (isTable(n) && n[k] !== undefined) n[k] = PLACEHOLDER
   return stringifyToml(out, (p) => p === 'station.latitude' || p === 'station.longitude')
+}
+
+/** The BrandMeister API key check as `GET /api/v1/links` reports it
+ * (`targets.api_key`): the first enabled BrandMeister network's, while DMR
+ * is on. Nothing leaves the browser, so any key the demo holds works. */
+export function demoKeyReport(): { network: string; status: 'valid' | 'not_set'; checked_at: number | null } | undefined {
+  const dmr = saved.dmr
+  if (!isTable(dmr) || dmr.enabled !== true || !Array.isArray(dmr.networks)) return undefined
+  const net = dmr.networks.find((n) => isTable(n) && n.enabled !== false && typeof n.address === 'string' && /brandmeister/i.test(n.address))
+  if (!isTable(net) || typeof net.name !== 'string') return undefined
+  return net.api_key === undefined
+    ? { network: net.name, status: 'not_set', checked_at: null }
+    : { network: net.name, status: 'valid', checked_at: Math.floor(Date.now() / 1000) - 60 }
 }
 
 interface Diagnostic {

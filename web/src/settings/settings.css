@@ -394,6 +394,22 @@
   color: var(--muted);
 }
 
+/* A stored secret with two actions (*Change*, *Remove key*): they wrap
+ * together under "Saved (hidden)" when the line is too narrow. */
+.cfg-secret:has(.cfg-secret-actions) {
+  flex-wrap: wrap;
+}
+
+.cfg-secret:has(.cfg-secret-actions) .cfg-saved {
+  white-space: nowrap;
+}
+
+.cfg-secret-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
 .cfg-saved .icon {
   width: 1rem;
   height: 1rem;

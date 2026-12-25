@@ -93,6 +93,8 @@ describe('the review words', () => {
   it('say what changed, never a secret', () => {
     expect(changeText({ path: 'x', kind: 'changed', old: 'a', new: 'b', secret: false })).toBe('a → b')
     expect(changeText({ path: 'x', kind: 'changed', secret: true })).toBe('Changed (hidden)')
+    expect(changeText({ path: 'x', kind: 'added', secret: true })).toBe('Changed (hidden)')
+    expect(changeText({ path: 'x', kind: 'removed', secret: true })).toBe('Removed')
     expect(changeText({ path: 'x', kind: 'added', new: '3', secret: false })).toBe('Set to 3')
     expect(changeText({ path: 'x', kind: 'added', secret: false })).toBe('Set')
     expect(changeText({ path: 'x', kind: 'removed', old: '3', secret: false })).toBe('Left out (back to its default)')

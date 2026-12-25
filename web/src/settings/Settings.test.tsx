@@ -10,7 +10,8 @@ import { filterItems, STATIC_ITEMS } from '../palette.ts'
 import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import { TYPING_PAUSE_MS } from './hostfiles/OwnEntries.tsx'
 import Settings from './Settings.tsx'
-import { CHECK_DELAY_MS, discard, editor, forgetDiscarded, isDirty, resetEditor, setLocalError } from './store.ts'
+import { getIn, PLACEHOLDER } from './model.ts'
+import { applyEditor, CHECK_DELAY_MS, discard, editor, forgetDiscarded, isDirty, resetEditor, setLocalError, setValue } from './store.ts'
 
 class InertEventSource {
   addEventListener() {}
@@ -273,6 +274,83 @@ describe('Settings', () => {
     expect(screen.queryByTestId('config-bar')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Keep the saved one' }))
     expect(screen.getByText('Saved (hidden)')).toBeInTheDocument()
+  })
+
+  describe('once a new password is applied (#508)', () => {
+    /** An obviously made-up password. */
+    const TYPED = 'fake-password-for-tests-only'
+    const PW = ['dmr', 'networks', 0, 'password']
+    let release: () => void
+
+    /** The hotspot's own copy never comes back after the apply, so what
+     * the page holds is what the apply itself left; with `hold`, the apply
+     * waits for `release`. */
+    function slow(hold: boolean) {
+      const answer = fetch
+      const held = new Promise<void>((r) => (release = r))
+      let applied = false
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (applied && !init?.method && new URL(input, 'http://localhost').pathname === '/api/v1/config') return new Promise<Response>(() => {})
+        if (init?.method !== 'PUT') return answer(input, init)
+        if (hold) await held
+        applied = true
+        return answer(input, init)
+      })
+    }
+
+    it('holds only the placeholder at once, in the page and in the editor', async () => {
+      slow(false)
+      render(<Settings page="networks" />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Change' }))
+      const pw = screen.getByLabelText('Password')
+      fireEvent.change(pw, { target: { value: TYPED } })
+      expect(pw).not.toHaveAttribute('value')
+      expect(document.body.innerHTML).not.toContain(TYPED)
+      await settle()
+      fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+      const sheet = screen.getByRole('dialog', { name: 'Review changes' })
+      expect(sheet).toHaveTextContent('Changed (hidden)')
+      expect(sheet.textContent).not.toContain(TYPED)
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Apply' }))
+      expect(await within(sheet).findByRole('status')).toHaveTextContent('Applied.')
+      expect(calls.find((c) => c.method === 'PUT')!.body).toContain(TYPED)
+      expect(getIn(editor.get().saved, PW)).toBe(PLACEHOLDER)
+      expect(editor.get().draft).toBe(editor.get().saved)
+      expect(JSON.stringify(editor.get())).not.toContain(TYPED)
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+      expect(screen.getByText('Saved (hidden)')).toBeInTheDocument()
+      expect([...document.querySelectorAll('input')].map((i) => i.value)).not.toContain(TYPED)
+      expect(document.body.innerHTML).not.toContain(TYPED)
+    })
+
+    it('keeps an edit made during the apply, with the applied password as the placeholder', async () => {
+      slow(true)
+      render(<Settings page="networks" />)
+      await screen.findByText('Saved (hidden)')
+      act(() => setValue(PW, TYPED))
+      let landed!: Promise<void>
+      act(() => void (landed = applyEditor('now')))
+      act(() => setValue(['station', 'callsign'], 'W1AW'))
+      release()
+      await act(() => landed)
+      const e = editor.get()
+      expect(e.apply.state).toBe('done')
+      expect(getIn(e.saved, PW)).toBe(PLACEHOLDER)
+      expect(getIn(e.draft, PW)).toBe(PLACEHOLDER)
+      expect(getIn(e.saved, ['station', 'callsign'])).toBe('N0CALL')
+      expect(getIn(e.draft, ['station', 'callsign'])).toBe('W1AW')
+      expect(JSON.stringify(e)).not.toContain(TYPED)
+      // The later edit is the one change left.
+      await settle()
+      expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change')
+    })
+  })
+
+  it('opens a link to a stored secret with focus on its Change button (#508)', async () => {
+    window.history.replaceState(null, '', '/settings/networks?focus=dmr.networks%5B0%5D.password')
+    render(<Settings page="networks" />)
+    const change = await screen.findByRole('button', { name: 'Change' })
+    await waitFor(() => expect(change).toHaveFocus())
   })
 
   it('says what a changed field was, undoes it, and resets to the default', async () => {

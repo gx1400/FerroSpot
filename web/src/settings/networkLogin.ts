@@ -89,7 +89,8 @@ export function useLoginFocus(e: Editor): void {
     return () => clearTimeout(timer)
   }, [i, name, slot])
   // A link that names a field (`?focus=station.dmr_id`, a network's *Edit
-  // DMR ID*, #622): that field, once per link, with the draft kept.
+  // DMR ID*, #622; `?focus=dmr.networks[0].api_key`, #508): that field, once
+  // per link, with the draft kept.
   const focus = ready ? linkedField(search) : undefined
   const focused = useRef<string>(undefined)
   useEffect(() => {
@@ -99,7 +100,9 @@ export function useLoginFocus(e: Editor): void {
       focused.current = focus
       const field = document.querySelector<HTMLElement>(`[data-path="${CSS.escape(focus)}"]`)
       field?.scrollIntoView?.({ block: 'center' })
-      field?.querySelector<HTMLElement>('input, select')?.focus({ preventScroll: true })
+      // A stored secret has no box: its first button (*Change*), not the (i).
+      const target = field?.querySelector<HTMLElement>('input, select') ?? field?.querySelector<HTMLElement>('.cfg-secret button')
+      target?.focus({ preventScroll: true })
     })
     return () => clearTimeout(timer)
   }, [focus])
