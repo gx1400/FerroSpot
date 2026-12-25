@@ -192,6 +192,41 @@ async fn wait_for_password(path: &Path) -> anyhow::Result<String> {
     bail!("password file {} not readable after 60 s", path.display())
 }
 
+/// The records of a capture that `replay` publishes. Control topics are an
+/// error unless allowed; other topics that aren't telemetry, and serial
+/// records (for `modem`), are skipped with a warning.
+fn replayable(
+    records: Vec<capture::Record>,
+    allow_control_topics: bool,
+    speed: f64,
+) -> anyhow::Result<Vec<capture::Record>> {
+    let now = Instant::now();
+    let mut skipped = std::collections::BTreeMap::<String, usize>::new();
+    let mut kept = Vec::with_capacity(records.len());
+    for (i, rec) in records.into_iter().enumerate() {
+        let context = || format!("record {}", i + 1);
+        let Some((topic, _)) = rec.event.as_mqtt() else {
+            *skipped.entry("serial frames".to_owned()).or_default() += 1;
+            continue;
+        };
+        match capture::validate_topic(topic, allow_control_topics) {
+            Err(capture::TopicError::NotTelemetryTopic { topic }) => {
+                *skipped.entry(format!("topic {topic}")).or_default() += 1;
+                continue;
+            }
+            other => other.with_context(context)?,
+        }
+        publish::compute_due(now, rec.t, speed).with_context(context)?;
+        kept.push(rec);
+    }
+    for (what, count) in &skipped {
+        let msg = format!("skipping {count} records, not telemetry: {what}");
+        tracing::warn!("{msg}");
+    }
+    anyhow::ensure!(!kept.is_empty(), "no telemetry records to replay");
+    Ok(kept)
+}
+
 fn read_capture(path: &Path) -> anyhow::Result<Vec<capture::Record>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     capture::read(BufReader::new(file)).with_context(|| format!("reading {}", path.display()))
@@ -218,23 +253,8 @@ async fn dispatch(cmd: Cmd) -> anyhow::Result<()> {
             allow_control_topics,
         } => {
             publish::validate_speed(broker.speed)?;
-            let records = read_capture(&capture)?;
-            let now = Instant::now();
-            // Serial records are for `modem`, not the broker: `publish::run`
-            // skips them.
-            let mqtt = records
-                .iter()
-                .enumerate()
-                .filter_map(|(i, rec)| Some((i, rec.t, rec.event.as_mqtt()?.0)));
-            let mut published = 0_usize;
-            for (i, t, topic) in mqtt {
-                capture::validate_topic(topic, allow_control_topics)
-                    .with_context(|| format!("record {} in {}", i + 1, capture.display()))?;
-                publish::compute_due(now, t, broker.speed)
-                    .with_context(|| format!("record {} in {}", i + 1, capture.display()))?;
-                published += 1;
-            }
-            anyhow::ensure!(published > 0, "capture has no MQTT records");
+            let records = replayable(read_capture(&capture)?, allow_control_topics, broker.speed)
+                .with_context(|| format!("replaying {}", capture.display()))?;
             let target = broker.target(allow_control_topics).await?;
             tracing::info!(?target, records = records.len(), repeat, "replaying");
             loop {
@@ -433,11 +453,46 @@ mod tests {
         let err = dispatch(replay("serial.jsonl", &[serial(0.0)]))
             .await
             .unwrap_err();
-        assert!(format!("{err:#}").contains("no MQTT records"), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("no telemetry records"),
+            "{err:#}"
+        );
         let late = [serial(0.0), mqtt(0.0, "a/json"), mqtt(f64::MAX, "a/json")];
         let err = dispatch(replay("late.jsonl", &late)).await.unwrap_err();
-        assert!(format!("{err:#}").starts_with("record 3 in "), "{err:#}");
+        assert!(format!("{err:#}").contains(": record 3: "), "{err:#}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn replay_skips_what_is_not_telemetry_but_refuses_control_topics() {
+        let records = vec![
+            serial(0.0),
+            mqtt(0.0, "mmdvm-host/json"),
+            mqtt(1.0, "mmdvm-host/response"),
+            mqtt(1.0, "mmdvm-host/response"),
+            mqtt(2.0, "dmr-gateway/json"),
+        ];
+        let kept = replayable(records, false, 1.0).unwrap();
+        let topics: Vec<_> = kept.iter().filter_map(|r| r.event.as_mqtt()).collect();
+        assert_eq!(topics.len(), 2);
+        assert_eq!(topics[1].0, "dmr-gateway/json");
+
+        // A control topic stays an error, naming its record.
+        let control = vec![
+            mqtt(0.0, "mmdvm-host/json"),
+            mqtt(1.0, "mmdvm-host/command"),
+        ];
+        let err = replayable(control.clone(), false, 1.0).unwrap_err();
+        assert!(format!("{err:#}").starts_with("record 2: "), "{err:#}");
+        assert!(
+            format!("{err:#}").contains("--allow-control-topics"),
+            "{err:#}"
+        );
+        assert_eq!(replayable(control, true, 1.0).unwrap().len(), 2);
+
+        // Nothing left to publish.
+        assert!(replayable(Vec::new(), false, 1.0).is_err());
+        assert!(replayable(vec![mqtt(0.0, "a/response")], false, 1.0).is_err());
     }
 
     #[test]
