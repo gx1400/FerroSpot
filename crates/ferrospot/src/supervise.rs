@@ -626,6 +626,8 @@ mod tests {
             std::fs::write(dir.join(BACKOFF), bad).unwrap();
             assert_eq!(m17().state, RunState::Running, "{bad:?}");
         }
+        std::fs::write(dir.join(BACKOFF), b"5 32 \xff\n").unwrap();
+        assert_eq!(m17().state, RunState::Running, "not UTF-8");
         // Down between two runs: s6's own state, not the file's.
         std::fs::write(dir.join(BACKOFF), format!("5 32 {}\n", UP_NOW + 20)).unwrap();
         s.status("m17-gateway", &with_flags(DOWN, 0x04));
