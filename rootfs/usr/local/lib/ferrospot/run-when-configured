@@ -56,4 +56,6 @@ if [ -n "$host" ] && [ -n "$port" ] && [ "$wait_s" -gt 0 ]; then
 		sleep 0.2
 	done
 fi
-exec "$@" "$ini"
+# After a run that ended on its own, wait out the back-off first (#742).
+# FSP_LIB_DIR: the tests' copy of this directory.
+exec "${FSP_LIB_DIR:-/usr/local/lib/ferrospot}/backoff-wait" "$name" "$@" "$ini"

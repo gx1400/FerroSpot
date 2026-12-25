@@ -1,0 +1,4 @@
+#!/bin/sh
+# Back off when the program keeps exiting instead of restarting it every
+# second (#742): see backoff-finish.
+exec /usr/local/lib/ferrospot/backoff-finish "$@"

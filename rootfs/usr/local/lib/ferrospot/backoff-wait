@@ -1,0 +1,36 @@
+#!/bin/sh
+# Wait out the back-off that backoff-finish recorded in ./backoff (the
+# service directory, #742), then exec the program. run-when-configured
+# runs every radio program through this.
+#
+# The wait runs in the background so a TERM from s6 (an apply's restart, the
+# System page's Restart) ends it at once; backoff-finish then clears the
+# back-off and the program starts straight away.
+#
+# Usage: backoff-wait <name> <program> [args...]
+set -eu
+
+MAX=300
+
+name=$1
+shift
+
+if [ -f backoff ] && read -r fails delay next <backoff; then
+	case "$fails$delay$next" in
+	*[!0-9]*) left=0 ;;
+	*) left=$((next - $(date +%s))) ;;
+	esac
+	# A clock step or a bad file never makes it wait longer than MAX.
+	[ "$left" -le "$MAX" ] || left=$MAX
+	if [ "$left" -gt 0 ]; then
+		echo "$name: stopped $fails times in a row; trying again in $left s"
+		pause=""
+		trap '[ -n "$pause" ] && kill "$pause" 2>/dev/null; exit 143' TERM INT HUP
+		sleep "$left" &
+		pause=$!
+		wait "$pause" || true
+		pause=""
+		trap - TERM INT HUP
+	fi
+fi
+exec "$@"
