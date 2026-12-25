@@ -116,6 +116,11 @@ pub trait IdentitySource: Send + Sync + std::fmt::Debug {
     /// Replace `username`'s password with `new` when `current` is their
     /// password now. `Ok(false)` for a wrong `current`, and nothing changes.
     fn change_password(&self, username: &str, current: &str, new: &str) -> Result<bool, AuthError>;
+    /// The role `username` has now, for the keys they made (#183): `None`
+    /// once the account is gone, and for a source that has no keys.
+    fn role_of(&self, _username: &str) -> Option<Role> {
+        None
+    }
 }
 
 /// The login state of the server.

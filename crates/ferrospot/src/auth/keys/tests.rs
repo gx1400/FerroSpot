@@ -289,3 +289,196 @@ fn base64url_is_rfc_4648_without_padding() {
     }
     assert_eq!(base64url(&[0u8; 32]).len(), 43);
 }
+
+// Checking a presented key (`verify`).
+
+/// Every creator is an admin.
+#[expect(clippy::unnecessary_wraps, reason = "the shape `verify_for` asks")]
+fn all(_: &str) -> Option<ScopeSet> {
+    Some(ScopeSet::all())
+}
+
+#[test]
+fn a_key_is_checked_against_the_file_and_its_creators_account() {
+    use crate::auth::{LocalAccounts, PasswordParams};
+    let path = path("verify");
+    let first = Keys::open(&path).unwrap();
+    let (key, info) = first
+        .create(&new("a", Preset::Monitor), &admin(), NOW)
+        .unwrap();
+    let keys = Keys::open(&path).unwrap();
+    let accounts = LocalAccounts::in_memory(PasswordParams::TEST);
+    assert_eq!(
+        keys.verify(&key, None, NOW, &accounts),
+        Err(Refused::Creator)
+    );
+    accounts
+        .create_admin("admin", "correct horse battery")
+        .unwrap();
+    assert_eq!(accounts.role_of("admin"), Some(Role::Admin));
+    assert_eq!(accounts.role_of("nobody"), None);
+    let grant = keys.verify(&key, None, NOW, &accounts).unwrap();
+    assert_eq!(
+        (grant.id, grant.name, grant.creator),
+        (info.id, info.name, info.creator)
+    );
+    assert_eq!(grant.scopes, Preset::Monitor.scopes());
+    assert!(!format!("{:?}", keys.verify(&key, None, NOW, &accounts)).contains(&key[13..]));
+}
+
+#[test]
+fn a_wrong_unknown_or_malformed_key_is_refused() {
+    let keys = Keys::open(&path("wrong")).unwrap();
+    let (key, info) = keys
+        .create(&new("a", Preset::Viewer), &admin(), NOW)
+        .unwrap();
+    let (other, _) = keys
+        .create(&new("b", Preset::Viewer), &admin(), NOW)
+        .unwrap();
+    let check = |k: &str| keys.verify_for(k, None, NOW, all).map(|g| g.id);
+
+    assert_eq!(check(&key), Ok(info.id.clone()));
+    // Another key's secret, a changed secret, a key id nobody has.
+    let (_, other_secret) = parse(&other).unwrap();
+    let swapped = format!("fsp_{}_{other_secret}", info.id);
+    assert_eq!(check(&swapped), Err(Refused::Unknown));
+    let flipped = if key.ends_with('A') { "B" } else { "A" };
+    let changed = format!("{}{flipped}", &key[..key.len() - 1]);
+    assert_eq!(check(&changed), Err(Refused::Unknown));
+    let unknown = keys.list().iter().all(|k| k.id != "00000000");
+    let unknown = if unknown { "00000000" } else { "00000001" };
+    assert_eq!(
+        check(&format!("fsp_{unknown}_{other_secret}")),
+        Err(Refused::Unknown)
+    );
+    assert_eq!(check(&key[4..]), Err(Refused::Malformed));
+    assert_eq!(check(&format!("Bearer {key}")), Err(Refused::Malformed));
+    // Revoked: refused from that call on.
+    assert!(keys.revoke(&info.id).unwrap());
+    assert_eq!(check(&key), Err(Refused::Unknown));
+    assert!(check(&other).is_ok());
+}
+
+#[test]
+fn an_expired_key_or_one_from_another_address_is_refused() {
+    let keys = Keys::open(&path("limits")).unwrap();
+    let mut ask = new("week", Preset::Viewer);
+    ask.expiry = Expiry::Days(7);
+    let (week, _) = keys.create(&ask, &admin(), NOW).unwrap();
+    ask = new("never", Preset::Viewer);
+    ask.expiry = Expiry::Never;
+    let (never, _) = keys.create(&ask, &admin(), NOW).unwrap();
+    let check = |k: &str, at| keys.verify_for(k, None, at, all).map(|_| ());
+    assert_eq!(check(&week, NOW + 7 * DAY - 1), Ok(()));
+    assert_eq!(check(&week, NOW + 7 * DAY), Err(Refused::Expired));
+    assert_eq!(check(&never, NOW + 100 * 365 * DAY), Ok(()));
+    assert_eq!(keys.list().len(), 2, "an expired key stays listed");
+
+    ask = new("lan", Preset::Viewer);
+    ask.ranges = vec!["192.168.1.0/24".into(), "fd00::/8".into()];
+    let (lan, _) = keys.create(&ask, &admin(), NOW).unwrap();
+    let check = |ip: Option<&str>| {
+        let from = ip.map(|ip| ip.parse().unwrap());
+        keys.verify_for(&lan, from, NOW, all).map(|_| ())
+    };
+    assert_eq!(check(Some("192.168.1.20")), Ok(()));
+    assert_eq!(check(Some("::ffff:192.168.1.20")), Ok(()));
+    assert_eq!(check(Some("fd12::1")), Ok(()));
+    assert_eq!(check(Some("192.168.2.20")), Err(Refused::Address));
+    assert_eq!(check(None), Err(Refused::Address));
+    // Expiry and address are looked at only once the secret matched.
+    let wrong = format!("{}__", &lan[..lan.len() - 2]);
+    let late = NOW + 91 * DAY;
+    assert_eq!(
+        keys.verify_for(&wrong, None, late, all),
+        Err(Refused::Unknown)
+    );
+}
+
+#[test]
+fn a_key_never_does_more_than_its_creator_may_now() {
+    use crate::auth::scope::Scope;
+    let keys = Keys::open(&path("creator")).unwrap();
+    let operator = Preset::Operator.scopes();
+    let ask = new("ok", Preset::Monitor);
+    let (key, _) = keys.create_for(&ask, "op", operator, NOW).unwrap();
+    let check = |rights: Option<ScopeSet>| {
+        let rights_of = |user: &str| rights.filter(|_| user == "op");
+        keys.verify_for(&key, None, NOW, rights_of)
+            .map(|g| g.scopes)
+    };
+    assert_eq!(check(Some(operator)), Ok(Preset::Monitor.scopes()));
+    // Downgraded: the key shrinks with its creator. Removed: it stops.
+    let viewer = Preset::Viewer.scopes();
+    assert_eq!(check(Some(viewer)), Ok(viewer));
+    let metrics = ScopeSet::of(&[Scope::MetricsRead]);
+    assert_eq!(check(Some(metrics)), Err(Refused::Creator));
+    assert_eq!(check(None), Err(Refused::Creator));
+}
+
+#[test]
+fn the_last_use_is_kept_and_written_at_most_hourly() {
+    let path = path("used");
+    let keys = Keys::open(&path).unwrap();
+    let (key, _) = keys
+        .create(&new("a", Preset::Viewer), &admin(), NOW)
+        .unwrap();
+    assert_eq!(keys.list()[0].last_used_at, None);
+    let on_disk = || Keys::open(&path).unwrap().list()[0].last_used_at;
+    let ip = "10.0.0.7".parse().ok();
+    for (at, saved) in [(5, 5), (65, 5), (3604, 5), (3605, 3605)] {
+        keys.verify_for(&key, ip, NOW + at, all).unwrap();
+        assert_eq!(keys.list()[0].last_used_at, Some(NOW + at));
+        assert_eq!(on_disk(), Some(NOW + saved), "at {at}");
+    }
+    assert_eq!(keys.list()[0].last_used_from.as_deref(), Some("10.0.0.7"));
+    // A refused use isn't one, and a failed write doesn't refuse a key.
+    let _ = keys.verify_for(&key, ip, NOW + 91 * DAY, all).unwrap_err();
+    assert_eq!(keys.list()[0].last_used_at, Some(NOW + 3605));
+    block_writes(&path);
+    assert!(keys.verify_for(&key, None, NOW + 2 * DAY, all).is_ok());
+    assert_eq!(keys.list()[0].last_used_at, Some(NOW + 2 * DAY));
+    assert_eq!(keys.list()[0].last_used_from, None);
+}
+
+#[test]
+fn without_the_right_pepper_every_key_is_refused() {
+    let path = path("pepper-check");
+    let pepper_path = path.with_extension("pepper");
+    let first = Keys::open(&path).unwrap();
+    let (key, _) = first
+        .create(&new("a", Preset::Viewer), &admin(), NOW)
+        .unwrap();
+    let pepper = std::fs::read_to_string(&pepper_path).unwrap();
+    let check = || Keys::open(&path).unwrap().verify_for(&key, None, NOW, all);
+    std::fs::remove_file(&pepper_path).unwrap();
+    assert_eq!(check(), Err(Refused::Unavailable));
+    std::fs::write(&pepper_path, "0".repeat(64)).unwrap();
+    assert_eq!(check(), Err(Refused::Unknown));
+    std::fs::write(&pepper_path, pepper).unwrap();
+    assert!(check().is_ok());
+}
+
+#[test]
+fn only_the_exact_shape_is_a_key() {
+    let keys = Keys::open(&path("shape")).unwrap();
+    let (key, info) = keys
+        .create(&new("a", Preset::Viewer), &admin(), NOW)
+        .unwrap();
+    let (id, secret) = parse(&key).unwrap();
+    assert_eq!((id.len(), secret.len(), key.len()), (8, 43, 56));
+    for bad in [
+        "",
+        "fsp_",
+        &key[4..],
+        &key.to_uppercase(),
+        &format!("{key}A"),
+        &key[..key.len() - 1],
+        &key.replacen('_', "-", 2),
+        &format!("fsp_{}_{secret}", info.id.to_uppercase()),
+        &format!("fsp_{}_{}", info.id, "é".repeat(43)),
+        &format!("Bearer {key}"),
+    ] {
+        assert_eq!(parse(bad), None, "{bad:?}");
+    }
+}

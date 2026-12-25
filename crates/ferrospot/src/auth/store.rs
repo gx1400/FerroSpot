@@ -254,6 +254,12 @@ impl IdentitySource for LocalAccounts {
         *accounts = next;
         Ok(true)
     }
+
+    fn role_of(&self, username: &str) -> Option<Role> {
+        let accounts = lock(&self.accounts);
+        let found = accounts.iter().find(|a| a.username == username);
+        found.map(|a| a.role)
+    }
 }
 
 #[cfg(test)]
