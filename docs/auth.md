@@ -163,14 +163,14 @@ reflectors (`"own": []`, #740); their names stay in the reflector list.
 
 ### Format and storage
 
-- `fsp_<keyid>_<secret>`. `keyid` is 8 characters and public: it is shown in lists and logs. `secret` is 32 random bytes, base64url-encoded. The fixed `fsp_` prefix lets secret scanners catch leaked keys; a gitleaks rule is added to this repo.
+- `fsp_<keyid>_<secret>`. `keyid` is 8 characters and public: it is shown in lists and logs. `secret` is 32 random bytes, base64url-encoded. The fixed `fsp_` prefix lets secret scanners catch leaked keys: `.gitleaks.toml` adds a rule for the key's shape to the default rules, so CI's secret scan refuses a real key in this repository (tests make theirs at run time).
 - The secret is **shown once** when the key is created. FerroSpot stores only `HMAC-SHA256(server_pepper, secret)`. The secret is random and high-entropy, so a fast keyed hash is enough. The pepper lives in `/data`, outside the config file. Comparisons are constant-time.
 - Each key records its name, creator, creation time, **expiry** (default 90 days; "never" must be chosen explicitly and is flagged), scopes, radios (on a hub), optional allowed source addresses (CIDR), last-used time and address, and its revoked state.
 - Keys are excluded from backups (#12); after a restore you create them again. Revoking a key takes effect immediately.
 
 ### Scopes on a radio (node)
 
-Scopes are `area:action`. Dangerous scopes are marked ⚠ and are never part of a preset except Admin.
+Scopes are `area:action`. Dangerous scopes are marked ⚠ and are never part of a preset except Admin. In the code the scopes and presets are `auth::scope` (#183); a test keeps that list and this table in step. Nothing checks a scope yet.
 
 | Scope | Allows |
 |---|---|

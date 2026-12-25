@@ -22,6 +22,7 @@ mod code;
 pub mod http;
 mod limit;
 pub mod policy;
+pub mod scope;
 mod session;
 pub mod settings;
 mod store;
