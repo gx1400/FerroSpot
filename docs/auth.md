@@ -165,8 +165,22 @@ reflectors (`"own": []`, #740); their names stay in the reflector list.
 
 - `fsp_<keyid>_<secret>`. `keyid` is 8 characters and public: it is shown in lists and logs. `secret` is 32 random bytes, base64url-encoded. The fixed `fsp_` prefix lets secret scanners catch leaked keys: `.gitleaks.toml` adds a rule for the key's shape to the default rules, so CI's secret scan refuses a real key in this repository (tests make theirs at run time).
 - The secret is **shown once** when the key is created. FerroSpot stores only `HMAC-SHA256(server_pepper, secret)`. The secret is random and high-entropy, so a fast keyed hash is enough. The pepper lives in `/data`, outside the config file. Comparisons are constant-time.
-- Each key records its name, creator, creation time, **expiry** (default 90 days; "never" must be chosen explicitly and is flagged), scopes, radios (on a hub), optional allowed source addresses (CIDR), last-used time and address, and its revoked state.
+- Each key records its name, creator, creation time, **expiry** (default 90 days; "never" must be chosen explicitly and is flagged), scopes, radios (on a hub), optional allowed source addresses (CIDR), and last-used time and address. A revoked key is removed.
 - Keys are excluded from backups (#12); after a restore you create them again. Revoking a key takes effect immediately.
+
+### The key store (#183)
+
+Built: `crates/ferrospot/src/auth/keys.rs` makes, lists and revokes keys. **Nothing reads an `Authorization` header yet**, so no key can be made or used on a running hotspot; checking a presented key, the bearer check, the scope on each route and the key endpoints are the next parts of #183, then the audit log and the per-setting check.
+
+- **Files.** `/data/secrets/api-keys.json` holds, per key, the fields above and the hex `HMAC-SHA256(pepper, secret)`; never the secret. The pepper is 32 random bytes, in hex, in `api-keys.pepper` beside it, made with the first key. Both are 0600 in the 0700 directory and written atomically.
+- **The key.** `fsp_`, the key id (8 hex digits), `_`, then the secret (43 base64url characters). `create` returns it once; it is not kept, logged or in any debug output. The log names a created or revoked key by its id.
+- **Never more than the creator.** A key can't be made with a scope its creator lacks.
+- **Expiry** is 1 to 3650 days (90 unless chosen), or never.
+- **Allowed addresses:** up to 16 addresses or ranges (`192.168.1.0/24`, `fd00::/8`); empty means any.
+- **Revoking removes the key** from memory first, so it is gone from that moment even if the file can't be written (the caller is told: it would be back after a restart). Its history is the audit log's.
+- **Limits (NFR-1):** 64 keys; names of 1 to 64 characters, unique per creator (compared without case).
+- **A lost pepper.** While keys exist and the pepper is missing or malformed, no key can be made: a new pepper would orphan the existing keys for good. They stay listed so they can be revoked; once none is left, the next key gets a new pepper.
+- **A damaged key file** is moved to `api-keys.json.invalid` and the hotspot starts with no keys: unlike the account file, losing it locks nobody out, so it fails closed. A scope name this version doesn't know is dropped from a key, so a file from a newer version grants less, never more.
 
 ### Scopes on a radio (node)
 
