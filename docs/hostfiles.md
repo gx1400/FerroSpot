@@ -159,11 +159,18 @@ use it is checked:
 - it is JSON with `format` 1, the format this version reads;
 - its `source.license` is still `CC-BY-4.0`;
 - it lists at least one reflector (YSF, P25, NXDN, M17 or URF);
+- it has at most 20,000 entries, all lists together (about 3,400 in 2026):
+  the size limit alone doesn't bound the memory it takes to render them
+  (decision 132);
 - no list has more than 25 % fewer entries than in the last copy accepted
   from the same `url`. The copy that came with the image, and a copy from
   another `url`, are not compared: a mirror of your own may be shorter.
-
-- the gateway files can be rendered from it (next section).
+  This counts the entries of `reflectors.json`, as the generator's own
+  check does, not the records that reach a gateway file;
+- the gateway files can be rendered from it (next section);
+- a "not changed" answer (304) counts only when the request carried the
+  validators of the copy in use (`ETag`, `Last-Modified`). Otherwise it
+  says nothing about that copy and is a failure.
 
 A file that passes is written next to `reflectors.json` and renamed into
 place, and the gateway files after it. Anything else (a refused address, a
@@ -174,6 +181,18 @@ the copy in use came from, when, its entries per list, and for the last
 attempt that failed: when, the kind of failure and a sentence saying why.
 That sentence never quotes the downloaded file. The Host files page will
 show it (a later part of #741).
+
+The status file also keeps what a schedule needs to stay within the
+site's rule of one request an hour across restarts: when and where the
+last request went, written **before** the request is sent (a request
+whose time can't be written isn't sent), and the time before which the
+server asked not to be asked again (`Retry-After` with 429 or 503).
+
+**A newer image.** When an update of the image brings a newer snapshot
+than the downloaded copy, `seed-hostfiles` puts it in place at the start.
+A download then sees that the files are no longer the ones the status
+describes (`GENERATED_AT` differs) and treats them as the image's copy:
+it asks for the whole file, without validators, and compares no counts.
 
 **The gateway files** (decisions 87 and 124). The gateways don't read
 `reflectors.json`: the hotspot renders their files from it with
@@ -195,11 +214,13 @@ the same image.
   from the file's `source`. A file with no credit is refused.
 - **What is taken from the file is limited.** Only the members above are
   read, so a member a newer generator adds changes nothing. An address must
-  be an IPv4 address in `ipv4` or an IPv6 address in `ipv6`, public or on
-  your own network (`10.x`, `192.168.x`, …, as a list of your own may name
-  a reflector there). A name, the hotspot itself, a link-local, metadata or
-  reserved address is dropped, and with it a record that has no other
-  address. Port 0 is dropped. The credit, the licence and acceptable-use
+  be an IPv4 address in `ipv4` or an IPv6 address in `ipv6`, and a public
+  one. An address on your own network (`10.x`, `192.168.x`, …) is kept
+  only with `allow_local = true`, for a list of your own that names a
+  reflector there: without it, no downloaded list can point a gateway into
+  your network (decision 132). A name, the hotspot itself, a link-local,
+  metadata or reserved address is always dropped, and with it a record
+  that has no other address. Port 0 is dropped. The credit, the licence and acceptable-use
   addresses and the "modified" note must each be one line of at most 300
   characters without control characters, and `generated_at` a UTC time
   (`2026-12-24T12:00:00Z`); otherwise the whole file is refused. Names and

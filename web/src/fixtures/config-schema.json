@@ -1204,7 +1204,7 @@
       "properties": {
         "allow_local": {
           "default": false,
-          "description": "Whether the download may go to an address on your own network, for a\ngenerator or mirror you run yourself. `false` (also when left out):\npublic addresses only. `true`: a private network address is allowed\ntoo (`10.x`, `172.16`-`31.x`, `192.168.x`, `fc00::/7`, and carrier\nNAT's `100.64`-`127.x`). Either way, this machine itself, link-local\nand cloud metadata addresses are refused. It applies to a `url`\nother than the default (`docs/hostfiles.md`, \"A source of your\nown\").",
+          "description": "Whether the download may go to an address on your own network, for a\ngenerator or mirror you run yourself. `false` (also when left out):\npublic addresses only. `true`: a private network address is allowed\ntoo (`10.x`, `172.16`-`31.x`, `192.168.x`, `fc00::/7`, and carrier\nNAT's `100.64`-`127.x`). Either way, this machine itself, link-local\nand cloud metadata addresses are refused. It applies to a `url`\nother than the default (`docs/hostfiles.md`, \"A source of your\nown\"). It also decides whether a reflector in the lists may have an\naddress on your own network: only with `true`.",
           "type": "boolean"
         },
         "enabled": {

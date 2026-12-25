@@ -168,20 +168,22 @@ fn an_address_no_reflector_has_is_left_out() {
         entry("KEB", "ipv6", "2001:4860:4860::8888", 17001),
         entry("KEC", "ipv4", "192.168.1.20", 17000),
     ]));
-    let files = render(&body).unwrap();
-    let hosts: Vec<&str> = files
-        .get("M17Hosts.txt")
-        .unwrap()
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .collect();
+    let hosts = |own_network: bool| -> Vec<String> {
+        let files = render(&body, own_network).unwrap();
+        let text = files.get("M17Hosts.txt").unwrap();
+        let hosts = text.lines().filter(|l| !l.starts_with('#'));
+        hosts.map(str::to_owned).collect()
+    };
+    let public = [
+        "M17-KEA 45.77.223.78 17000",
+        "M17-KEB 2001:4860:4860::8888 17001",
+    ];
+    // Without `allow_local`, no list sends a gateway into the operator's
+    // own network.
+    assert_eq!(hosts(false), public);
     assert_eq!(
-        hosts,
-        [
-            "M17-KEA 45.77.223.78 17000",
-            "M17-KEB 2001:4860:4860::8888 17001",
-            "M17-KEC 192.168.1.20 17000",
-        ]
+        hosts(true),
+        [public[0], public[1], "M17-KEC 192.168.1.20 17000"]
     );
 }
 
@@ -193,7 +195,7 @@ fn a_list_without_a_usable_record_gives_no_file() {
     doc["lists"]["m17"]["entries"] = json!([{"designator": "TOOLONG", "ipv4": "45.77.223.78"}]);
     doc["lists"].as_object_mut().unwrap().remove("p25");
     doc["lists"]["nxdn"]["entries"] = json!([]);
-    let files = render(doc.to_string().as_bytes()).unwrap();
+    let files = render(doc.to_string().as_bytes(), false).unwrap();
     // `GENERATED_AT` is last: it names the copy the files before it are from.
     let names: Vec<&str> = files.0.iter().map(|(name, _)| *name).collect();
     assert_eq!(
@@ -209,7 +211,7 @@ fn a_file_that_cannot_be_rendered_is_refused_without_quoting_it() {
     let refused = |pointer: &str, value: Value, want: &str| {
         let mut doc = doc();
         *doc.pointer_mut(pointer).unwrap() = value;
-        let reason = render(doc.to_string().as_bytes()).unwrap_err();
+        let reason = render(doc.to_string().as_bytes(), false).unwrap_err();
         assert!(reason.contains(want) && !reason.contains(MARK), "{reason}");
     };
     refused("/generated_at", json!(MARK), "not a UTC time");
@@ -335,8 +337,8 @@ async fn a_failed_write_over_a_downloaded_copy_makes_the_next_download_unconditi
         "{third}"
     );
     let (old, new) = (
-        render(first.as_bytes()).unwrap(),
-        render(&second_copy()).unwrap(),
+        render(first.as_bytes(), false).unwrap(),
+        render(&second_copy(), false).unwrap(),
     );
     for name in GATEWAY_FILES {
         assert_ne!(old.get(name), new.get(name), "{name}");
