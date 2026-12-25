@@ -2,8 +2,8 @@
 // last is a few sections of the settings pages (settings/pages.ts), drawn
 // with the same fields, checks and words, so a setting is described once.
 // Later parts give a step its own sections here: the modem probe and the
-// offsets (C), the network help and checks (D), *Program your radio* and the
-// parrot test (E).
+// offsets (C), the network help and checks (D), the parrot test (E). The
+// review's end already has *Program your radio* (Setup.tsx, #439).
 import type { ConfigDiagnostic } from '../api.ts'
 import { shownOn } from '../settings/model.ts'
 import { pagePaths, pageSpec, type Key, type PageSpec } from '../settings/pages.ts'

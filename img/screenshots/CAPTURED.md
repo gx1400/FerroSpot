@@ -1120,3 +1120,12 @@ row's pill above the panel is squeezed, both as on `main` (#523, #755).
 were retaken the same way at 12:00:34Z: the M17 section now has the panel
 under its row. Screenshots 10 and 11 of the issue's list (the status bar
 sheet and the dashboard's *Change reflector*) come with part C.
+
+Added for #439 part C (UI criteria line 27, the end of first-run setup) on
+2026-12-25: `station-setup-applied-{desktop,mobile}-{light,dark}`, the
+setup's last step after the apply (callsign changed to N0NEW from
+`/setup?again`, then *Apply*), with *Program your radio* before *Done*.
+Demo build of this branch, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, signed in; `-desktop-` is
+1280×800 at 2×, `-mobile-` the Pixel 7. axe: 0 violations in each, and with
+the sheet open (desktop light, mobile dark).
