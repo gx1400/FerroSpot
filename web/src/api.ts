@@ -29,6 +29,27 @@ export interface ConfigDiagnostic {
   excerpt?: string
   /** One sentence on how to fix it. */
   hint?: string
+  /** On `hostfiles.own.<list>` only: the line of the list and the kind. */
+  list_line?: ListLine
+}
+
+/** One mistake in a host-file list of your own (#740), as `LineDetail` in
+ * `own_hosts.rs` serialises it, so the page places and words the error
+ * without reading `message`. */
+export interface ListLine {
+  /** `shape`, `name`, `address`, `port`, `repeat`, `size`, or for the whole
+   * list `too_many` and `more`; a kind this build doesn't know falls back
+   * to `message`. */
+  kind: string
+  /** The line of the list, from 1; none for the whole list. */
+  line?: number
+  /** The name, address or port as typed. */
+  value?: string
+  /** `repeat`: the earlier line with the same name. */
+  other_line?: number
+  /** `too_many`: the most lines the list takes; `more`: how many more
+   * lines have errors. */
+  count?: number
 }
 
 export interface ConfigStatus {

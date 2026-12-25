@@ -75,6 +75,7 @@ pub fn effective(config: Option<&Https>, env: &Env) -> Effective {
         } else {
             errors.push(ValidationError {
                 path: (*key).to_owned(),
+                list_line: None,
                 message: env_hint(key).to_owned(),
             });
         }

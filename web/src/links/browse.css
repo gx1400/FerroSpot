@@ -1,0 +1,84 @@
+/* The browse view (#424, docs/ux.md → Link control → Browse): a search and
+ * the filters (folded behind *Filters* below 600 px, decision 71) above the
+ * grid (browse-grid.css). Existing tokens only. */
+.browse {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+}
+
+.browse-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+}
+
+.browse-bar .field {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+
+.browse-bar .browse-search {
+  flex: 1 1 100%;
+}
+
+.browse-bar label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+}
+
+.browse-bar input,
+.browse-bar select {
+  width: 100%;
+  min-height: var(--target-touch);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  color: var(--fg);
+  font: inherit;
+}
+
+.browse-more {
+  display: contents;
+}
+
+.browse-more-toggle {
+  display: none;
+}
+
+.browse-views .chip {
+  min-height: var(--target-touch);
+  min-width: 3.5rem;
+  padding: 0 var(--space-3);
+}
+
+@media (max-width: 599.98px) {
+  .browse-more-toggle {
+    display: inline-flex;
+  }
+
+  .browse-more:not([data-open]) {
+    display: none;
+  }
+}
+
+.browse-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.browse-count {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.browse-views .chip[aria-pressed='true'] .icon {
+  fill: currentColor;
+}

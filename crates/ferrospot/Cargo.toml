@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 # Password hashes (#10). No `rand` feature: salts come from `ring`.
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 axum = "0.8.9"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
@@ -20,6 +20,9 @@ mime_guess = "2.0.5"
 # Already in the build through tokio-rustls: secure random and SHA-256 (#10).
 ring = { version = "0.17.14", default-features = false }
 ferrospot-config = { version = "0.1.0", path = "../ferrospot-config" }
+# Renders the gateway host files from reflectors.json (decision 87): the
+# project's own generator, pinned to a commit. Bump it in its own PR.
+dvhostfiles = { version = "0.1.0", git = "https://github.com/gx1400/dvHostFileGeneration", rev = "56aa5312e84104f876206f41ce62434c95f7ab7c" }
 rumqttc = { version = "0.25.1", default-features = false }
 rust-embed = { version = "8.14.0", features = ["include-exclude"] }
 serde = { version = "1.0.230", features = ["derive"] }

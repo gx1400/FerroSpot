@@ -141,17 +141,7 @@ impl Body {
 pub(super) fn generated_at(hostfiles_dir: &Path) -> Option<String> {
     let text = std::fs::read_to_string(hostfiles_dir.join(GENERATED_AT_FILE)).ok()?;
     let text = text.trim();
-    let b = text.as_bytes();
-    let shape = b.len() >= 20
-        && b.len() <= 40
-        && b[4] == b'-'
-        && b[7] == b'-'
-        && b[10] == b'T'
-        && b[13] == b':'
-        && b[16] == b':'
-        && text.ends_with('Z')
-        && b.iter().all(|c| c.is_ascii_digit() || b"-T:.Z".contains(c));
-    shape.then(|| text.to_owned())
+    crate::reflectors::render::is_utc_time(text).then(|| text.to_owned())
 }
 
 /// Whether `If-None-Match` names `etag` (or is `*`).

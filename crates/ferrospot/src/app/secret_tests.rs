@@ -213,6 +213,27 @@ async fn no_endpoint_returns_a_stored_secret() {
 async fn the_links_show_the_key_check_but_never_the_key() {
     super::security_tests::capture_logs();
     let t = applied("leak-links-key");
+    let (state, signed_in) = with_an_admin(&t);
+    let mut reports = state.bm_key.report.subscribe();
+    crate::bm_api::start(&state);
+    reports.wait_for(Option::is_some).await.unwrap();
+    let app = router(state);
+    for (who, req, want) in [
+        ("signed in", signed_in, Some("unreachable")),
+        ("a viewer", get("/api/v1/links"), None),
+    ] {
+        let (status, body) = call(app.clone(), req).await;
+        assert_eq!(status, StatusCode::OK, "{who}: {body}");
+        assert_no_secret(who, &body);
+        let key = &targets(&body, "dmr")["api_key"];
+        assert_eq!(key["status"].as_str(), want, "{who}: {body}");
+    }
+    assert_no_secret("the log", &super::security_tests::take_logs());
+}
+
+/// A state with an admin account and the anonymous view on (the default),
+/// and a `GET /api/v1/links` with the admin's session.
+fn with_an_admin(t: &TempLayout) -> (State, Request<Body>) {
     let auth = Arc::new(crate::auth::Auth::new(Box::new(
         crate::auth::LocalAccounts::in_memory(crate::auth::PasswordParams::TEST),
     )));
@@ -221,17 +242,13 @@ async fn the_links_show_the_key_check_but_never_the_key() {
         .create_admin("Admin", "correct horse battery")
         .unwrap();
     let (session, _) = auth.sessions.create(admin).unwrap();
+    assert!(auth.anonymous_reads(), "the anonymous view is on");
     let state = State::with_shutdown(
         t.paths.clone(),
         Arc::new(Recorder::default()),
         tokio::sync::watch::channel(false).1,
-        Arc::clone(&auth),
+        auth,
     );
-    assert!(auth.anonymous_reads(), "the anonymous view is on");
-    let mut reports = state.bm_key.report.subscribe();
-    crate::bm_api::start(&state);
-    reports.wait_for(Option::is_some).await.unwrap();
-    let app = router(state);
     let signed_in = Request::get("/api/v1/links")
         .header(
             header::COOKIE,
@@ -239,24 +256,52 @@ async fn the_links_show_the_key_check_but_never_the_key() {
         )
         .body(Body::empty())
         .unwrap();
+    (state, signed_in)
+}
+
+/// The `targets` of `mode`'s provider in a `GET /api/v1/links` answer.
+fn targets(body: &str, mode: &str) -> serde_json::Value {
+    let list: serde_json::Value = serde_json::from_str(body).unwrap();
+    let providers = list["providers"].as_array().unwrap();
+    let p = providers.iter().find(|p| p["mode"] == mode).unwrap();
+    p["capabilities"]["targets"].clone()
+}
+
+/// Your own M17 reflectors (#740) carry addresses, so only a signed-in
+/// answer lists them; a viewer's says `"own": []` and holds no address
+/// (decision 98), though the names stay in `reflectors`.
+#[tokio::test]
+async fn the_links_keep_your_own_addresses_from_viewers() {
+    let config = format!(
+        "{}\n[hostfiles.own]\nm17 = [\"M17-SEC 198.51.100.77 17000\"]\n",
+        include_str!("../../../../examples/sx1255.toml")
+    );
+    let t = TempLayout::new("leak-links-own");
+    crate::apply::apply(&config, &t.paths, &Recorder::default()).unwrap();
+    let (state, signed_in) = with_an_admin(&t);
+    let app = router(state);
+    let mine = serde_json::json!([
+        {"name": "M17-SEC", "address": "198.51.100.77", "replaces": false}
+    ]);
     for (who, req, want) in [
-        ("signed in", signed_in, Some("unreachable")),
-        ("a viewer", get("/api/v1/links"), None),
+        ("signed in", signed_in, mine),
+        ("a viewer", get("/api/v1/links"), serde_json::json!([])),
     ] {
         let (status, body) = call(app.clone(), req).await;
         assert_eq!(status, StatusCode::OK, "{who}: {body}");
-        assert_no_secret(who, &body);
-        let list: serde_json::Value = serde_json::from_str(&body).unwrap();
-        let dmr = list["providers"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|p| p["mode"] == "dmr")
-            .unwrap();
-        let key = &dmr["capabilities"]["targets"]["api_key"];
-        assert_eq!(key["status"].as_str(), want, "{who}: {body}");
+        let targets = targets(&body, "m17");
+        assert_eq!(targets["own"], want, "{who}: {body}");
+        assert!(
+            targets["reflectors"]
+                .as_array()
+                .unwrap()
+                .contains(&"M17-SEC".into()),
+            "{who}: {body}"
+        );
+        if who == "a viewer" {
+            assert!(!body.contains("198.51.100.77"), "{who}: {body}");
+        }
     }
-    assert_no_secret("the log", &super::security_tests::take_logs());
 }
 
 /// The typed event stream (`config` and `apply` events) after a good

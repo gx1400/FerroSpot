@@ -1,9 +1,9 @@
 // What the simple view shows (#36, docs/ux.md "Simple view"): which call is
-// in the hero, the stats that were measured, and the calls for Recent. Pure, so
+// in the hero, the stats that were measured, and the Recent rows. Pure, so
 // the page and a later `/screen` (#240) agree and the rules are unit-tested.
 import { isKerchunk } from '../activity/noise.ts'
 import type { Call } from '../feed.ts'
-import { callBer, callDuration, callLoss, callRssi, isActive } from '../format.ts'
+import { callBer, callDuration, callLoss, callRssi, isActive, list } from '../format.ts'
 import { t } from '../i18n/index.ts'
 
 /** Most Recent rows drawn; the page shows as many whole ones as fit. */
@@ -58,4 +58,35 @@ export function heroStats(call: Call, now: number, live: boolean): HeroStat[] {
     stats.push({ id: 'loss', label: t('simple.loss'), value: callLoss(call) })
   }
   return stats
+}
+
+/** `DMR slot 2`, `YSF`: the mode as a screen reader says it. */
+export const modeWords = (call: Call): string =>
+  call.slot ? t('simple.modeSlot', { mode: call.mode, slot: call.slot }) : call.mode
+
+type AgeUnit = 'seconds' | 'minutes' | 'hours' | 'days'
+
+function ageParts(iso: string, now: number): { unit: AgeUnit; n: number } | undefined {
+  const when = Date.parse(iso)
+  if (Number.isNaN(when)) return undefined
+  const s = Math.max(0, Math.round((now - when) / 1000))
+  if (s < 60) return { unit: 'seconds', n: s }
+  if (s < 3600) return { unit: 'minutes', n: Math.floor(s / 60) }
+  if (s < 86400) return { unit: 'hours', n: Math.floor(s / 3600) }
+  return { unit: 'days', n: Math.floor(s / 86400) }
+}
+
+/** A Recent row's age as shown, `46 s` or `2 min`; empty when the start
+ * time can't be read. */
+export function rowAge(iso: string, now: number): string {
+  const age = ageParts(iso, now)
+  return age ? t(`simple.age.${age.unit}`, { n: age.n }) : ''
+}
+
+/** A Recent row as one phrase: `N0CALL, DMR slot 2, TG 312752, 46 seconds
+ * ago`. The age is left out when the start time can't be read. */
+export function rowName(call: Call, now: number): string {
+  const age = ageParts(call.started, now)
+  const parts = [call.from, modeWords(call), call.to.trim(), age ? t(`simple.ago.${age.unit}`, { n: age.n }) : '']
+  return list(parts.filter((p) => p !== ''))
 }

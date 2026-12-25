@@ -71,6 +71,9 @@ AddDevice=/dev/ttyAMA0:/dev/ttyAMA0
 # AddDevice=/dev/spidev0.0:/dev/spidev0.0
 # AddDevice=/dev/gpiochip0:/dev/gpiochip0
 # AddDevice=/dev/snd:/dev/snd
+# Its ID EEPROM, if it has one (#751): the device tree, read-only, which the
+# container's masked /sys/firmware hides from /proc/device-tree.
+# Volume=/proc/device-tree:/run/device-tree:ro
 # Keep the host user's supplementary groups (dialout) so the non-root process
 # can open the serial device. This passes on ALL of that user's groups, so run
 # it only as the dedicated account from docs/host-prep.md.

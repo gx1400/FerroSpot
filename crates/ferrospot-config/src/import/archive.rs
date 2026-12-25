@@ -4,9 +4,9 @@
 //! An uploaded zip is outside text: it can hold path tricks, a zip bomb,
 //! links or sizes that lie. [`Archive::open`] therefore checks the upload
 //! and every entry **from the zip's directory, before anything is
-//! inflated**. Nothing here opens a file: entry names are only ever
-//! compared and reported, never used as paths. (Inflating an entry, capped
-//! at the size its directory entry lists, is the next part of #497.)
+//! inflated**, and [`Archive::read`] inflates one entry into memory, never
+//! past the size the directory lists. Nothing here opens a file: entry
+//! names are only ever compared and reported, never used as paths.
 //!
 //! The reader is deliberately narrow. It accepts what `zip` and PHP's
 //! `ZipArchive` write for a config backup (stored or deflated entries in
@@ -41,6 +41,7 @@ const CENTRAL_SIG: &[u8] = b"PK\x01\x02";
 const END_SIG: &[u8] = b"PK\x05\x06";
 const END_LEN: usize = 22;
 const CENTRAL_LEN: usize = 46;
+const LOCAL_LEN: usize = 30;
 /// General-purpose flag bits 0 (encrypted) and 6 (strong encryption).
 const ENCRYPTED: u16 = 0x0041;
 /// Unix file-type bits in the upper half of the external attributes.
@@ -63,9 +64,10 @@ pub enum ArchiveError {
     Malformed,
     #[error("the zip file holds more than {MAX_ENTRIES} entries")]
     TooManyEntries,
-    /// Empty, too long, not UTF-8, absolute, or holding `..`, a backslash
-    /// or a control character. Holds the entry's position, from 0; the
-    /// name itself isn't repeated.
+    /// Empty, too long, not UTF-8, absolute (`/x`, `C:x`), with a `.`,
+    /// `..` or empty part, or holding a backslash, a control character or
+    /// a character that doesn't show. Holds the entry's position, from 0;
+    /// the name itself isn't repeated.
     #[error("entry {0} of the zip file has a name that isn't allowed")]
     BadName(usize),
     #[error("{0:?} is encrypted")]
@@ -74,6 +76,7 @@ pub enum ArchiveError {
     NotAFile(String),
     #[error("{0:?} is an archive inside the backup")]
     Nested(String),
+    /// The same name twice, or two names that differ only by case.
     #[error("{0:?} is in the zip file twice")]
     Duplicate(String),
     #[error("{0:?} is larger than 64 KiB")]
@@ -82,6 +85,14 @@ pub enum ArchiveError {
     TotalTooLarge,
     #[error("the files in the zip expand too far for the size of the upload")]
     Ratio,
+    #[error("{0:?} doesn't match the size or checksum the zip file lists")]
+    Corrupt(String),
+    #[error("{0:?} is in a folder")]
+    Folder(String),
+    /// No adapter recognises the backup, or more than one does. The text
+    /// is what the user sees (#497).
+    #[error("This isn't a Pi-Star or WPSD Classic backup FerroSpot can read.")]
+    Unrecognised,
 }
 
 /// One entry of the zip's directory: a file, or a folder (name ends in `/`).
@@ -89,6 +100,12 @@ pub enum ArchiveError {
 pub struct Entry {
     name: String,
     size: usize,
+    deflated: bool,
+    crc: u32,
+    /// The size of its data in the upload.
+    packed: usize,
+    /// Where its local header starts.
+    local: usize,
 }
 
 impl Entry {
@@ -114,6 +131,8 @@ impl Entry {
 pub struct Archive<'a> {
     upload: &'a [u8],
     entries: Vec<Entry>,
+    /// Where the directory starts: file data ends before it.
+    data_end: usize,
 }
 
 impl fmt::Debug for Archive<'_> {
@@ -138,6 +157,19 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
 
 fn usize_at(bytes: &[u8], at: usize) -> Option<usize> {
     usize::try_from(u32_at(bytes, at)?).ok()
+}
+
+/// The CRC-32 zip uses (IEEE, reflected). Bit by bit, without a table: it
+/// runs over 4 MiB at most.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
 }
 
 /// The end record: the last one whose comment ends exactly at the end of
@@ -165,12 +197,34 @@ fn directory(upload: &[u8], end: usize) -> Option<(usize, usize)> {
     (start.checked_add(usize_at(record, 12)?)? == end).then_some((usize::from(count), start))
 }
 
+/// Characters that don't show, or that change how the text around them
+/// shows (U+202E runs it right to left): with one, a name can read as
+/// another name in the report.
+fn is_hidden(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{61C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}'
+            | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}'
+            | '\u{E0000}'..='\u{E007F}'
+    )
+}
+
+/// Names are matched exactly as written, so every file has one spelling:
+/// no `./x`, `a//b` or `C:x` beside `x`, `a/b` and `x`.
 fn name_allowed(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= MAX_NAME_BYTES
-        && !name.starts_with('/')
-        && !name.contains(|c: char| c == '\\' || c.is_control())
-        && !name.split('/').any(|part| part == "..")
+    let bytes = name.as_bytes();
+    let drive = bytes.first().is_some_and(u8::is_ascii_alphabetic) && bytes.get(1) == Some(&b':');
+    // A folder's name ends in one `/`; no other part may be empty.
+    let path = name.strip_suffix('/').unwrap_or(name);
+    name.len() <= MAX_NAME_BYTES
+        && !drive
+        && !name.contains(|c: char| c == '\\' || c.is_control() || is_hidden(c))
+        && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
 }
 
 fn is_nested(name: &str) -> bool {
@@ -231,14 +285,24 @@ fn central_entry(
     }
     // A split archive, a folder with data, a stored size that disagrees,
     // or more packed data than fits before the directory.
+    let local = field(42)?;
     if field16(34)? != 0
         || (folder && size != 0)
         || (!deflated && packed != size)
-        || field(42)?.saturating_add(packed) > data_end
+        || local.saturating_add(packed) > data_end
     {
         return Err(ArchiveError::Malformed);
     }
-    Ok((Entry { name, size }, next))
+    let crc = u32_at(fixed, 16).ok_or(ArchiveError::Malformed)?;
+    let entry = Entry {
+        name,
+        size,
+        deflated,
+        crc,
+        packed,
+        local,
+    };
+    Ok((entry, next))
 }
 
 impl<'a> Archive<'a> {
@@ -263,7 +327,8 @@ impl<'a> Archive<'a> {
         let mut total = 0u64;
         for index in 0..count {
             let (entry, next) = central_entry(directory, at, index, start)?;
-            if !names.insert(entry.name.clone()) {
+            // By lower case: `MMDVMHost` beside `mmdvmhost` is refused too.
+            if !names.insert(entry.name.to_lowercase()) {
                 return Err(ArchiveError::Duplicate(entry.name));
             }
             total = total.saturating_add(u64::try_from(entry.size).unwrap_or(u64::MAX));
@@ -280,12 +345,77 @@ impl<'a> Archive<'a> {
         if total > upload_bytes.saturating_mul(MAX_RATIO) {
             return Err(ArchiveError::Ratio);
         }
-        Ok(Self { upload, entries })
+        Ok(Self {
+            upload,
+            entries,
+            data_end: start,
+        })
     }
 
     /// Every entry, in the zip's order.
     #[must_use]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Inflate one of this archive's entries into memory. Inflating stops
+    /// at the size the directory lists (64 KiB at most), whatever the
+    /// data holds; an entry with more, fewer or other bytes than listed is
+    /// refused, and so is one whose content is itself a zip or gzip file.
+    pub fn read(&self, entry: &Entry) -> Result<Vec<u8>, ArchiveError> {
+        let corrupt = || ArchiveError::Corrupt(entry.name.clone());
+        let packed = self.packed(entry).ok_or_else(corrupt)?;
+        let bytes = if entry.deflated {
+            miniz_oxide::inflate::decompress_to_vec_with_limit(packed, entry.size)
+                .map_err(|_| corrupt())?
+        } else {
+            packed.to_vec()
+        };
+        if bytes.len() != entry.size || crc32(&bytes) != entry.crc {
+            return Err(corrupt());
+        }
+        if [LOCAL_SIG, END_SIG, &[0x1F, 0x8B]]
+            .iter()
+            .any(|magic| bytes.starts_with(magic))
+        {
+            return Err(ArchiveError::Nested(entry.name.clone()));
+        }
+        Ok(bytes)
+    }
+
+    /// The entry's data in the upload, if its local header agrees with
+    /// the directory (name, method, not encrypted) and the data ends
+    /// before the directory.
+    fn packed(&self, entry: &Entry) -> Option<&'a [u8]> {
+        let at = entry.local;
+        let header = self.upload.get(at..at.checked_add(LOCAL_LEN)?)?;
+        let method = if entry.deflated { 8 } else { 0 };
+        if !header.starts_with(LOCAL_SIG)
+            || u16_at(header, 6)? & ENCRYPTED != 0
+            || u16_at(header, 8)? != method
+        {
+            return None;
+        }
+        let name_at = at.checked_add(LOCAL_LEN)?;
+        let name_end = name_at.checked_add(usize::from(u16_at(header, 26)?))?;
+        if self.upload.get(name_at..name_end)? != entry.name.as_bytes() {
+            return None;
+        }
+        let start = name_end.checked_add(usize::from(u16_at(header, 28)?))?;
+        let stop = start.checked_add(entry.packed)?;
+        self.upload
+            .get(start..stop)
+            .filter(|_| stop <= self.data_end)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crc32;
+
+    #[test]
+    fn crc32_matches_the_standard_check_value() {
+        assert_eq!(crc32(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32(b""), 0);
     }
 }

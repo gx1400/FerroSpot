@@ -1,9 +1,9 @@
 // The simple view's display rules (#36): which call the hero shows, the
-// stats that were measured, and which calls go to Recent.
+// stats that were measured, and the Recent rows and how they read.
 import { describe, expect, it } from 'vitest'
 import { makeCall } from '../activity/test-feed.ts'
 import type { Call } from '../feed.ts'
-import { heroStats, MAX_RECENT, simpleView } from './model.ts'
+import { heroStats, MAX_RECENT, modeWords, rowAge, rowName, simpleView } from './model.ts'
 
 const NOW = Date.parse('2026-12-19T10:00:00Z')
 const call = (secondsAgo: number, over: Partial<Call> = {}) => makeCall(secondsAgo, over, NOW)
@@ -71,5 +71,31 @@ describe('heroStats', () => {
 
   it('stops the timer once the stream is not open', () => {
     expect(ids(active({ rssi_dbm: -63 }), false)[0]).toEqual(['on-air', 'On air', 'Was on air when contact was lost'])
+  })
+})
+
+describe('Recent rows', () => {
+  it('says a mode with its slot in words', () => {
+    expect(modeWords(call(5))).toBe('DMR slot 2')
+    expect(modeWords(call(5, { mode: 'YSF', slot: undefined }))).toBe('YSF')
+  })
+
+  it('shows a short age without "ago"', () => {
+    const at = (s: number) => rowAge(new Date(NOW - s * 1000).toISOString(), NOW)
+    expect([at(0), at(46), at(120), at(2 * 3600), at(3 * 86400)]).toEqual(['0 s', '46 s', '2 min', '2 h', '3 d'])
+    // A clock a little ahead never shows a negative age.
+    expect(at(-5)).toBe('0 s')
+    expect(rowAge('not a time', NOW)).toBe('')
+  })
+
+  it('reads as one phrase, singular and plural', () => {
+    expect(rowName(call(46, { to: 'TG 312752' }), NOW)).toBe('N0CALL, DMR slot 2, TG 312752, 46 seconds ago')
+    expect(rowName(call(60, { mode: 'YSF', slot: undefined, from: 'KD0SIM', to: 'DEMO' }), NOW)).toBe('KD0SIM, YSF, DEMO, 1 minute ago')
+    expect(rowName(call(7200), NOW)).toContain('2 hours ago')
+    expect(rowName(call(86400), NOW)).toContain('1 day ago')
+  })
+
+  it('leaves out an empty target and an unreadable time', () => {
+    expect(rowName(call(1, { to: ' ', started: 'x' }), NOW)).toBe('N0CALL, DMR slot 2')
   })
 })

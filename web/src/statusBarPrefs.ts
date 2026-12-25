@@ -11,7 +11,7 @@ export const STATUS_BAR_KEY = 'ferrospot.statusbar.hidden'
 
 /** The pills a user can turn off, in the bar's order. Problems (the feed
  * pill, the lost-contact banner) always show. */
-export const PILL_IDS = ['live', 'host', 'freq', 'modem', 'dmr', 'ysf', 'm17'] as const
+export const PILL_IDS = ['live', 'host', 'freq', 'modem', 'dstar', 'dmr', 'ysf', 'm17'] as const
 export type PillId = (typeof PILL_IDS)[number]
 
 /** Each pill's name in Display settings, as a catalogue key. */
@@ -20,6 +20,7 @@ export const PILL_NAMES = {
   host: 'display.pill.host',
   freq: 'display.pill.freq',
   modem: 'display.pill.modem',
+  dstar: 'statusBar.pillName.dstar',
   dmr: 'display.pill.dmr',
   ysf: 'display.pill.ysf',
   m17: 'statusBar.pillName.m17',

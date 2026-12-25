@@ -37,3 +37,5 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# dvhostfiles, pinned by commit in crates/ferrospot/Cargo.toml (decision 87).
+allow-git = ["https://github.com/gx1400/dvHostFileGeneration"]

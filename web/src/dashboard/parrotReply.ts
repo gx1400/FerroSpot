@@ -6,7 +6,7 @@
 // counts: an RF group call expects no answer, and a quiet talkgroup is normal.
 import { useEffect, useReducer } from 'react'
 import { feedSource, hotspotNow } from '../connection.ts'
-import type { Call, Feed, Snapshot } from '../feed.ts'
+import type { Call, Feed, ParrotRoute, Snapshot } from '../feed.ts'
 import { t } from '../i18n/index.ts'
 import { networkState } from '../status.ts'
 import { useStore } from '../store.ts'
@@ -36,6 +36,12 @@ const ms = (iso: string) => {
   return Number.isNaN(t) ? undefined : t
 }
 
+/** The route `c` took if it is an RF private call to the parrot on its slot
+ * (`station.dmr.parrot`); the call sheet's BER verdict uses the same match
+ * (#447). */
+export const parrotRoute = (c: Call, routes: readonly ParrotRoute[]): ParrotRoute | undefined =>
+  c.mode === 'DMR' && c.source === 'rf' ? routes.find((r) => r.slot === c.slot && c.to === String(r.private_call)) : undefined
+
 /** The newest RF parrot call, if it ended while its network was logged in
  * and nothing has come back since it started. The server says where a
  * parrot call goes on each slot (`station.dmr.parrot`); a slot it can't tell
@@ -45,8 +51,7 @@ const ms = (iso: string) => {
 export function parrotWait(s: Pick<Snapshot, 'station' | 'dmr_networks' | 'last_heard'> | undefined): ParrotWait | undefined {
   const routes = s?.station?.dmr?.parrot ?? []
   const calls = s?.last_heard ?? []
-  const routeOf = (c: Call) =>
-    c.mode === 'DMR' && c.source === 'rf' ? routes.find((r) => r.slot === c.slot && c.to === String(r.private_call)) : undefined
+  const routeOf = (c: Call) => parrotRoute(c, routes)
   const sent = calls.find((c) => routeOf(c) !== undefined)
   const route = sent && routeOf(sent)
   // Still keyed up, or MMDVM-Host refused it: nothing went out yet.

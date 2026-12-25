@@ -3,7 +3,7 @@
 import { callsOf, type Call, type Feed } from './feed.ts'
 import { age, callDuration, callMode, isActive } from './format.ts'
 import { t } from './i18n/index.ts'
-import { m17Pill } from './radioPills.ts'
+import { dstarPill, m17Pill } from './radioPills.ts'
 import { dmrNetworkStatus, feedStatus, modeEnabled, modemStatus, summaryStatus, ysfLinkState, type Status } from './status.ts'
 
 /** RX: the hotspot hears a station on RF. TX: it transmits a network call on
@@ -30,7 +30,7 @@ export type NowSlot =
     }
 
 export interface LinkPill {
-  id: 'dmr' | 'ysf' | 'm17'
+  id: 'dstar' | 'dmr' | 'ysf' | 'm17'
   label: string
   status: Status
 }
@@ -88,6 +88,8 @@ export function linkPills(feed: Feed): LinkPill[] {
   }
   // A mode that's off has no link to report: no pill, no fault (#130).
   const pills: LinkPill[] = []
+  const dstar = dstarPill(s)
+  if (dstar) pills.push({ id: 'dstar', label: dstar.label, status: dstar.status })
   if (modeEnabled(s, 'DMR')) pills.push({ id: 'dmr', label: 'DMR', status: dmrNetworkStatus(feed, true) })
   if (modeEnabled(s, 'YSF')) pills.push({ id: 'ysf', label: 'YSF', status: ysfLinkState(s).status })
   const m17 = m17Pill(s)
@@ -137,11 +139,13 @@ export function statusBarModel(feed: Feed, now: number, lost = false, stale = fa
 }
 
 /** The full bar's split (#130, docs/ux.md "Status bar"): a pill that isn't
- * healthy shows in the bar; the healthy ones wait behind one quiet chip. */
+ * healthy shows in the bar; the healthy ones wait behind one quiet chip. A
+ * settled state (D-Star's *Not linked*, #634) counts as healthy. */
 export function splitHealthy<T extends { status: Status }>(pills: readonly T[]): { problems: T[]; normal: T[] } {
+  const healthy = (p: T) => p.status.tone === 'ok' || p.status.settled === true
   return {
-    problems: pills.filter((p) => p.status.tone !== 'ok'),
-    normal: pills.filter((p) => p.status.tone === 'ok'),
+    problems: pills.filter((p) => !healthy(p)),
+    normal: pills.filter(healthy),
   }
 }
 

@@ -52,6 +52,8 @@ test('Host files: the talkgroup names (i) opens on Enter and Space, then come th
     "Shown next to the talkgroup number where the number is BrandMeister's own; " +
     'other networks keep the number alone. When off, the file already on the hotspot is still used.'
   await page.goto(`${TARGETS.sim}/settings/hostfiles`)
+  // The list's row, opened (#740).
+  await page.getByRole('button', { name: /^Talkgroup names/ }).click()
   const button = page.getByRole('button', { name: 'About Download talkgroup names' })
   await button.focus()
   await page.keyboard.press('Enter')

@@ -140,8 +140,10 @@ fn target(ctx: &Context<'_>, target: &str) -> Result<String, Refusal> {
             "Choose a reflector and module to link to, like XRF757 C.",
         ));
     }
-    // `XRF757C` as radios type it: put the space in.
-    let t = if t.len() == 7 && !t.contains(' ') {
+    // `XRF757C` as radios type it: put the space in. Only ASCII is sliced by
+    // bytes: a wider character across byte 6 would panic (#566), and
+    // `is_dstar_reflector` refuses it below anyway.
+    let t = if t.len() == 7 && t.is_ascii() && !t.contains(' ') {
         format!("{} {}", &t[..6], &t[6..])
     } else {
         t

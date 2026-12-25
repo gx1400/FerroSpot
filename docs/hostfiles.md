@@ -70,6 +70,224 @@ the tags dropped, and the web shows them as text. No user counts, online
 state or last-heard time are sent: the snapshot has none that mean it
 (`last_verified_at` is DVRef's own check date).
 
+## A source of your own
+
+The DMR ID database and the talkgroup names can come from a mirror instead
+of their upstream: set `url` in `[hostfiles.dmr_ids]` or
+`[hostfiles.talkgroups]` to an `https://` or `http://` address of a file in
+the same format (#741, decision 121). The reflector lists have the same
+setting, `[hostfiles.reflectors]`, [below](#the-reflector-lists-source).
+
+```toml
+[hostfiles.dmr_ids]
+url = "https://mirror.example.org/user.csv"
+allow_local = false   # public addresses only
+
+[hostfiles.talkgroups]
+url = "http://192.168.1.10/talkgroups.json"
+allow_local = true    # a mirror on your own network
+```
+
+**Back to the default:** remove the `url` line, or write the default
+address from the [table above](#sources). The default source is never held
+to anything below.
+
+**Where a source of your own may be** is set by `allow_local`, next to its
+`url`:
+
+| `allow_local` | The download goes to | An address written in the URL |
+|---|---|---|
+| `false` | Public addresses only | A private, carrier NAT, loopback, link-local, metadata or reserved address is refused when the config is checked, as is `localhost` |
+| `true` | Public addresses, and your own network: private addresses (`10.x`, `172.16`-`31.x`, `192.168.x`, `fc00::/7`) and carrier NAT's `100.64.0.0/10`, which overlay networks such as Tailscale use | Only those are accepted. Loopback (the hotspot itself), link-local, cloud metadata and reserved addresses are refused: no mirror lives there |
+| not set | Any address, as before this setting existed | Not checked |
+
+A name is judged by what it resolves to, when the download starts and again
+at each redirect: the downloader looks the name up itself and connects only
+to an address that passed, so a public name that points at a private address
+is refused before any request is sent
+([security](security.md#entry-points), *Downloads*). The
+refusal is a failed download like any other: the last good file stays in
+use, and the log says why (`mirror.example.org is a private network
+address, and this download doesn't go there`).
+
+**Upgrades (NFR-12).** A config written before this setting has no
+`allow_local`, and its sources keep working as they did, also one on your
+own network. FerroSpot says so in the log at start and at each apply, once
+per such source, naming the key to set (`hostfiles.dmr_ids.allow_local:
+isn't set, so this source of your own may be at any address, …`).
+
+A config with no `[hostfiles.dmr_ids]` (or `[hostfiles.talkgroups]`) table
+at all, as a new one, gets `allow_local = false` for it: that is the
+default, and it is written out the first time the config is saved from the
+web UI. Until the Settings page has the switch (a later part of #741), a
+config that already has the table without the key keeps "not set" when it
+is saved, so add the key by hand in the raw editor.
+
+**`http://`** is allowed, because a mirror on your own network often has no
+certificate, but it isn't encrypted: anyone between the hotspot and the
+source can change what is downloaded. A source of your own with `http://`
+is named in the log at start and at each apply. Use `https://` whenever the
+source offers it. The checks on the downloaded file (format, size, how much
+it may shrink) are the same for every source.
+
+### The reflector lists' source
+
+`[hostfiles.reflectors]` names where `reflectors.json` comes from (decision
+87): the project's site by default, or a
+[dvHostFileGeneration](https://github.com/gx1400/dvHostFileGeneration) of
+your own, which has one file to serve (decision 122).
+
+```toml
+[hostfiles.reflectors]
+enabled = true
+url = "https://hosts.example.org/reflectors.json"
+allow_local = false   # public addresses only; true for your own network
+```
+
+**Not downloaded yet.** This version checks and stores the setting, and
+still uses the lists that came with the image. The download and the
+rendering of the gateway files are built and tested (below) but nothing
+starts them: the schedule (every 6 hours) comes in the next part of #741
+and #11, and nothing in this table changes what the hotspot does until
+then.
+
+**What a download must pass** (decision 123). The file is fetched from
+`url` under the address rule above, also for every redirect, with at most
+16 MiB and two minutes for the whole file. Before it replaces the copy in
+use it is checked:
+
+- it is JSON with `format` 1, the format this version reads;
+- its `source.license` is still `CC-BY-4.0`;
+- it lists at least one reflector (YSF, P25, NXDN, M17 or URF);
+- no list has more than 25 % fewer entries than in the last copy accepted
+  from the same `url`. The copy that came with the image, and a copy from
+  another `url`, are not compared: a mirror of your own may be shorter.
+
+- the gateway files can be rendered from it (next section).
+
+A file that passes is written next to `reflectors.json` and renamed into
+place, and the gateway files after it. Anything else (a refused address, a
+file that is too big, a timeout, an HTTP error, a failed check, a file that
+can't be rendered) leaves `reflectors.json` and the gateway files as they
+were: the last good copy stays in use. `/data/hostfiles/reflectors-status.json` keeps where
+the copy in use came from, when, its entries per list, and for the last
+attempt that failed: when, the kind of failure and a sentence saying why.
+That sentence never quotes the downloaded file. The Host files page will
+show it (a later part of #741).
+
+**The gateway files** (decisions 87 and 124). The gateways don't read
+`reflectors.json`: the hotspot renders their files from it with
+`dvhostfiles`, the crate that renders the project's site, pinned to a
+commit in `crates/ferrospot/Cargo.toml`, so the files match the gateways in
+the same image.
+
+| File | Read by | From | A record needs |
+|---|---|---|---|
+| `YSFHosts.json` | YSFGateway | `lists.ysf` | a name, a country, the YSF details, a port and an address |
+| `P25Hosts.json` | P25Gateway (not in the image yet) | `lists.p25` | a talkgroup number up to 65535 as its designator, a port and an address |
+| `NXDNHosts.json` | NXDNGateway (not in the image yet) | `lists.nxdn` | the same |
+| `M17Hosts.txt` | m17-gateway | `lists.m17` | a designator of 1 to 3 letters or digits (the line is `M17-<designator> <address> <port>`), a port and an address |
+| `ATTRIBUTION.txt` | people | `source` | |
+| `GENERATED_AT` | the pickers, `seed-hostfiles` | `generated_at` | |
+
+- **The credit is in every file:** `_attribution`, `_license`, `_modified`
+  and `_generated_at` in the JSON files, a comment block in `M17Hosts.txt`,
+  from the file's `source`. A file with no credit is refused.
+- **What is taken from the file is limited.** Only the members above are
+  read, so a member a newer generator adds changes nothing. An address must
+  be an IPv4 address in `ipv4` or an IPv6 address in `ipv6`, public or on
+  your own network (`10.x`, `192.168.x`, …, as a list of your own may name
+  a reflector there). A name, the hotspot itself, a link-local, metadata or
+  reserved address is dropped, and with it a record that has no other
+  address. Port 0 is dropped. The credit, the licence and acceptable-use
+  addresses and the "modified" note must each be one line of at most 300
+  characters without control characters, and `generated_at` a UTC time
+  (`2026-12-24T12:00:00Z`); otherwise the whole file is refused. Names and
+  descriptions go into the JSON files as JSON strings.
+- **All or nothing, then file by file.** Everything is rendered in memory
+  before `reflectors.json` is replaced. Each file is then written next to
+  its destination and renamed into place, `GENERATED_AT` last. If one can't
+  be written (a full disk), the download counts as failed with the kind
+  `storage`: the files written so far are new, the others still the old
+  ones, each of them whole. The status drops the copy's `ETag` and
+  `Last-Modified`, so the next download asks for the whole file, even from
+  the same `url`, and writes them all again.
+- **A list with nothing usable keeps its file.** When the file has no such
+  list, or none of its records can be used, that gateway file isn't
+  written and the one in use stays.
+- No gateway is restarted for a new list. YSFGateway reads its file again
+  within the hour (`ReloadTime`), m17-gateway at its next start, and
+  FerroSpot's own readers (link control, the pickers) at each request.
+
+`url` and `allow_local` work as in the table above, with one difference:
+this table is as new as its key, so no config is from before it, and there
+is no "not set". `allow_local` left out is `false`, and a source of your own
+is never downloaded from a non-public address unless you write `allow_local
+= true`. A config without the table (every config before this version) has
+the default source, and loads and saves as before (NFR-12). Back to the
+default: remove the `url` line or the table.
+
+## Entries of your own
+
+A reflector that isn't in a downloaded list, or whose listed address is
+wrong, goes in the config, not in `/data/hostfiles`: every file there is
+replaced when a newer list arrives, and a line added by hand goes with it
+(#740, decision 119). `[hostfiles.own]` holds one list per host file, each
+an array with one line of that file's own format per element:
+
+```toml
+[hostfiles.own]
+m17 = [
+  "# NAME ADDRESS PORT, as in M17Hosts.txt",
+  "M17-SEC 44.6.128.98 17000",
+  "M17-ABC m17.example.org 17000",
+]
+```
+
+**Yours win.** An entry adds to the downloaded list, or replaces its entry
+of the same name. The downloaded file is never edited: the merge happens
+when the config is applied, so an update of the list can't erase your
+entries, and they are backed up and exported with the rest of the config.
+Applying a change restarts only the gateway that reads the list, with the
+usual wait for a call to end.
+
+**Checks before anything is saved.** Each bad line is reported with its
+number (`line 3: the port 0 must be a number from 1 to 65535`), on
+`hostfiles.own.<list>`, by `POST /api/v1/config/validate` and by the apply.
+Next to that English `message`, each of these errors carries `list_line`
+for a page that words the error itself (the Settings page, #740): `kind`
+(`shape`, `name`, `address`, `port`, `repeat`, `size`; for the whole list
+`too_many` and `more`), the `line` of the list, the `value` as typed, the
+`other_line` of a repeat, and a `count` (the most lines a list takes for
+`too_many`, how many more lines have errors for `more`).
+Blank lines and lines starting with `#` are ignored; a `#` comment may
+follow an entry. A list takes at most 200 lines of 200 characters, and a
+name may be listed once.
+
+| List | File | A line | Rules | How it reaches the gateway |
+|---|---|---|---|---|
+| `m17` | `M17Hosts.txt` | `NAME ADDRESS PORT` | Name: an upper-case letter and then 5 or 6 upper-case letters, digits or `-` (6 or 7 characters, like `M17-ABC` or `URF987`): the names m17-gateway can link to with a module, since it exits at start on any other (`inet.ValidateReflector`). Address: IPv4, IPv6 or a hostname. Port: 1-65535 | Written as `M17Hosts-own.txt` next to `m17-gateway.ini` in the in-memory rendered directory, and named there as `[Reflector] OverrideHostFile`, which m17-gateway looks a name up in before `HostFile`. A hostname is passed on as it is: m17-gateway resolves it each time it links, and logs a name that doesn't resolve as a failed link |
+
+M17 link control (`POST /api/v1/links/m17`) and its reflector names
+(`GET /api/v1/links`) take the same merged list and work with your own
+entries alone when no list has been downloaded yet. The names keep the
+downloaded order, one only you have sits where its name sorts, and `own`
+beside them (`name`, `address`, `replaces`) says which are yours, for the
+picker's *Yours* tag. `own` is signed in only: an anonymous viewer gets
+`"own": []` (decision 98). The picker's
+detail list (`GET /api/v1/hostfiles/m17-reflectors`) doesn't carry them yet.
+
+**Not yet (later parts of #740):** `YSFHosts.json`, the D-Star host files
+(until then, your own files in `/config/dstar-hosts/`, see
+[dstar.md](dstar.md)), talkgroup names and DMR IDs; a text box per list in
+Settings → Host files. Until the text boxes exist, the list is edited in
+`/config/ferrospot.toml` or sent with `PUT /api/v1/config`.
+
+**Moving a hand-added line over.** Take the line out of
+`/data/hostfiles/M17Hosts.txt` (or leave it: the next update drops it) and
+put it in `m17` as above, then apply. `m17-gateway.ini` gains the
+`OverrideHostFile` line and m17-gateway restarts once.
+
 ## FCS rooms (YSFGateway)
 
 **What for.** YSFGateway adds every room in its FCS rooms file to the list a

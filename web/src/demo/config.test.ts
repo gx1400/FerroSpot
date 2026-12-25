@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEMO_CONFIG, demoBandCheck, demoCheck, demoConfigResponse, demoPreview, DEMO_IDLE_BOUND_MS, resetDemoConfig } from './config.ts'
+import { DEMO_CONFIG, demoBandCheck, demoCheck, demoConfigResponse, demoPreview, DEMO_IDLE_BOUND_MS, resetDemoConfig, setDemoConfig } from './config.ts'
 import { parseToml } from '../settings/toml.ts'
 import { PERIOD_S, snapshotAt } from './scenario.ts'
 
@@ -95,6 +95,18 @@ describe('the demo config API', () => {
     expect(ysfOnly.restarts).toEqual(['mmdvm-host', 'ysfgateway'])
     // The screen (#348): only MMDVM-Display restarts.
     expect(demoPreview(parseToml(DEMO_CONFIG.replace('[ysf]', '[display]\ntype = "oled"\n\n[ysf]')), 0).restarts).toEqual(['mmdvm-display'])
+    // Your own M17 reflectors (#740): m17-gateway alone, and only where the
+    // config runs it (M17 on, on an SX1255), as `m17_own_hosts_file` has it.
+    const own = '\n[hostfiles.own]\nm17 = ["M17-ABC m17.example.org 17000"]\n'
+    expect(demoPreview(parseToml(DEMO_CONFIG + own), 0).restarts).toEqual([])
+    expect(demoPreview(parseToml(`${DEMO_CONFIG}\n[m17]\nenabled = true\n${own}`), 0).restarts).toEqual([])
+    const m17 = `${DEMO_CONFIG.replace('kind = "serial"', 'kind = "sx1255"')}\n[m17]\nenabled = true\n`
+    setDemoConfig(m17)
+    const p17 = demoPreview(parseToml(m17 + own), busyAt())
+    expect(p17.restarts).toEqual(['m17-gateway'])
+    // It carries M17 (serviceModes.ts): the scenario's DMR call isn't in its way.
+    expect(p17.busy).toEqual([])
+    resetDemoConfig()
   })
 
   it('applies, keeping the saved password behind the placeholder', async () => {

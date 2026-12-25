@@ -2,7 +2,9 @@
 //! dashboard, without what only the owner should see.
 //!
 //! The status snapshot keeps calls, modes, frequencies, network names and
-//! their login states, but loses where things are: the modem's device path,
+//! their login states, but loses the HAT ID EEPROM's `uuid` (#751, one
+//! board's own id; the product and vendor stay) and where things are: the
+//! modem's device path,
 //! bus, SPI device or UDP port and address, and each DMR network's master
 //! address and port (a private master's LAN address, for instance), and the
 //! check of the station's IDs against `RadioID` (#441), which says which
@@ -45,6 +47,9 @@ pub fn redact_status(v: &mut Value) {
     if let Some(modem) = v.get_mut("modem") {
         remove(modem, "port");
         remove(modem, "address");
+    }
+    if let Some(hat) = v.get_mut("hat") {
+        remove(hat, "uuid");
     }
     if let Some(station) = v.get_mut("station") {
         remove(station, "modem_port");
@@ -155,15 +160,23 @@ mod tests {
         // m17-gateway's link names a reflector and module, never an address
         // or port (#275), so a viewer sees it whole, as YSFGateway's.
         let link = json!({ "action": "linking", "reason": "established", "reflector": "M17-M17", "module": "C", "since": "t" });
+        // The HAT ID EEPROM (#751) keeps the board and loses its UUID.
+        let board = json!({ "product": "SX1255 HAT rev A", "product_id": "0x1255", "vendor": "M17 Foundation" });
+        let mut hat = board.clone();
+        hat["uuid"] = json!("00000000-0000-4000-8000-000000001255");
         let mut v = json!({
             "modem": { "firmware": "SX1255", "connection": "spi", "port": "/dev/spidev0.0" },
+            "hat": hat,
             "m17_gateway": link,
         });
         redact_status(&mut v);
         assert_eq!(
             v,
-            json!({ "modem": { "firmware": "SX1255", "connection": "spi" }, "m17_gateway": link })
+            json!({ "modem": { "firmware": "SX1255", "connection": "spi" }, "hat": board, "m17_gateway": link })
         );
+        let mut odd = json!({ "hat": "x" });
+        redact_status(&mut odd);
+        assert_eq!(odd, json!({ "hat": "x" }));
         let event = json!({ "ysf_link": null, "dmr_networks": {}, "ysf_gateway": null, "m17_gateway": link }).to_string();
         assert_eq!(event_data(Kind::Link, &event), Some(event));
     }

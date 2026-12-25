@@ -82,23 +82,67 @@ describe('decodeLinks, the M17 provider', () => {
       actions: ['link', 'unlink'],
       slots: [],
       selected: {},
-      m17: { reflectors: ['M17-M17', 'M17-XOR'], current: { reflector: 'M17-M17', module: 'C' } },
+      m17: { reflectors: ['M17-M17', 'M17-XOR'], own: [], current: { reflector: 'M17-M17', module: 'C' } },
     })
   })
 
   it('has no current link when the config links to none, and an empty list before the download', () => {
     // As the server sends it when `[m17]` has no reflector.
-    expect(m17({ kind: 'm17-reflectors', reflectors: [], current: { reflector: null, module: null } })?.m17).toEqual({ reflectors: [] })
+    expect(m17({ kind: 'm17-reflectors', reflectors: [], current: { reflector: null, module: null } })?.m17).toEqual({ reflectors: [], own: [] })
     expect(m17({ kind: 'm17-reflectors', current: { reflector: 'M17-M17', module: null } })?.m17).toEqual({
       reflectors: [],
+      own: [],
       current: { reflector: 'M17-M17' },
     })
-    expect(m17({ kind: 'm17-reflectors', reflectors: 'x', current: 'x' })?.m17).toEqual({ reflectors: [] })
+    expect(m17({ kind: 'm17-reflectors', reflectors: 'x', current: 'x', own: 'x' })?.m17).toEqual({ reflectors: [], own: [] })
+  })
+
+  it('keeps which reflectors are yours (#740), and only listed ones', () => {
+    const own = [
+      { name: 'M17-SEC', address: 'm17.example.org', replaces: false },
+      { name: 'M17-XOR', address: '192.0.2.5', replaces: true },
+      // Not in the list, no address, not an entry: none can carry the tag.
+      { name: 'M17-GONE', address: '192.0.2.6', replaces: false },
+      { name: 'M17-SEC' },
+      'M17-SEC',
+    ]
+    expect(m17({ kind: 'm17-reflectors', reflectors: ['M17-SEC', 'M17-XOR'], own })?.m17?.own).toEqual([
+      { name: 'M17-SEC', address: 'm17.example.org', replaces: false },
+      { name: 'M17-XOR', address: '192.0.2.5', replaces: true },
+    ])
+    // `replaces` is true only when the hotspot says so.
+    expect(m17({ kind: 'm17-reflectors', reflectors: ['M17-SEC'], own: [{ name: 'M17-SEC', address: 'a.example.org' }] })?.m17?.own).toEqual([
+      { name: 'M17-SEC', address: 'a.example.org', replaces: false },
+    ])
   })
 
   it('is absent for another kind of target', () => {
     expect(m17({ kind: 'ysf-reflectors', reflectors: ['M17-M17'] })).not.toHaveProperty('m17')
     expect(m17(null)).not.toHaveProperty('m17')
+  })
+})
+
+describe('decodeLinks, the D-Star provider (#723)', () => {
+  const dstar = (targets: unknown) =>
+    decodeLinks({ providers: [{ mode: 'dstar', call_mode: 'D-Star', capabilities: { how: 'live', actions: ['link', 'unlink'], targets } }] })[0]
+
+  it('keeps the prefixes a target may start with: REF only when the hotspot sends it', () => {
+    expect(dstar({ kind: 'dstar-reflectors', format: 'x', prefixes: ['XRF', 'DCS', 'XLX'] })).toEqual({
+      mode: 'dstar',
+      callMode: 'D-Star',
+      how: 'live',
+      actions: ['link', 'unlink'],
+      slots: [],
+      selected: {},
+      dstar: { prefixes: ['XRF', 'DCS', 'XLX'] },
+    })
+    expect(dstar({ kind: 'dstar-reflectors', prefixes: ['XRF', 'REF', 'ref', 'TOOLONG', 7, ''] })?.dstar).toEqual({ prefixes: ['XRF', 'REF'] })
+  })
+
+  it('has no prefixes when none are sent, and is absent for another kind of target', () => {
+    expect(dstar({ kind: 'dstar-reflectors', prefixes: 'XRF' })?.dstar).toEqual({ prefixes: [] })
+    expect(dstar({ kind: 'm17-reflectors', prefixes: ['XRF'] })).not.toHaveProperty('dstar')
+    expect(dstar(null)).not.toHaveProperty('dstar')
   })
 })
 

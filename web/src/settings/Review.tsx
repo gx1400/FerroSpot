@@ -12,15 +12,67 @@ import Link from '../Link.tsx'
 import ProblemText from '../ProblemText.tsx'
 import Sheet from '../Sheet.tsx'
 import ToneIcon from '../ToneIcon.tsx'
-import type { Preview } from './api.ts'
+import { tRich } from '../i18n/rich.tsx'
+import type { Change, Preview } from './api.ts'
 import { PAGE_WORDS } from './pages.ts'
 import { applyEditor, cancelApply, discard, isDirty, undoDiscard, type Editor } from './store.ts'
 import type { Doc } from './toml.ts'
-import { applyText, canApply, changesByPage, changeText, fieldAt, list, loginRows, restartText, settingName, summary, talkgroupRows } from './words.ts'
+import {
+  applyText,
+  canApply,
+  changesByPage,
+  changeText,
+  fieldAt,
+  list,
+  loginRows,
+  ownLines,
+  restartText,
+  settingName,
+  summary,
+  talkgroupRows,
+  type OwnLine,
+} from './words.ts'
+
+/** A box of entries of your own in the review (#740, UI criterion 14): the
+ * lines the apply adds and those it takes away, each said in words. */
+function OwnChange({ name, lines, more }: { name: string; lines: OwnLine[]; more: number }) {
+  return (
+    <li>
+      <span className="cfg-change-name">{name}</span>
+      {lines.length === 0 ? (
+        <span>{t('settings.review.ownSame')}</span>
+      ) : (
+        <ul className="cfg-own-lines">
+          {lines.map((l, i) => (
+            <li key={i}>
+              {tRich(l.kind === 'added' ? 'settings.review.ownAdded' : 'settings.review.ownRemoved', {
+                line: (
+                  <code translate="no" dir="ltr">
+                    {l.text}
+                  </code>
+                ),
+              })}
+            </li>
+          ))}
+          {more > 0 && <li>{t('settings.hostfiles.ownMore', { n: more })}</li>}
+        </ul>
+      )}
+    </li>
+  )
+}
 
 /** The changes under the page that shows each, with a link to edit there:
  * a heading and plain rows per page. */
 function Changes({ preview, saved, draft, onEdit }: { preview: Preview; saved: Doc; draft: Doc; onEdit?: () => void }) {
+  const rows = (c: Change) =>
+    (talkgroupRows(c, saved, draft) ?? loginRows(c, saved, draft) ?? [{ name: settingName(c.path, draft), value: changeText(c, fieldAt(c.path, draft)) }]).map((row) => (
+      <li key={`${c.path} ${row.name}`}>
+        <span className="cfg-change-name">{row.name}</span>
+        <span className="cfg-change-value" translate="no">
+          {row.value}
+        </span>
+      </li>
+    ))
   return (
     <>
       {changesByPage(preview.changes).map(({ page, changes }) => {
@@ -36,16 +88,10 @@ function Changes({ preview, saved, draft, onEdit }: { preview: Preview; saved: D
               )}
             </h4>
             <ul className="cfg-changes">
-              {changes.flatMap((c) =>
-                (talkgroupRows(c, saved, draft) ?? loginRows(c, saved, draft) ?? [{ name: settingName(c.path, draft), value: changeText(c, fieldAt(c.path, draft)) }]).map((row) => (
-                  <li key={`${c.path} ${row.name}`}>
-                    <span className="cfg-change-name">{row.name}</span>
-                    <span className="cfg-change-value" translate="no">
-                      {row.value}
-                    </span>
-                  </li>
-                )),
-              )}
+              {changes.flatMap((c) => {
+                const own = ownLines(c, saved, draft)
+                return own ? [<OwnChange key={c.path} {...own} />] : rows(c)
+              })}
             </ul>
           </section>
         )

@@ -39,6 +39,21 @@ export function linkedField(search: string): string | undefined {
   return new URLSearchParams(search).get(FOCUS_QUERY) || undefined
 }
 
+/** The query that names a section to bring into view: `?section=calibration`
+ * (#447). The section's `anchor` in pages.ts. */
+export const SECTION_QUERY = 'section'
+
+/** The app path to Settings → Radio's *Calibration* section: a parrot call
+ * whose bit error rate is poor (#447). */
+export function calibrationPath(): string {
+  return `/settings/radio?${new URLSearchParams({ [SECTION_QUERY]: 'calibration' }).toString()}`
+}
+
+/** The section a query string names, if any. */
+export function linkedSection(search: string): string | undefined {
+  return new URLSearchParams(search).get(SECTION_QUERY) || undefined
+}
+
 /** The slot (1 or 2) a query string names, if any. */
 export function linkedSlot(search: string): number | undefined {
   const slot = new URLSearchParams(search).get(SLOT_QUERY)

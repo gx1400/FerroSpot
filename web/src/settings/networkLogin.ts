@@ -9,7 +9,7 @@
 import { useEffect, useRef } from 'react'
 import { isBrandMeister } from '../dashboard/tiles.ts'
 import { useSearch } from '../location.ts'
-import { linkedField, linkedNetwork, linkedSlot } from './loginLink.ts'
+import { linkedField, linkedNetwork, linkedSection, linkedSlot } from './loginLink.ts'
 import { PLACEHOLDER } from './model.ts'
 import type { Key } from './pages.ts'
 import { pathText } from './schema.ts'
@@ -103,4 +103,20 @@ export function useLoginFocus(e: Editor): void {
     })
     return () => clearTimeout(timer)
   }, [focus])
+  // A link that names a section (`?section=calibration`, a poor parrot
+  // call, #447): its heading, once per link.
+  const section = ready ? linkedSection(search) : undefined
+  const shown = useRef<string>(undefined)
+  useEffect(() => {
+    if (section === undefined) shown.current = undefined
+    if (section === undefined || shown.current === section) return
+    const timer = setTimeout(() => {
+      const heading = document.querySelector<HTMLElement>(`[data-anchor="${CSS.escape(section)}"]`)
+      if (!heading) return
+      shown.current = section
+      heading.scrollIntoView?.({ block: 'start' })
+      heading.focus({ preventScroll: true })
+    })
+    return () => clearTimeout(timer)
+  }, [section])
 }

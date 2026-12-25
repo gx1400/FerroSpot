@@ -1,0 +1,151 @@
+/* The simple view's page (#36, docs/ux.md "Simple view"): the hero (now.css)
+ * and Recent, and nothing else. No cards: hairline dividers only. Landscape:
+ * the hero beside Recent, about 60 / 40. Portrait: stacked. The page is the
+ * container the --kiosk-* tokens scale with. */
+
+.simple {
+  container-type: inline-size;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--kiosk-space) var(--kiosk-space-lg);
+  padding: var(--kiosk-space);
+}
+
+.simple > .simple-now {
+  align-self: center;
+}
+
+/* Nothing in Recent (or nothing heard yet): the hero has the whole width. */
+.simple > .simple-now:last-child {
+  grid-column: 1 / -1;
+}
+
+/* --- Recent --------------------------------------------------------------- */
+
+.simple-recent {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.simple-recent h2 {
+  margin: 0;
+  font-size: var(--kiosk-sm);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+}
+
+/* As many whole rows as fit, never a cut-off one: the list wraps into
+ * columns as wide as itself, and every column after the first is clipped.
+ * Out of the flow, so the rows never make the page taller. */
+.simple-rows {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.simple-rows ul {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-flow: column wrap;
+  align-content: flex-start;
+  overflow: hidden;
+}
+
+.simple-rows li {
+  flex: none;
+  width: 100%;
+  padding-block: var(--space-1);
+  border-block-end: 1px solid var(--border);
+}
+
+.simple-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--kiosk-space-sm);
+}
+
+.simple-row-call {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: var(--kiosk-md);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-snug);
+}
+
+.simple-row-age {
+  font-variant-numeric: tabular-nums;
+}
+
+.simple-row-age,
+.simple-row-meta {
+  font-size: var(--kiosk-xs);
+  color: var(--muted);
+}
+
+.simple-row-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--kiosk-space-sm);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.simple-row-meta .mode-tag {
+  gap: var(--kiosk-space-sm);
+  font-size: inherit;
+}
+
+.simple-row-meta .mode-tag::before {
+  width: 0.55em;
+  height: 0.55em;
+}
+
+/* --- Portrait: one column ------------------------------------------------- */
+
+@media (max-aspect-ratio: 99/100) {
+  .simple {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .simple > .simple-now {
+    align-self: start;
+    padding-block: var(--kiosk-space);
+  }
+
+  .simple-recent h2 {
+    font-size: var(--kiosk-md);
+  }
+
+  .simple-row-call {
+    font-size: var(--kiosk-xl);
+  }
+
+  .simple-row-age,
+  .simple-row-meta {
+    font-size: var(--kiosk-sm);
+  }
+
+  /* Room for a few rows on a phone; the page scrolls if it must. */
+  .simple-rows {
+    min-height: 14rem;
+  }
+}

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetAuth } from '../auth/session.ts'
 import type { Call, Snapshot } from '../feed.ts'
 import { DISPLAY_DEFAULTS, displayPref, parseDisplayPrefs } from '../prefs/display.ts'
+import { setLocale } from '../i18n/locale.ts'
 import { resetReflectors } from '../settings/ysf/reflectors.ts'
 import LinkControl, { SETTLE_MS } from './LinkControl.tsx'
 import { resetLinks } from './store.ts'
@@ -219,6 +220,8 @@ describe('DMR', () => {
     expect(within(slot1).queryByLabelText('Talkgroup')).toBeNull()
     const parrot = screen.getByRole('region', { name: 'Parrot: private call 9990 from your radio' })
     expect(within(parrot).queryByTestId('parrot-result')).toBeNull()
+    // No parrot call yet: the live region is there, empty (#447).
+    expect(within(parrot).getByTestId('parrot-verdict')).toBeEmptyDOMElement()
     // The details: closed by default (Help text: Brief, #509 addendum A1).
     const help = screen.getByTestId('link-help-dmr')
     expect(help).toHaveProperty('open', false)
@@ -273,7 +276,7 @@ describe('DMR', () => {
     }
   })
 
-  it("shows the parrot call's signal and its echo", async () => {
+  describe('the parrot result (#447)', () => {
     const call = (over: Partial<Call>): Call => ({
       mode: 'DMR',
       source: 'rf',
@@ -282,22 +285,106 @@ describe('DMR', () => {
       to: '9990',
       started: '2026-12-20T20:00:00Z',
       state: 'end',
+      duration_s: 3.2,
       ...over,
     })
-    conn.snapshot = { last_heard: [call({ ber_pct: 0.42, rssi_dbm: -71 })] }
-    const { rerender } = ui('dmr')
-    const result = await screen.findByTestId('parrot-result')
-    expect(result).toHaveTextContent('Your last parrot call reached the hotspot with 0.4 % errors at -71 dBm. Waiting for the echo.')
-    conn.snapshot = {
-      last_heard: [
-        call({ source: 'network', from: '9990', to: 'N0CALL', started: '2026-12-20T20:00:09Z', loss_pct: 1, ber_pct: 0 }),
-        call({}),
-      ],
-    }
-    rerender(<LinkControl mode="dmr" />)
-    expect(screen.getByTestId('parrot-result')).toHaveTextContent(
-      'reached the hotspot with unknown % errors at unknown dBm. The echo came back with 1 % lost and 0.0 % errors.',
-    )
+    const echo = (over: Partial<Call> = {}) =>
+      call({ source: 'network', from: '9990', to: 'N0CALL', started: '2026-12-20T20:00:09Z', loss_pct: 1, ber_pct: 0, ...over })
+    const station = { dmr_id: 1234567, modem: 'serial' }
+    const verdict = () => screen.getByTestId('parrot-verdict')
+
+    afterEach(() => setLocale('en'))
+
+    it('says Good first, then the signal, then the echo once it is back', async () => {
+      conn.snapshot = { station, last_heard: [call({ ber_pct: 0.42, rssi_dbm: -71 })] }
+      const { rerender } = ui('dmr')
+      expect(await screen.findByTestId('parrot-result')).toHaveTextContent('\u221271 dBm · Waiting for the echo.')
+      expect(verdict()).toHaveTextContent('Good: 0.4 % bit errors (aim for under 1 %).')
+      expect(verdict()).toHaveAttribute('role', 'status')
+      expect(verdict().querySelector('[data-verdict="good"] svg')).toHaveAttribute('aria-hidden', 'true')
+      // Good needs no fix.
+      expect(screen.queryByTestId('ber-fix')).toBeNull()
+      conn.snapshot = { station, last_heard: [echo(), call({ ber_pct: 0.42, rssi_dbm: -71 })] }
+      rerender(<LinkControl mode="dmr" />)
+      // The echo's figures are a network measurement: no verdict on them.
+      expect(screen.getByTestId('parrot-result')).toHaveTextContent(/^\u221271 dBm · Echo: 1 % lost$/)
+    })
+
+    it('says Usable for a figure that reads 1.0 %', async () => {
+      conn.snapshot = { station, last_heard: [call({ ber_pct: 0.96 })] }
+      ui('dmr')
+      expect(await screen.findByText('Usable: 1.0 % bit errors (aim for under 1 %).')).toBeInTheDocument()
+      expect(verdict().querySelector('[data-tone="warn"]')).not.toBeNull()
+    })
+
+    it('says Poor and links to the calibration, for someone signed in', async () => {
+      conn.snapshot = { station, last_heard: [call({ ber_pct: 3 })] }
+      ui('dmr')
+      expect(await screen.findByText('Poor: 3.0 % bit errors (aim for under 1 %). Calls may break up.')).toBeInTheDocument()
+      const fix = screen.getByRole('link', { name: "Check the radio's calibration" })
+      expect(fix).toHaveAttribute('href', '/settings/radio?section=calibration')
+      // Tab order: the fix, then How this works.
+      const help = screen.getByTestId('link-help-dmr')
+      expect(fix.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('shows a viewer the verdict without the link, and a null modem no link', async () => {
+      resetAuth({ status: 'viewer' })
+      conn.snapshot = { station, last_heard: [call({ ber_pct: 4.5 })] }
+      const { unmount } = ui('dmr')
+      expect(await screen.findByText(/^Poor: 4.5 %/)).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: "Check the radio's calibration" })).toBeNull()
+      unmount()
+      resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
+      conn.snapshot = { station: { ...station, modem: 'null' }, last_heard: [call({ ber_pct: 4.5 })] }
+      ui('dmr')
+      expect(await screen.findByText(/^Poor: 4.5 %/)).toBeInTheDocument()
+      expect(screen.queryByTestId('ber-fix')).toBeNull()
+    })
+
+    it('says a call under a second is too short to judge, with no figures', async () => {
+      conn.snapshot = { station, last_heard: [call({ ber_pct: 9, rssi_dbm: -60, duration_s: 0.6 })] }
+      ui('dmr')
+      expect(await screen.findByText('Too short to judge: talk for a few seconds, then let go.')).toBeInTheDocument()
+      expect(screen.queryByTestId('parrot-result')).toBeNull()
+      expect(screen.queryByTestId('ber-fix')).toBeNull()
+    })
+
+    it('leaves out what was not measured: no BER, no verdict; never "unknown"', async () => {
+      conn.snapshot = { station, last_heard: [echo({ loss_pct: undefined }), call({})] }
+      ui('dmr')
+      await screen.findByTestId('link-control-dmr')
+      expect(verdict()).toBeEmptyDOMElement()
+      expect(screen.queryByTestId('parrot-result')).toBeNull()
+      expect(screen.getByTestId('link-control-dmr')).not.toHaveTextContent(/unknown/)
+    })
+
+    it('announces the verdict once per call, never while it is on air', async () => {
+      conn.snapshot = { station, last_heard: [call({ state: 'start', ber_pct: 0.4, duration_s: undefined })] }
+      const { rerender } = ui('dmr')
+      await screen.findByTestId('link-control-dmr')
+      expect(verdict()).toBeEmptyDOMElement()
+      const changes: MutationRecord[] = []
+      const watch = new MutationObserver((m) => changes.push(...m))
+      watch.observe(verdict(), { childList: true, subtree: true, characterData: true })
+      for (let i = 0; i < 3; i++) {
+        // Three frames of the same ended call, the last with the echo.
+        conn.snapshot = { station, last_heard: i < 2 ? [call({ ber_pct: 0.4 })] : [echo(), call({ ber_pct: 0.4 })] }
+        rerender(<LinkControl mode="dmr" />)
+        await act(async () => {})
+      }
+      watch.disconnect()
+      expect(verdict()).toHaveTextContent('Good: 0.4 %')
+      // One change: the verdict appearing. The later frames touch nothing.
+      expect(changes.filter((m) => m.type === 'childList' && m.addedNodes.length > 0)).toHaveLength(1)
+    })
+
+    it('reads the numbers in the page language: German has a decimal comma', async () => {
+      act(() => setLocale('de'))
+      conn.snapshot = { station, last_heard: [echo({ loss_pct: 2.4 }), call({ ber_pct: 0.42, rssi_dbm: -71 })] }
+      ui('dmr')
+      expect(await screen.findByTestId('parrot-verdict')).toHaveTextContent('0,4 %')
+    })
   })
 
   it('without a dynamic rule shows each slot as picked from the radio, not a reason', async () => {

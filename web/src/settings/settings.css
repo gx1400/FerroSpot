@@ -77,6 +77,61 @@
   color: var(--muted);
 }
 
+/* A page with unsaved changes (#337): words in place of the summary (a
+ * second line on desktop, where summaries are hidden), with the start-edge
+ * bar a changed field has. */
+.cfg-unsaved {
+  justify-self: start;
+  padding-inline-start: var(--space-2);
+  border-inline-start: 3px solid var(--accent-solid);
+  font-size: var(--text-sm);
+}
+
+/* The comma between the name and the count, for screen readers only. It
+ * stays inline (not .visually-hidden, which is positioned), so the link's
+ * name reads "Modes, 2 unsaved changes", not "Modes , 2". */
+.cfg-sep {
+  font-size: 0;
+}
+
+/* Leaving Settings with unsaved changes (#337): a small centred modal,
+ * its three buttons stacked in reading order. */
+.overlay.cfg-leave-overlay {
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+}
+
+.cfg-leave {
+  width: min(100%, 26rem);
+  max-height: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-raised);
+  animation: fade-in var(--motion) var(--ease);
+}
+
+.cfg-leave h2 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-lg);
+}
+
+.cfg-leave p {
+  margin: 0 0 var(--space-4);
+}
+
+.cfg-leave-actions {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.cfg-leave-actions .button {
+  white-space: normal;
+}
+
 /* Phones and tablets: the list, or one page. */
 .cfg[data-page] .cfg-list,
 .cfg:not([data-page]) .cfg-content {
@@ -677,6 +732,28 @@
   overflow-wrap: anywhere;
 }
 
+/* A box of entries of your own in the review (#740): its added and removed
+   lines, one under the other, a long one wrapping inside the sheet. */
+.cfg-own-lines {
+  display: grid;
+  gap: 0.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.cfg-changes .cfg-own-lines li {
+  padding: 0;
+  border: 0;
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.cfg-own-lines code {
+  font-family: var(--font-mono);
+}
+
 .cfg-apply-status:empty {
   display: none;
 }
@@ -713,5 +790,170 @@
 @media (max-width: 599px) {
   [data-testid='config-review'] .cfg-actions {
     flex-direction: column;
+  }
+}
+
+/* Host files (#740): one row per list, closed until opened. A row is its
+ * name and quiet text about the list; the whole header line is the target.
+ * Rows open and close at once: there is no motion to reduce. */
+.hf-rows {
+  border-block-start: 1px solid var(--border);
+}
+
+.hf-row {
+  border-block-end: 1px solid var(--border);
+}
+
+.cfg-content .hf-head {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+}
+
+.hf-head,
+.hf-head > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 2rem;
+}
+
+.hf-head > button {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .hf-head > button:hover {
+    background: var(--hover);
+  }
+}
+
+.hf-head .icon {
+  flex: none;
+  color: var(--muted);
+}
+
+/* The name, then what the hotspot has of the list, wrapping under the name
+ * where the line is short. */
+.hf-text {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-1);
+}
+
+/* A row closed with a mistake in one of its settings says so on its header:
+ * the error icon and words, as under the field itself. */
+.hf-flag {
+  color: var(--error-fg);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* Inline, so the words keep the line's baseline. */
+.hf-flag .badge-icon {
+  width: 1rem;
+  height: 1rem;
+  margin-inline-end: var(--space-1);
+  vertical-align: -0.2em;
+}
+
+.hf-body {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-2) var(--space-5);
+}
+
+.hf-body[hidden] {
+  display: none;
+}
+
+/* On a phone the name has the first line and the rest the second, and a
+ * header that opens is a touch target there and on any touch screen. A row
+ * with nothing to open is only a heading, so it keeps its own height. */
+@media (max-width: 599px) {
+  .hf-text {
+    display: grid;
+  }
+}
+
+@media (pointer: coarse), (max-width: 599px) {
+  .hf-head > button {
+    min-height: var(--target-touch);
+  }
+}
+
+/* Lines of your own entries that need fixing, on the row's header: the
+ * warning icon and words, open or closed. */
+.hf-flag-warn {
+  color: var(--warn-fg);
+}
+
+/* Your own entries (#740): the box is as wide as the row and 3 to 12 lines
+ * tall with its text (`rows`), then scrolls inside; a long line scrolls
+ * inside it too (`wrap="off"`), never the page. Its text is 16 px, so a
+ * phone doesn't zoom in on focus. */
+.hf-own textarea {
+  display: block;
+  width: 100%;
+  max-height: calc(12 * var(--leading-normal) * 1rem + 2 * var(--space-2) + 2px);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--sunken);
+  color: var(--fg);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  resize: none;
+}
+
+/* A short screen (below 1024 px wide and at most 500 px tall) keeps the box
+ * to 4 lines, so the mistakes under it stay in view. */
+@media (max-width: 1023px) and (max-height: 500px) {
+  .hf-own textarea {
+    max-height: calc(4 * var(--leading-normal) * 1rem + 2 * var(--space-2) + 2px);
+  }
+}
+
+/* The example wraps where the row is narrow; it is never cut off. */
+.hf-own code {
+  overflow-wrap: anywhere;
+}
+
+/* The mistakes, by line: each one a button, icon and words, that selects
+ * its line. The icon stays on the first line of one that wraps. */
+.hf-own-errors {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hf-own-errors .cfg-link {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-height: 0;
+  color: inherit;
+  font-weight: inherit;
+  line-height: var(--leading-normal);
+  text-align: start;
+}
+
+/* A touch target: a one-line error is 45 px tall. */
+@media (pointer: coarse), (max-width: 599px) {
+  .hf-own-errors .cfg-link {
+    padding-block: var(--space-3);
   }
 }

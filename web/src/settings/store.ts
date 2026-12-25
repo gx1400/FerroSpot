@@ -34,6 +34,11 @@ export interface Editor {
   draft: Doc
   /** Fields whose typed text can't be a value (`12a` in a number), by path. */
   local: Readonly<Record<string, string>>
+  /** How many mistakes a hold in `local` stands for, where the browser has
+   * checked the whole value itself (the lines of a host-file box): the
+   * review bar counts these in place of the hotspot's findings on that
+   * path, which are about an earlier draft while it checks. Others count 1. */
+  localCount?: Readonly<Record<string, number>>
   /** The hotspot's verdict on the draft. */
   errors: ConfigDiagnostic[]
   more: number
@@ -99,28 +104,35 @@ export async function loadEditor(base: string, force = false): Promise<void> {
 export function setValue(path: Path, value: Value | undefined): void {
   const e = editor.get()
   const local = { ...e.local }
+  const localCount = { ...e.localCount }
   delete local[pathText(path)]
-  editor.set({ ...e, draft: setIn(e.draft, path, value), local, apply: idleAfterDone(e.apply), discarded: undefined })
+  delete localCount[pathText(path)]
+  editor.set({ ...e, draft: setIn(e.draft, path, value), local, localCount, apply: idleAfterDone(e.apply), discarded: undefined })
   scheduleCheck()
 }
 
 /** Replace the whole draft (the setup's saved progress, #127), then ask
  * the hotspot about it. */
 export function setDraft(draft: Doc): void {
-  editor.set({ ...editor.get(), draft, local: {}, apply: { state: 'idle' } })
+  editor.set({ ...editor.get(), draft, local: {}, localCount: {}, apply: { state: 'idle' } })
   scheduleCheck()
 }
 
 /** A field's typed text that isn't a value yet: kept out of the draft, and
- * applying waits until it is fixed. `undefined` clears it. */
-export function setLocalError(path: Path, message: string | undefined): void {
+ * applying waits until it is fixed. `undefined` clears it. `count`: the
+ * mistakes the browser found in the whole value, which the review bar then
+ * counts in place of the hotspot's on this path (`Editor.localCount`). */
+export function setLocalError(path: Path, message: string | undefined, count?: number): void {
   const e = editor.get()
   const key = pathText(path)
-  if (e.local[key] === message) return
+  if (e.local[key] === message && e.localCount?.[key] === (message === undefined ? undefined : count)) return
   const local = { ...e.local }
+  const localCount = { ...e.localCount }
   if (message === undefined) delete local[key]
   else local[key] = message
-  update(message === undefined ? { local } : { local, discarded: undefined })
+  if (message === undefined || count === undefined) delete localCount[key]
+  else localCount[key] = count
+  update(message === undefined ? { local, localCount } : { local, localCount, discarded: undefined })
 }
 
 /** How many settings the draft changes: the hotspot's count once it has
@@ -138,7 +150,7 @@ export function discard(): void {
   clearTimeout(timer)
   inFlight?.abort()
   const discarded = isDirty(e) ? { draft: e.draft, count: changeCount(e) } : undefined
-  editor.set({ ...e, draft: e.saved, local: {}, errors: [], more: 0, warnings: [], checking: false, preview: undefined, previewError: undefined, apply: { state: 'idle' }, discarded })
+  editor.set({ ...e, draft: e.saved, local: {}, localCount: {}, errors: [], more: 0, warnings: [], checking: false, preview: undefined, previewError: undefined, apply: { state: 'idle' }, discarded })
 }
 
 /** Bring the discarded draft back, whole. */

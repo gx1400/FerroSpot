@@ -3,7 +3,7 @@
 // stream says once m17-gateway has restarted. A target is a reflector from
 // the hotspot's list and a module letter, written `M17-XOR C` (`links/m17.rs`).
 import type { M17GatewayLink } from '../feed.ts'
-import type { M17Targets } from './api.ts'
+import type { M17Own, M17Targets } from './api.ts'
 
 /** Most matches listed under the search field: typing more narrows them. */
 export const M17_MAX_RESULTS = 8
@@ -26,13 +26,24 @@ export function listedReflector(list: readonly string[], name: string): string |
   return wanted === '' ? undefined : list.find((r) => norm(r) === wanted)
 }
 
+/** Your own entry for the listed reflector `name`, if it is one of yours. */
+export const ownEntry = (own: readonly M17Own[], name: string): M17Own | undefined => own.find((o) => o.name === name)
+
 /** The reflectors whose name contains `query` (any case), those that start
- * with it first, in list order; at most `max`. Nothing for an empty query. */
-export function matchReflectors(list: readonly string[], query: string, max = M17_MAX_RESULTS): { shown: string[]; total: number } {
+ * with it first, in list order; at most `max`. Nothing for an empty query.
+ * One of yours (`own`) is found by its address too, as it shows it. */
+export function matchReflectors(
+  list: readonly string[],
+  query: string,
+  max = M17_MAX_RESULTS,
+  own: readonly M17Own[] = [],
+): { shown: string[]; total: number } {
   const q = norm(query)
   if (q === '') return { shown: [], total: 0 }
   const starts = list.filter((r) => norm(r).startsWith(q))
-  const within = list.filter((r) => !norm(r).startsWith(q) && norm(r).includes(q))
+  const within = list.filter(
+    (r) => !norm(r).startsWith(q) && (norm(r).includes(q) || norm(ownEntry(own, r)?.address ?? '').includes(q)),
+  )
   return { shown: [...starts, ...within].slice(0, max), total: starts.length + within.length }
 }
 
@@ -69,6 +80,15 @@ export function linkedTo(link: M17GatewayLink | undefined, reflector: string, mo
     norm(link.reflector ?? '') === norm(reflector) &&
     norm(link.module ?? '') === norm(module)
   )
+}
+
+/** The stream reports the link to this reflector and module as failed, after
+ * the report that stood when it was asked for (`before`, its `since`). A
+ * failure of another link (the old one, reported while the request is out)
+ * isn't this one's result; a report naming no reflector goes by `since`. */
+export function failedFor(link: M17GatewayLink | undefined, reflector: string, module: string, before: string | undefined): boolean {
+  if (link?.action !== 'failed' || link.since === before) return false
+  return link.reflector === undefined || (norm(link.reflector) === norm(reflector) && norm(link.module ?? '') === norm(module))
 }
 
 /** The stream reports no link: no report at all, or `unlinked`. */

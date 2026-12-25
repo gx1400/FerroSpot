@@ -51,7 +51,8 @@ describe('routing', () => {
   // (settings/Settings.test.tsx, Security.test.tsx), System
   // (System.test.tsx), System → Logs (Logs.test.tsx) and the setup
   // (setup/Setup.test.tsx). Activity has no line under its h1 (#575;
-  // Activity.test.tsx).
+  // Activity.test.tsx). The simple view (#36) loads lazily too, with a
+  // hidden heading (Simple.test.tsx).
   const PLAIN = ROUTES.filter(
     (r) =>
       ![
@@ -64,6 +65,7 @@ describe('routing', () => {
         'system-logs',
         'networks',
         'setup',
+        'simple',
       ].includes(r.id) && !r.id.startsWith('settings-'),
   )
   it.each(PLAIN)('renders $path with its heading and title', (route) => {
@@ -142,14 +144,14 @@ describe('landmarks and keyboard', () => {
     }
   })
 
-  it('shows the kiosk view without navigation or status bar, with a way back', () => {
+  it('shows the kiosk view without navigation, status bar or links (#36)', () => {
     go('/simple')
     render(<App />)
     expect(screen.queryByRole('banner')).toBeNull()
     expect(screen.queryByRole('navigation')).toBeNull()
     expect(screen.queryByText('Skip to content')).toBeNull()
     expect(screen.getByRole('main')).toHaveAttribute('data-kiosk', 'true')
-    expect(screen.getByRole('link', { name: 'Back to the dashboard' })).toHaveAttribute('href', '/')
+    expect(screen.queryByRole('link')).toBeNull()
     // No palette on the kiosk view.
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true })
     expect(screen.queryByRole('dialog')).toBeNull()

@@ -80,6 +80,7 @@ fn validation_errors_read_as_path_and_message() {
 
     let one = ValidationError {
         path: "a.b".into(),
+        list_line: None,
         message: "bad".into(),
     };
     assert_eq!(one.to_string(), "a.b: bad");

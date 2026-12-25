@@ -1,8 +1,9 @@
 // Command palette entries and matching (docs/ux.md, "Navigation"). Pure, unit-tested.
-import { signOut } from './auth/session.ts'
+import { LOGIN_PATH, signOut } from './auth/session.ts'
 import { setAllCollapsed } from './dashboard/collapse.ts'
 import type { Call } from './feed.ts'
 import type { IconName } from './icons.tsx'
+import { leave } from './location.ts'
 import { DEMO, routeTable, SECTIONS, SETTINGS_PAGES } from './routes.ts'
 
 export interface PaletteItem {
@@ -91,7 +92,7 @@ const ALL_ITEMS: readonly PaletteItem[] = [
     group: 'Actions',
     icon: 'logout',
     keywords: 'log out logout',
-    run: () => void signOut(),
+    run: () => leave(LOGIN_PATH, () => void signOut()),
   },
 ]
 

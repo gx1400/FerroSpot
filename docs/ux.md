@@ -54,10 +54,10 @@ Operators are licensed hams, not software specialists. They know DMR IDs, talkgr
 |---|---|---|---|
 | **Dashboard** | `/` | Live overview: rearrangeable cards (below). | #36, #38 |
 | **Activity** | `/activity` | Full last-heard history: filters, callsign search, time range, a detail sheet per call ([below](#activity-page)). | #39 |
-| **Networks** | `/networks` | Each mode's links now (DMR network logins, the YSF reflector, each DMR slot's talkgroups, also signed out) and, signed in, the [link control](#link-control): link and unlink a YSF reflector or FCS room, switch a DMR talkgroup per slot, the parrot test. Later P25/NXDN/M17/D-Star providers and a station map. | #241 |
+| **Networks** | `/networks` | Each mode's links now (DMR network logins, the YSF reflector, each DMR slot's talkgroups, also signed out) and, signed in, the [link control](#link-control): link and unlink a YSF reflector or FCS room, switch a DMR talkgroup per slot, link and unlink an M17 reflector module (#704), the parrot test. Later P25/NXDN/D-Star providers and a station map. | #241 |
 | **System** | `/system` | Services, logs, versions, host files, resources, modem. Signed in only (logs, restarts; decision 53). | #126, #28 |
 | **Settings** | `/settings/<page>` | Station, Radio, Modes, Network logins (credentials; `/settings/networks`, named apart from the **Networks** section, #445), MQTT, Host files, Screen, Profiles, Advanced (TOML), Security. Signed in only (decision 53). | #40, #125, #43, #217, #228 |
-| Kiosk | `/simple` | Full screen, no navigation: the live caller, big. For a 7" display. | #36 |
+| Kiosk | `/simple` | Full screen, no navigation: the live caller, big, and the recent calls. For a 7" display ([Simple view](#simple-view)). | #36 |
 | First-run setup | `/setup` | Four guided steps from the settings pages' own fields ([below](#first-run-setup)). Signed in only; the dashboard sends a signed-in user there once per tab when there is no config or one that parses but has mistakes (not one that doesn't parse: setup can't open it). Not in the navigation: reached that way and from System (*Run setup again*). | #127 |
 | Sign-in | `/login?next=<page>` for an anonymous viewer (decision 53); any path while signed out with the anonymous view off | The sign-in page, or on first run the page that creates the admin account ([below](#signing-in)). After signing in, back to `next`. | #10, #228 |
 | About | `/about`, `/about/attributions` | The large lockup, version and build facts with *Copy*, the update check, the project's links, and the third-party notices ([below](#about-page)). Not a section: reached from the sidebar tools, the phone status sheet and the palette. | #259 |
@@ -100,7 +100,7 @@ Station, Radio, Modes, Network logins, MQTT, Host files and Screen are built (`w
 
 - **Generated from the schema.** `GET /api/v1/config/schema` (the Rust model's JSON Schema) says what each setting is: its type, range, choices, default, whether it is a secret, and which variant a table is (a serial or a `null` modem, the embedded or an external broker). `settings/pages.ts` only groups the settings by task and names them through the catalogue (`settings.*` in `en.json`), so a new setting or a changed range in `model.rs` reaches the form without a change in the web code. A setting the current variant doesn't have is left out by itself: no port for a `null` modem, no server fields for the embedded broker. Some fields show only while they apply, e.g. beacon timing for timed beacons. Choosing a variant keeps the settings both variants share, and going back to the saved variant brings its saved settings back.
 - **No line under the page heading** (#569, decision 104). A page's summary shows only under its name in the Settings list and in the search (the command palette).
-- **Help on demand** (#569, decision 104). A field or section in `pages.ts` has at most one static line (`help`, 100 characters) and may have background behind an (i) toggletip on its label line (`tip`, 240 characters); see [Help text and Toggletip](#component-conventions). With Display settings → *Help text: Detailed* the tip's text shows under the field instead, and there is no (i). `helpText.test.ts` checks the lengths; the pages not converted yet are on its allow-list (#571). Station, Modes, Radio, Screen and GPS are converted (#570). Removing a range from the help never removes its check: a colour code over 15 gets the browser's message under the field at once ("Enter a number from 0 to 15.", from the schema's range). Screenshots: `settings-station-tip-keyboard-desktop-*` (opened from the keyboard), `settings-station-tip-tap-mobile-*` (tapped on a phone), `settings-station-detailed-desktop-*` (Help text: Detailed); for #570 `settings-radio-calibration-*` and `settings-radio-calibration-open-*` (*How to calibrate* closed and open), `settings-radio-bands-tip-*` (the band list behind *Band check*'s (i)), `settings-screen-oled-desktop-*`, `settings-gps-*`. Host files' *Download talkgroup names* has its (i) too (#615): what the names are for and when they download stay on the line, where a name shows and what happens when off go behind the (i); `settings-hostfiles-tip-desktop` (opened from the keyboard).
+- **Help on demand** (#569, decision 104). A field or section in `pages.ts` has at most one static line (`help`, 100 characters) and may have background behind an (i) toggletip on its label line (`tip`, 240 characters); see [Help text and Toggletip](#component-conventions). With Display settings → *Help text: Detailed* the tip's text shows under the field instead, and there is no (i). `helpText.test.ts` checks the lengths; the pages not converted yet are on its allow-list (#571). Station, Modes, Radio, Screen and GPS are converted (#570). Removing a range from the help never removes its check: a colour code over 15 gets the browser's message under the field at once ("Enter a number from 0 to 15.", from the schema's range). Screenshots: `settings-station-tip-keyboard-desktop-*` (opened from the keyboard), `settings-station-tip-tap-mobile-*` (tapped on a phone), `settings-station-detailed-desktop-*` (Help text: Detailed); for #570 `settings-radio-calibration-*` and `settings-radio-calibration-open-*` (*How to calibrate* closed and open), `settings-radio-bands-tip-*` (the band list behind *Band check*'s (i)), `settings-radio-port-tip-mobile-light` (the modem port's (i): `/dev/serial0` and moving Bluetooth off the UART, #738; the modem type reads *MMDVM modem (GPIO hat or USB)* in Setup and Settings → Radio alike), `settings-screen-oled-desktop-*`, `settings-gps-*`. Host files' *Download talkgroup names* has its (i) too (#615): what the names are for and when they download stay on the line, where a name shows and what happens when off go behind the (i); `settings-hostfiles-tip-desktop` (opened from the keyboard).
 - **Fields.** Each field follows the form rules above, with these controls:
   - switches for on/off;
   - drop-downs whose choices are in words, with *Not set* for an optional one; a number the config stores as a code (the OLED model, the Nextion layout) is picked in words too, also in *Changed, was …*, *Default: …* and the review sheet, and a code the page has no words for shows *Not set*;
@@ -109,7 +109,7 @@ Station, Radio, Modes, Network logins, MQTT, Host files and Screen are built (`w
 
   Callsigns, IDs, hosts and paths are monospace and `translate="no"`.
 - **What changed, and the default** (#337). Under its help, a changed field says *Changed, was N0CALL* with *Undo*. *Undo* on the modem type brings the saved modem table back too. A field whose value differs from the schema's default says *Default: 10 min* with *Reset to default*, which sets the default as one more change in the draft. Neither shows for secrets, nor for a network that isn't saved yet. Switches get no default line, because the switch is the reset. Settings whose default means "not given" (latitude, longitude and height at 0) opt out with `noDefault` in `pages.ts`. The two lines are in the field's description (`aria-describedby`). Each button's name carries the setting (*Undo Colour code*), and the buttons are 24 px tall, 44 px under a coarse pointer.
-- **One draft for all pages.** Edits on Station and on Network logins are reviewed and applied together. Moving between pages keeps them, and leaving the page with unsaved changes asks first (`beforeunload`).
+- **One draft for all pages.** Edits on Station and on Network logins are reviewed and applied together. Moving between settings pages keeps them and never asks, Security, GPS and the demo prototypes included (#337, decision 120). In the Settings list a page with edits shows **2 unsaved changes**, plain text with the changed-field edge: in place of its summary on a phone, as a second line under the name on desktop; the link is named *Modes, 2 unsaved changes*. An in-app move out of `/settings` with unsaved changes (sidebar, tab bar, palette, status bar links, *Sign out*) opens a small modal, **Unsaved changes**, whose only line is *2 changes on Station and Modes are not applied yet.* (*1 change on Station is not applied yet.*), with **Stay and review**, **Leave, keep the changes** and **Discard and leave**, in that order. Focus opens on *Stay and review* and stays in the dialog; *Stay and review*, Esc and the backdrop close it and change nothing, focus returning to where it was. *Leave, keep the changes* goes on with the draft intact (coming back to Settings shows it), *Discard and leave* drops it first. It doesn't ask while an apply runs or waits, nor when the draft has no changes. Reload and closing the tab ask through `beforeunload`. Back and Forward are #349's.
 - **Checked as you type.** About 400 ms after the last change, the draft goes to `POST /config/validate`. Each diagnostic shows at the field its `path` names, in the hotspot's words plus its hint (#108). It shows once the field has been left, and at once for a mistake that was already in the saved config. A mistake on another page is listed under *Mistakes on other pages*, with a link to that page. A valid draft that differs from the saved config then goes to `POST /config/preview`.
 - **Review bar.** A sticky bar at the foot of the page sums the draft up in a polite status line (#337, decision 114). When a restart takes a mode off the air it names the modes, not the programs: *3 changes · DMR and YSF go off the air*. A restart that cuts no mode reads *3 changes · restarts the message bus*, and without a restart *3 changes · nothing restarts*. Mistakes come first: *2 mistakes to fix before applying*. Below 600 px the line is the count alone (*3 changes*), because the sheet says the rest. It has *Discard changes* and *Review and apply*, which stays disabled until the draft is valid and changes something. On a phone (#349) the bar sits above the tab bar. Its two buttons share one row at half the width each when both labels fit (360 px and up at normal text size). Otherwise (320 px, larger text) they stack full width, *Discard changes* on top, in the same order as Tab. A label that is still too long wraps inside its button. The page keeps the bar's measured height free below the last field, and a field that takes focus scrolls clear of the bar (WCAG 2.4.11). A bar that would cover more than 40 % of the screen (very large text) stops sticking and waits at the foot of the page, so the field being edited stays in view. From 600 px up the buttons keep their own width beside the summary.
 - **Discard with Undo** (#337). *Discard changes* is one click with no dialog. The bar then reads *3 changes discarded.* with one button, *Undo*, which takes focus and brings the whole draft back (focus returns to *Discard changes*). That bar has no timer: it stays until the next edit or until the operator leaves Settings. The count is the hotspot's once it has checked this draft, and the browser's own while a check runs or when the draft has mistakes. Text that isn't a value yet (*12a* in a number field) is not part of the draft, so *Undo* doesn't bring it back.
@@ -133,6 +133,8 @@ Station, Radio, Modes, Network logins, MQTT, Host files and Screen are built (`w
 - **Network logins (#440).** The password help names the secret of the network the *Server* field points at, as typed in the draft (a heuristic: BrandMeister by `brandmeister` anywhere in the address, as the server's `is_brandmeister`; TGIF by `tgif` anywhere in it): BrandMeister asks for the *Hotspot Security* password from SelfCare (one per DMR ID), not the SelfCare login, and says that without Hotspot Security BrandMeister accepts its public default password, which anyone can use with the ID, so set one in SelfCare and enter it here (it doesn't say an empty field sends that default: the hotspot then writes no `Password=` line); TGIF asks for the *Hotspot Security Key*, not the account password or the Static TG API token; any other network keeps *The hotspot password from your network's self-care page.* Under the password, in the warn tone (a warning: the value is still taken and applied), for what is typed, never quoting it: a space at either end (any network); on BrandMeister, more than 20 characters, or characters other than letters and digits (BrandMeister's limit and advice). An enabled network with no password gets no warning here: the server refuses it (#457), and its error (*BM: enter your Hotspot Security password from BrandMeister SelfCare. DMRGateway can't start a network without one.*) shows under the same field as any other. A saved password can't be read back, so nothing is said about it until a new one is typed. These checks run in the field (`settings/networkLogin.ts`), not in the server's `warnings()`, because the Settings pages and the review don't show the hotspot's warnings yet and the help must follow the address while it is typed. Opened with `?network=<name>` (the Networks card's *Auth failed* link), the page scrolls that network's password into view and focuses it (its *Change* button, or the box), once per link.
 - **Login ID per network (#622, decision 112).** The DMR ID is typed once, on Station; a DMR network takes only its **Hotspot suffix (ESSID)**, a native select after *Password*: *None*, *01* to *99* (no 00), then *Other login ID…*, with an (i) (*Two digits added to your DMR ID, so each hotspot and phone app logs in with an ID of its own. …*) and no static help. Under it, an `<output>` (polite) shows the login whole: *Logs in as 123456703* (*Logs in as 1234567* with *None*), following the draft's DMR ID and suffix without a Save, then an **Edit DMR ID** link (named *Edit DMR ID in Station settings*) to `/settings/station?focus=station.dmr_id`, which focuses the DMR ID and keeps the draft. A suffix writes `essid`; a stored `id` of the DMR ID plus 01–99 opens as that suffix and is replaced only when the suffix changes. *Other login ID…* shows a **Login ID** field (mono, numeric keyboard, its own (i)), starting from the login shown; any other stored `id` opens there unchanged, with at most one warning: *This login doesn't start with your DMR ID 1234567. Pick a suffix to use your DMR ID.*, or on BrandMeister *BrandMeister refuses suffix 00. …*; RadioID's warning (#441) shows only without one of these. Picking a suffix again hides the field, and *Other login ID…* before saving brings the stored value back. The review names one row, *BM: Login ID* · *765432101 → 123456703*. A 6-digit repeater ID offers only *None* and *Other login ID…*, with *A 6-digit repeater ID takes no suffix.* under the select; with no valid DMR ID in the draft the select is disabled on *None*, with *No DMR ID yet.* and **Set DMR ID**. Screenshots: `settings-networks-essid-mobile*`, `settings-networks-essid-tip-desktop`, `settings-networks-custom-login-mobile`, `settings-networks-repeater-mobile`, `settings-networks-no-dmrid-mobile`.
 - **Talkgroups per slot (#510, decision 107).** A BrandMeister network (by its address, as above) has one radio group per slot the hotspot carries (duplex: slot 1, then slot 2; simplex: slot 2), legend *Slot {n} talkgroups*: **Radio only** (*Pick talkgroups by keying up on your radio.*) or **Radio and web** (*Also set them on the Networks page. Your radio hears the chosen talkgroup on TG 9.*), each hint tied to its radio with `aria-describedby`. *Radio and web* has an (i) toggletip after its label, outside it (inline with Help text *Detailed*), for the downlink (decision 107): *Key TG 9 to talk on the talkgroup chosen on the Networks page. Keying any other talkgroup on your radio makes it the chosen one too. Either way, its calls come back on TG 9, not under their own number: put TG 9 in this slot's RX group list, or a channel that only receives that talkgroup stays silent. Other talkgroups, such as statics, keep their own number.* With a second DMR network, the preset takes that slot's calls from the other network's rules and pass-all (decision 107); FerroSpot doesn't warn about it yet (#607). *Radio and web* writes the preset `TGDynRewrite` rule and keeps the slot in *Send all talkgroup calls from*; *Radio only* removes only the preset rule. A slot with any other rule shows a third radio, **Custom rule**, checked and focusable but changing nothing (*This slot has its own talkgroup rule. FerroSpot keeps it as it is; change it in the raw config.*); the other two are disabled and described by that hint too. Once under the groups: *Saving restarts the DMR gateway when no call is on air. Radio and web changes what this slot carries over the air.* The review names the change per slot (*BM: Slot 2 talkgroups* · *Radio only → Radio and web*). Opened with `?network=<name>&slot=<n>` (the Networks card's *Change in Settings*, #509), the page focuses that slot's checked radio.
+- **Host files as rows (#740 part B1).** The page is one row per host file the image uses, in a fixed order whether its mode is on or off (`settings/hostfiles/rows.ts`): *DMR IDs*, *Talkgroup names*, *YSF reflectors*, *FCS rooms*, *D-Star DExtra*, *DCS*, *DPlus*, *XLX*, *M17 reflectors*, *P25 reflectors*, *NXDN reflectors*. Every row starts closed: its name, then quiet text about the list from the System report, plain words with ` · ` between them and each part only when known (*312,407 entries · checked 3 h ago*; *dated* for a list that came with FerroSpot); no chips and no colour for a healthy list. The header is a heading (`h2`) holding one button (`aria-expanded`, `aria-controls`, a decorative chevron), the whole line the target: 44 px tall on touch screens and below 600 px, 32 px with a mouse, so the closed page is shorter than the two sections it replaces on a desktop. Its accessible name is the line as shown (*DMR IDs, 312,407 entries · checked 3 h ago*). A row opens and closes at once, with no animation, and holds what can be set for that list: the download switch with its help and (i), then where it downloads from, as before. A row with unapplied changes says so on its header with the settings list's marker (*1 unsaved change*). A row whose list has nothing to set yet has no button, no disabled control and no "coming soon": only the heading, which isn't a target and so keeps its own height on a phone (32 px for a name alone). A mistake in a row's fields is never hidden: the row opens by itself when one newly appears (the hotspot's finding, or the browser's own for text that isn't a value yet), even after it was closed by hand, and a row closed while it still has one says so on its header with the error icon and words (*1 mistake*), which are part of the button's name (*Talkgroup names, 1 unsaved change, 1 mistake*). A row closes only by hand, so it doesn't shut under someone who has just fixed its field; once opened, its fields stay on the page (`hidden` while closed), so a field that was left still shows its mistake when the row opens again. The row's count of unapplied changes comes from the same source as the settings list's (`unsavedPaths`). A row also opens when a link newly names it, again even after a close by hand: `/settings/hostfiles#<list>` (`#dmr-ids`, `#talkgroups`, `#ysf`, `#fcs`, `#dextra`, `#dcs`, `#dplus`, `#xlx`, `#m17`, `#p25`, `#nxdn`) scrolls the row clear of the status bar and focuses its header (the heading of a row with nothing to open). Which rows are open isn't remembered. On a phone the name has the first line and the text the second. *Where the reflector lists come from* stays last. Sources are #741. Screenshots: `settings-hostfiles-desktop`, `-dark-desktop`, `-open-desktop`, `-tip-desktop`, `-mistake-desktop`, `-mobile`, `-open-mobile`.
+- **Your own entries (#740 part B2).** A row whose list takes entries of your own (`own` in `rows.ts`; M17 reflectors first) ends with one text box, *Your own entries*: the lines of `[hostfiles.own]`, in the host file's own format, part of the settings draft like any field (no Save in the row). Its accessible name includes the list (*Your own entries M17 reflectors*). It is monospace with `wrap="off"`, so a long line scrolls inside the box and never the page; no spell check, capitals or autocorrect; left to right in every language; 16 px text; 3 lines tall when empty, growing with its text to 12 (4 on a short screen, below 1024 px wide and at most 500 px tall), then scrolling inside. There is no placeholder and no empty-state text. Under it is the one help line with the format and an example in `<code>` (*One per line: name, address, port. E.g. `M17-ABC m17.example.org 17000`*); the rest is behind the label's (i). The row's header counts the entries in the draft, notes and empty lines left out (*2 of your own*). **Errors by line:** the hotspot checks the draft a moment after the last keystroke and answers with the line and the kind of each mistake (`list_line`), which the page words itself (`hostfiles/own.ts`), never showing the hotspot's English, a pattern or a parser message. **The browser checks first (#740 part B2b):** `checkLines` applies the hotspot's rules for a line (`own_hosts.rs`: the fields, the name, the address, the port, a repeated name, the length) to the text as it is now, so a mistake shows without the round trip, and also when the hotspot can't be asked. The line being typed in is left alone until the typing pauses for half a second or the box is left; every other line is checked at once, so a line added above a mistake moves its *Line n* with it, and no error button selects a line that has since moved. Once the hotspot has answered about this text its findings replace the browser's (its answer is the truth, also where the two differ). A mistake only the browser has found so far still holds *Review and apply* back, while the page is open. A line with a hidden control character (pasted text) says so (*Line n: has a hidden character that can't be used. Delete the line and type it again.*), not *too long*, though the hotspot reports both as one kind. They are a list under the help line in line order, each with the error icon and starting *Line n:*, at most 5, then *and n more lines*. Each is a button that puts the focus in the box with that line selected and in view, in place of a line-number gutter. While a line is wrong the box has `aria-invalid` and is described by the help line and the list; the header says *n lines need fixing* with the warning icon, open or closed, and the row opens by itself as for any mistake; *Review and apply* is disabled as for any invalid field. A polite live region says the count once per check (*2 lines need fixing*, *No problems*), never per keystroke; when the hotspot's check fails it says only the browser's count of mistakes, never *No problems*. Tab order in the row: the (i), the box (Tab leaves it), the error buttons. **In *Review changes* (#740 part B3):** the box is one row under *Host files*, named by its list (*M17 reflectors: Your own entries*), with the lines the apply adds and then the lines it takes away, one under the other and each said in words (*Added: `M17-NEW 192.0.2.9 17000`*, *Removed: …*), the line itself in `<code>`, left to right and never translated; a note is a line too, and a changed line is one removed and one added. Empty lines and the spaces at a line's ends don't count; at most 10 lines are listed, then *and n more lines*; a box whose lines are only reordered or respaced says *The same lines, in another order or with other spacing.* The lines come from the saved config and the draft (`ownLines` in `settings/words.ts`), because the preview cuts a long value short. *What restarts* is the hotspot's own answer, in the existing words: on a hotspot that runs M17 (M17 on, on an SX1255), *M17 goes off the air for a few seconds while m17-gateway restarts.*, and the apply waits for a call on M17 like any other; where M17 doesn't run, the hotspot writes no list for m17-gateway, so *Nothing restarts; the change takes effect at once.*, as it also says when only notes changed. Leaving Settings with the box changed asks like any unsaved change (*1 change on Host files is not applied yet.*). Not built yet: where focus goes after the hotspot refuses an Apply (criterion 19, asked on #740), and the boxes of the other lists. Screenshots: `settings-hostfiles-own-desktop`, `-own-dark-desktop`, `-own-errors-desktop`, `-own-errors-mobile`, `-own-short-844x390`, `-own-tip-desktop`, `settings-review-hostfiles-desktop`.
 - **Not built:** Profiles and Advanced have no real form. Release builds neither list nor route them (their paths show *Page not found*); the demo lists them and opens each in the shell's tile as a prototype with the Prototype marker (#429, #575). Also not built: a readable editor for the DMR rewrite rules (they are kept as they are, and the page says so), host-file freshness (System, #126), and the Advanced raw TOML editor.
 - **Demo:** `demo/config.ts` answers the config API in the tab, as the server words it. It runs a few of the server's checks, a preview against the applied config with the server's restart rules, and `?when=idle` that waits for the scenario's call to end.
 
@@ -509,6 +511,15 @@ change that is saved at once and reported linked after a 3-second
 m17-gateway restart, and a request held while an M17 call is on air.
 `?demo-m17=failed` opens with the link refused by the reflector, and
 `?demo-m17=no-list` before the reflector list has downloaded.
+The default hotspot also answers D-Star link control (#723), ahead of the
+panel that will use it: a list of four reflectors (one with named modules,
+one with none), a link that reads *linking* for about 2 seconds and then
+linked, an unlink, a typed name the gateway doesn't know (accepted, the
+current link dropped, and nothing links), the target already linked
+(accepted, nothing changes), `DCS999`, which never answers, and REF refused because the
+demo has DPlus off. `?demo-dstar=on-air` asks first as if a D-Star call
+were on air, and `?demo-dstar=no-list` has no reflector list yet. D-Star
+stays off in the demo's modes until the panel lands.
 Screenshots: `img/screenshots/login-*.png`, `setup-*.png`.
 
 ## About page
@@ -575,7 +586,7 @@ Always at the top of every page except the kiosk view, 48 px:
 | Host | Which hotspot this is (#186): the snapshot's `host` (the host name; with host networking the Pi's own), later the radio's display name from the current-radio context (decision 32, #181). Neutral styling, accessible name *Hotspot ferro-pi5*; it also leads the page title (`ferro-pi5 · FerroSpot`) so browser tabs and windows of two hotspots differ. Its sheet explains where the name comes from. |
 | Frequency | Simplex `438.750 MHz`; split or duplex `TX 433.650 · RX 438.650 MHz`, the hotspot's side as in the config, tabular figures, neutral. Below 1280 px, and on the full bar below 1440 px while a call is on air, the short form `433.650 ↔ 438.650`; hidden on phones (folded, below). Accessible name *Frequency TX 433.650 · RX 438.650 MHz*, its visible text after a hidden word. Its sheet adds what to program in a radio in the [Program your radio](#program-your-radio) sheet's order and words: *Your radio receives* (the hotspot's TX), *Your radio transmits* (its RX) and *Radio offset* with its direction (*+5.000 MHz (Transmit is 5.000 MHz above receive.)*, or *None*), and *Program your radio*, which opens that sheet in its place (#439). |
 | Modem | `Modem · Open`, `· Closed` or a problem. |
-| Mode pills | One per enabled mode (#186; the link pills grew into them), toned by the link state, then the values an operator checks first. **DMR**: *Logged in* and the networks' names (*BM*), *Login failed* (red) or *Not logged in* (amber, e.g. while DMRGateway restarts) with the reason and a next step; *Gateway up* or *No report* before DMRGateway names a network (#193); then the colour code and the talkgroups heard per slot, newest first: `DMR · Logged in · BM · CC1 · TS2 313136 +1`. The hotspot doesn't learn BrandMeister's static talkgroups, so the sheet lists the talkgroups heard per slot and says statics show once traffic arrives on them. **YSF**: *Linked* and the room, *Linking* (grey) or *Unlinked* (amber: YSF is on but its calls go nowhere, so it counts as a problem), the protocol in the sheet. **M17** (#275, on an M17 hotspot only, while the config turns M17 on; m17-gateway's reports count only from an older server that sends no `modes`): *Linked* and the reflector and module (*M17-M17 C*), *Linking* (grey) or *Unlinked* (amber, as for YSF), or the link's trouble in words (*Link failed*, *Relinking to …*); the sheet names the reflector. D-Star module and reflector when that mode lands (#13). |
+| Mode pills | One per enabled mode (#186; the link pills grew into them), toned by the link state, then the values an operator checks first. **DMR**: *Logged in* and the networks' names (*BM*), *Login failed* (red) or *Not logged in* (amber, e.g. while DMRGateway restarts) with the reason and a next step; *Gateway up* or *No report* before DMRGateway names a network (#193); then the colour code and the talkgroups heard per slot, newest first: `DMR · Logged in · BM · CC1 · TS2 313136 +1`. The hotspot doesn't learn BrandMeister's static talkgroups, so the sheet lists the talkgroups heard per slot and says statics show once traffic arrives on them. **YSF**: *Linked* and the room, *Linking* (grey) or *Unlinked* (amber: YSF is on but its calls go nowhere, so it counts as a problem), the protocol in the sheet. **M17** (#275, on an M17 hotspot only, while the config turns M17 on; m17-gateway's reports count only from an older server that sends no `modes`): *Linked* and the reflector and module (*M17-M17 C*), *Linking* (grey) or *Unlinked* (amber, as for YSF), or the link's trouble in words (*Link failed*, *Relinking to …*); the sheet names the reflector. **D-Star** (#634, while the config turns D-Star on): the Networks card's D-Star row in tone and words (*Linked to REF030 C*, *Link refused*, *Unreachable*, *Not linked*), or, while that row isn't degraded, its REF row's (*No host list*, then *Read-only*); the sheet lists those rows. *Not linked* counts as normal. |
 | Feed problem | Replaced by the Live pill for the connection itself (#187). Behind the healthy chip (below) it reads `Feed · Live`. A *Feed* pill shows in the bar only for a problem behind a live stream: *Radio not reporting* (the radio programs stopped sending reports; was *Broker unreachable*, #108) or *Unreadable update*. The lost-contact banner stays the message when contact is lost. |
 | Applying | The service-activity slot that already exists (#33), around the editor's own apply. |
 
@@ -899,7 +910,8 @@ Default order:
    config turns M17 on; only a snapshot with no modes at all (an older
    server) falls back to m17-gateway's reports. A failed link that names no
    reflector says *Could not link* without one. The Networks page shows the
-   same row, read only, in an M17 section. An M17 radio (an SX1255, the one
+   same row in an M17 section, with the M17 [link control](#link-control)
+   under it (#704). An M17 radio (an SX1255, the one
    board whose `modes` lists M17) runs nothing else, so its Networks page has
    only the M17 section while M17 is on, and no DMR or YSF section. A mode
    that is off has no rows, and on the Networks page no section (#415): the
@@ -923,7 +935,33 @@ Default order:
    the page the row's pill is the only place a section names its reflector,
    so a long name wraps onto a second line instead of ending in an ellipsis.
    Screenshots: `img/screenshots/networks-mobile.png` (YSF off),
-   `networks-none-on-mobile.png`, `dashboard-card-networks.png`. **No reply** (#446, warn): an RF
+   `networks-none-on-mobile.png`, `dashboard-card-networks.png`. **D-Star**
+   (#634, `dstarStatus.ts`): with D-Star on, its row comes first
+   (`MODE_ORDER`). The first matching state wins: *Linked to REF030 C* with
+   *Over DPlus* / *DExtra* / *DCS*; *Linking to* it; *Link refused* (error)
+   or *Unreachable* (warn) for the last link attempt, with *REF030 C refused
+   the link at* / *didn't answer at* and its time in the display clock,
+   until the next attempt starts or a link comes up; *Not linked* (pending
+   tone, but settled: no `aria-busy`, not a problem, because D-Star
+   operators link from the radio per contact); *No report* before
+   DStarGateway answers. The reflector is `translate="no"`. While REF
+   (`dplus`) is on, up to two rows follow, only while they are a problem:
+   **D-Star REF hosts** · *No host list* (the gateway has no REF address)
+   with *Host file help*, then **D-Star REF login** · *Read-only* (a REF
+   reflector answered `OKRO`) with *Registration help*, both links to
+   [dstar.md](dstar.md) in a new tab. `OKRW`, other replies and a reply not
+   seen yet show nothing. A refused link with a read-only login keeps both
+   lines apart. The folded card and the status bar have one D-Star pill:
+   the row's state, or, while that isn't degraded, the first REF row's.
+   The Networks page has no D-Star section yet. Screenshots:
+   `dashboard-card-networks-dstar-{linked-desktop-light,refused-desktop-dark,refused-mobile-light,unreachable-mobile-dark,no-ref-hosts-desktop-light}.png`,
+   `statusbar-dstar-refused-mobile-light.png` and
+   `dashboard-health-config-dplus-desktop-light.png` (the `dstar.dplus`
+   warning on System health's Config row).
+
+   ![Networks card: D-Star linked to REF030 C over DPlus](../img/screenshots/dashboard-card-networks-dstar-linked-desktop-light.png)
+
+   **No reply** (#446, warn): an RF
    private call to
    the network's parrot, at least 1 s long (a shorter key-up may carry no
    voice to play back, so it never counts), ended while it was logged in,
@@ -1225,6 +1263,66 @@ card. Ideas from Cygnet's m17-web dashboard, rebuilt here (#178):
   globe for *Network*) named in words as its tooltip and for screen readers
   (#130); an unknown duration is an empty cell, not a dash.
 
+## Simple view
+
+`/simple` (#36) is the kiosk page: the caller, big, for a 7" 800 × 480 panel
+read from 1–2 m, and for any other screen left on all day (a FerroScreen
+kiosk on HDMI, a spare tablet). It has the hero and Recent and nothing else:
+no navigation, status bar, cards, setup card or restart notice.
+
+![Simple view with a call on air, 800 × 480, dark](../img/screenshots/simple-active-800x480-dark.png)
+![Simple view while idle, 800 × 480, light](../img/screenshots/simple-idle-800x480-light.png)
+
+- **Hero** (`SimpleNow`), plain content on the page surface:
+  - *On air:* the **RX** or **TX** tag with its dot and the mode tag; the
+    callsign, the biggest thing on the screen (72 px or more at 800 × 480,
+    an ellipsis past about 10 characters); name and location on one line
+    when known; `→` the target and the source as icon plus word; then the
+    stats, label above value. Only what was measured (#178): *On air*,
+    *RSSI* and *BER* for an RF call, *On air* and *Packet loss* for a
+    network call. A stat with no reading is left out.
+  - *Idle:* a small *Idle*, the last caller's callsign in the muted colour
+    (still the largest text), *Last heard 2 min ago*, its mode tag and
+    target.
+  - *Nothing heard yet* when no call was heard since the hotspot started
+    (Recent is then hidden completely), and *Connecting to the hotspot…*
+    before the first data. No skeleton and no spinner.
+  - When the stream is not open, the timer gives way to *Was on air when
+    contact was lost* and the dot stops pulsing.
+- **Recent**: the calls before the hero's, newest first, one row each:
+  callsign, age (*46 s*, *2 min*), mode tag and target. Short key-ups
+  follow the Activity card's *hide short calls* setting. As many whole rows
+  as fit, never a cut-off one (at least five at 800 × 480).
+
+**Layout.** Landscape: the hero beside Recent, about 60 / 40. Portrait: one
+column, hero on top. Type and gaps are the `--kiosk-*`
+[tokens](#design-tokens), which follow the screen's size, so the page
+doesn't scroll at 800 × 480 or larger; a phone held upright may scroll.
+
+**No interaction.** Nothing on the page is focusable or tappable: no links,
+no buttons, no call sheet (it would hide the live caller on a screen nobody
+is at), no lookup link, no hover-only content. A tap or a swipe does
+nothing, and a long press selects no text. To leave, change the address.
+The [duck](#easter-eggs) never shows here, even when *Show the duck* is on
+or the URL asks for it.
+
+**Screen readers.** A hidden `h1` led by the hotspot's name (*ferro-pi5:
+simple view*; the station callsign once the feed carries it, #684); the hero is a
+region named *On air* or *Last heard*; Recent is a region holding a list,
+each row read as one phrase (*N0CALL, DMR slot 2, TG 312752, 46 seconds
+ago*). New calls are announced only by the app's
+[announcer](#announcing-new-calls): the page adds no live region, and the
+timer is in none.
+
+**Sign-in** follows decision 53 like the dashboard: a kiosk needs the
+anonymous view on, or a signed-in browser. The demo serves the page with
+its simulated calls.
+
+Not built yet (#36): the top strip (station, clock and the connection
+pill), the lost-contact state beyond the line above, the burn-in shift, and
+a demo switch for the idle and empty states. Not tried on a real panel yet
+(NFR-10).
+
 ## Program your radio
 
 One sheet with everything a radio needs to work through this hotspot (#439,
@@ -1332,7 +1430,32 @@ the radio).
   Talkgroups: key up from your radio* with none. When the statics can't be
   read (offline, BrandMeister down) the slot just shows the second form: no
   error. Then one line on the parrot, *Parrot: private call 9990 from your
-  radio*, and the last parrot call's BER and RSSI and the echo's loss.
+  radio*, and the last parrot call's result (below).
+- **Parrot result (#447):** once the RF call to the parrot has ended, a
+  verdict on its BER comes first, with a toned icon (`aria-hidden`) and the
+  word in the sentence, so it never rests on colour: *Good: 0.4 % bit
+  errors (aim for under 1 %).* (under 1 %), *Usable: …* (1 % up to 3 %) or
+  *Poor: … Calls may break up.* (3 % or more). The levels live in
+  `web/src/ber.ts` (`BER_HIGH_PCT`, `BER_POOR_PCT`) and are judged on the
+  figure as shown, so a call that reads *1.0 %* is never *Good*. Under a
+  *Poor* one, signed in and with a radio to calibrate (not a `null` modem),
+  *Check the radio's calibration* opens Settings → Radio with focus on the
+  *Calibration* heading (`/settings/radio?section=calibration`). Then one
+  quiet line with only what was measured: the RSSI, and *Echo: 0 % lost*
+  once the echo is back or *Waiting for the echo.* The echo gets no verdict
+  (it is a network measurement). A call under 1 s says *Too short to judge:
+  talk for a few seconds, then let go.*; one without a BER shows the figures
+  alone; nothing is shown while it is on air or before the first one. The
+  verdict sits in the section's polite live region, which changes once per
+  call, so it is announced once, not on every frame. The call sheet's BER
+  row of an RF call to the parrot (`station.dmr.parrot`, the route the
+  Networks card's *No reply* check uses, see [Dashboard](#dashboard)) reads *1.4 %* with *Usable: aim for
+  under 1 %* after it, and *Poor* adds the same link under the rows
+  (following it closes the sheet); other RF calls keep the plain figure. The
+  demo shows each verdict with `?demo-parrot=good`, `usable` (its echo
+  arrives 10 s after the page loads) or `poor`. Screenshots:
+  `img/screenshots/networks-parrot-*.png`,
+  `activity-sheet-parrot-usable-mobile-dark.png`.
 - **Brief by default, details on request (decision 85):** each mode's help
   is one line, with a native *How this works* disclosure (`HelpDetails.tsx`)
   holding the rest: for DMR what a static and a dynamic talkgroup are, *A
@@ -1340,8 +1463,71 @@ the radio).
   parrot instructions and when the statics were read; for YSF what linking
   does. The disclosures start closed with Display settings → *Help text:
   Brief* (the default, decision 99) and open with *Detailed*; the user
-  can open or close each one, which changes no setting. M17 and D-Star
-  link control use the same component when they land.
+  can open or close each one, which changes no setting. M17 uses the same
+  component, and D-Star link control does when it lands.
+- **M17 (#704):** under the M17 section's row on the Networks page, which
+  stays the only line that says what is linked. One form, in tab order:
+  *Find an M17 reflector* (a search over the hotspot's `M17Hosts.txt` names)
+  with its count line; at most 8 matches, which only **choose** (the chosen
+  one is pressed and carries a check mark, its name fills the field and
+  focus goes to Module; an exact name typed in any case is chosen too, and
+  `M17-XOR C` typed in the field fills both); *Module (A–Z)*, one letter,
+  filled with the configured module, beside the search field from 30rem and
+  under the matches below that; one line, *Linking or unlinking restarts
+  m17-gateway, so M17 is off the air for a few seconds.*, which both buttons
+  are described by and which shows only while the provider's `how` is
+  `restart`; *Link*, reading *Link to M17-XOR A* once both parts are valid,
+  and *Unlink* while the config has a reflector (so a failed link can be
+  dropped); then *How this works*. Enter in either field is Link.
+  - **Checked before anything is sent:** a mistake stays on its field
+    (`aria-invalid`, the message tied to it, focus moved there) and Link
+    stays enabled: *Type a reflector's name, then pick it from the matches.*,
+    *M17-NOPE isn't in the M17 reflector list. Pick one from the matches.*,
+    *A module is one letter, A to Z.* The reflector and module that are
+    linked already (the config has them and m17-gateway reports the link)
+    send nothing: *Already linked to M17-DEMO C.* A link that failed can be
+    sent again.
+  - **Sending:** *Linking to M17-XOR A…* or *Unlinking…* with every field
+    and button disabled. While an M17 call is on air the hotspot holds the
+    request: *Waiting for the call on M17 to end. Nothing changes until
+    then.* with *Stop waiting*, which ends the request (the hotspot then
+    changes nothing), returns the panel to idle and hands focus to Link.
+    The button goes once the call ends. A call that outlasts the hotspot's
+    10 minutes: *The call on M17 is still going after 10 minutes, so nothing
+    was changed. Try again once it ends.*
+  - **Result, from the stream:** *Linked to M17-XOR A.* (the search field
+    empties) or *Unlinked. The hotspot no longer relays a reflector.*; a
+    *Link failed* for that reflector and module reported after the request
+    in the row's own words (a failure of the old link meanwhile isn't the
+    result); after 20 s with no report the same line as YSF, with System →
+    Logs; *Saved,
+    but m17-gateway didn't restart. Open System to check it.* when the
+    restart failed; otherwise the server's sentence. Failures are in the
+    error tone, in the same polite live region; focus never moves to it.
+  - **No reflector list yet:** both fields and Link are disabled under *The
+    hotspot hasn't downloaded the M17 reflector list yet. It usually arrives
+    within a few minutes.*; Unlink still works. **A viewer** sees the row
+    and *Sign in to change links.* only.
+  - **Reflectors of your own (#740 part C):** a match that comes from
+    *Your own entries* (Settings → Host files) is a match like any other,
+    with the text tag *Yours* after its name, in the look of the browse
+    view's *Recent* tag; its accessible name ends *, yours* (*M17-ABC,
+    yours*). One that replaces a downloaded entry shows nothing else. One
+    only you have shows its address after the tag, where a list with
+    details would have them (*M17-ABC, m17.example.org, yours*), wrapping
+    inside the match. Yours aren't grouped or pinned: the downloaded list
+    keeps its order and one only you have sits where its name sorts
+    (`listed` in `links/m17.rs`); the search finds yours by address as
+    well as by name. Linking to one shows no extra warning: it is a listed
+    reflector. *M17-NOPE isn't in the M17 reflector list. Pick one from the
+    matches.* is followed by one link, **Add it to your own entries**, to
+    `/settings/hostfiles#m17`, which opens that row and focuses its
+    header. The other pickers get the tag and the link as their lists take
+    entries of your own. Screenshots: `links-browse-yours-*.png`,
+    `links-not-listed-add-own-mobile.png`.
+  - The status bar's M17 sheet and the dashboard's *Change reflector* get
+    the same panel in a later part of #704. Screenshots:
+    `img/screenshots/networks-m17-*.png`.
 - **Progress and result:** one polite live region under the controls reads
   *Linking to …*, then the result once the stream's `link` event shows it
   (*Linked to …*), or after 20 s that the gateway hasn't reported a new link,
@@ -1620,9 +1806,10 @@ through the browser with a *Quack!* speech bubble, and then it hops away.
   it never takes focus, and when it leaves while focused, focus goes back
   to `<main>`. Nothing is announced when it appears: it is a joke, not news.
 - **Switching it off:** Display settings → *Show the duck* (on by default,
-  per browser), or `?duck=0` in the URL for a kiosk (`?duck=1` turns it on).
-  `?duck=now` brings it in after a second and every 10 to 30 seconds, to
-  show someone. It is always off under automation (`navigator.webdriver`:
+  per browser), or `?duck=0` in the URL (`?duck=1` turns it on). It never
+  shows on the [simple view](#simple-view), whatever the setting or the URL
+  says: a kiosk has nothing to tap. `?duck=now` brings it in after a second
+  and every 10 to 30 seconds, to show someone. It is always off under automation (`navigator.webdriver`:
   the UX suite, `scripts/screenshots.sh`), so screenshots and axe runs stay
   the same; tests force it on with `window.__ferrospotDuck`
   (`web/e2e/duck.e2e.ts`).
@@ -1746,7 +1933,7 @@ colour.
 
 | Family | Tokens | Rule |
 | --- | --- | --- |
-| Type size | `--text-xs` 0.75rem, `-sm` 0.875, `-md` 1, `-lg` 1.25, `-xl` 1.75, `-2xl` 2, `-3xl` 2.5, `-kiosk` 3rem | `rem` only, so the browser's text size works (WCAG 1.4.4). Inputs are `--text-md` or larger. |
+| Type size | `--text-xs` 0.75rem, `-sm` 0.875, `-md` 1, `-lg` 1.25, `-xl` 1.75, `-2xl` 2, `-3xl` 2.5 | `rem` only, so the browser's text size works (WCAG 1.4.4). Inputs are `--text-md` or larger. |
 | Kiosk type and gaps (#36) | `--kiosk-xs`, `-sm`, `-md`, `-lg`, `-xl`, `-2xl`, `-3xl`: about 16, 21, 25, 28, 33, 49 and 73 px at 800 × 480; `--kiosk-3xl-tall` for the callsign on a portrait screen; `--kiosk-space-sm`, `--kiosk-space`, `--kiosk-space-lg`: about 8, 16 and 24 px | Only for the simple view (`/simple`) and its hero. Each is `clamp(floor, share, ceiling)`: the share is a part of the container's width (`cqi`), capped by a part of the screen's height (`cqb`) so a wide, short screen still fits; the floor is in `rem`, so the browser's text size still works (WCAG 1.4.4). One layout then serves a 7" 800 × 480 panel and a 1080p screen without breakpoints. |
 | Weight | `--weight-regular` 400, `--weight-strong` 600, `--weight-data` 700 | *Strong* for titles, labels, pills and what is pressed; *data* for callsigns and on-air tags. Hierarchy never rests on weight alone: pair it with size or colour (a bold face is missing for some scripts). |
 | Line height | `--leading-tight` 1.15, `--leading-snug` 1.3, `--leading-normal` 1.5 | Unitless. *Normal* for anything that wraps. |

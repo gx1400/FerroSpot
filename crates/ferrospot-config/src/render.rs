@@ -54,6 +54,9 @@ pub const NET_MODE_HANG_S: u32 = 3;
 /// Where the container keeps the downloaded host files.
 pub const DEFAULT_HOSTFILES_DIR: &str = "/data/hostfiles";
 
+/// Where the container keeps the rendered files, in memory (decision 16).
+pub const DEFAULT_RENDERED_DIR: &str = "/run/ferrospot/rendered";
+
 /// `YSFGateway`'s FCS room list in the image, from the pinned `YSFClients`
 /// submodule (`container/build-g4klx.sh`, #142). It isn't a downloaded host
 /// file: it changes with `YSFClients`, so it comes with the gateway that reads it.
@@ -64,6 +67,9 @@ pub const FCS_ROOMS_FILE: &str = "/usr/local/share/ysfgateway/FCSRooms.txt";
 pub struct Runtime {
     /// Directory holding downloaded host files (`DMRIds.dat` and so on).
     pub hostfiles_dir: String,
+    /// Directory the rendered files are written to, for a rendered file
+    /// that names another one (your own M17 reflectors, #740).
+    pub rendered_dir: String,
     /// Port of the embedded broker (`FSP_MQTT_PORT`). Services always reach
     /// it over loopback, whatever `FSP_MQTT_BIND` is.
     pub embedded_mqtt_port: u16,
@@ -86,6 +92,7 @@ impl std::fmt::Debug for Runtime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Runtime")
             .field("hostfiles_dir", &self.hostfiles_dir)
+            .field("rendered_dir", &self.rendered_dir)
             .field("embedded_mqtt_port", &self.embedded_mqtt_port)
             .field("internal_mqtt_password", &"<redacted>")
             .field("display_mqtt_password", &"<redacted>")
@@ -102,6 +109,7 @@ impl Runtime {
     pub fn new(internal_mqtt_password: impl Into<String>) -> Self {
         Self {
             hostfiles_dir: DEFAULT_HOSTFILES_DIR.into(),
+            rendered_dir: DEFAULT_RENDERED_DIR.into(),
             embedded_mqtt_port: 1883,
             internal_mqtt_password: internal_mqtt_password.into(),
             display_mqtt_password: String::new(),
@@ -290,6 +298,12 @@ pub fn render_all(config: &Config, rt: &Runtime) -> Result<Vec<RenderedFile>, In
     if let Some(contents) = crate::m17::m17_gateway_ini(config, rt)? {
         files.push(RenderedFile {
             name: crate::m17::M17_GATEWAY_INI,
+            contents,
+        });
+    }
+    if let Some(contents) = crate::own_hosts::m17_own_hosts_file(config) {
+        files.push(RenderedFile {
+            name: crate::own_hosts::M17_OWN_HOSTS_FILE,
             contents,
         });
     }

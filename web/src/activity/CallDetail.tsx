@@ -4,7 +4,11 @@
 // hotspot measures itself, packet loss for network calls; no empty rows. An
 // M17 RF call's RSSI reads "Not reported": m17-gateway never measures it.
 import type { ReactNode } from 'react'
+import { feedSlice, useFeedSlice } from '../connection.ts'
+import { MIN_PARROT_CALL_S, parrotRoute } from '../dashboard/parrotReply.ts'
 import type { Call } from '../feed.ts'
+import { berResult, sheetWords } from '../links/berWords.ts'
+import CalibrationLink, { Verdict } from '../links/CalibrationLink.tsx'
 import { age, callBer, callDuration, callLoss, callMode, callNote, callRssi, callerHint, isActive, rssiNotReported } from '../format.ts'
 import { t } from '../i18n/index.ts'
 import { useClock } from '../prefs/display.ts'
@@ -36,10 +40,28 @@ export function LateEntry() {
   )
 }
 
-/** `live`: the feed is open, so an active call is still on air. */
-export default function CallDetail({ call, live }: { call: Call; live: boolean }) {
+const STATION = feedSlice('station')
+
+/** An ended RF call to the parrot, long enough to judge, with a BER: its
+ * verdict (#447). Other RF calls keep the plain figure, so the sheet doesn't
+ * judge every kerchunk. */
+function useParrotVerdict(call: Call) {
+  const routes = useFeedSlice(STATION).snapshot?.station?.dmr?.parrot ?? []
+  const judged =
+    call.ber_pct !== undefined &&
+    !isActive(call) &&
+    call.duration_s !== undefined &&
+    call.duration_s >= MIN_PARROT_CALL_S &&
+    parrotRoute(call, routes) !== undefined
+  return judged ? berResult(call.ber_pct!) : undefined
+}
+
+/** `live`: the feed is open, so an active call is still on air. `onLeave`:
+ * a link in it is followed (the sheet closes). */
+export default function CallDetail({ call, live, onLeave }: { call: Call; live: boolean; onLeave?: () => void }) {
   const now = useNow()
   const clock = useClock()
+  const parrot = useParrotVerdict(call)
   const note = callNote(call)
   const active = isActive(call)
   const hint = callerHint(call)
@@ -68,7 +90,17 @@ export default function CallDetail({ call, live }: { call: Call; live: boolean }
     ],
   ]
   if (call.late_entry) rows.push(['Heard', 'From the middle (late entry): the start was missed, so the duration is short'])
-  if (rf && call.ber_pct !== undefined) rows.push(['BER', callBer(call)])
+  if (rf && call.ber_pct !== undefined)
+    rows.push([
+      'BER',
+      parrot ? (
+        <span key="b" className="ber-row">
+          {`${parrot.ber} %`} <Verdict verdict={parrot.verdict} text={sheetWords(parrot.verdict)} />
+        </span>
+      ) : (
+        callBer(call)
+      ),
+    ])
   if (rf && call.rssi_dbm !== undefined) rows.push(['RSSI', callRssi(call)])
   // M17 never reports RSSI (#275): said once, so it doesn't look missing.
   else if (rssiNotReported(call)) rows.push(['RSSI', t('format.rssiNotReported')])
@@ -89,6 +121,7 @@ export default function CallDetail({ call, live }: { call: Call; live: boolean }
           </div>
         ))}
       </dl>
+      {parrot?.verdict === 'poor' && <CalibrationLink onFollow={onLeave} />}
       {call.lookup === 'found' && (
         <p className="detail caller-source">
           Callsign data from{' '}

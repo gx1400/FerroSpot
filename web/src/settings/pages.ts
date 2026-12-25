@@ -23,6 +23,8 @@ import type { Scale } from './model.ts'
 import { isTable, type Doc } from './toml.ts'
 import GpsTest from '../gps/GpsTest.tsx'
 import HostfilesCredit from './HostfilesCredit.tsx'
+import HostfileSection from './hostfiles/HostfileSection.tsx'
+import { HOSTFILE_FIELDS } from './hostfiles/rows.ts'
 import StationIdWarning from './StationIdWarning.tsx'
 import FrequencySection from './radio/FrequencySection.tsx'
 import StartupSection from './ysf/StartupSection.tsx'
@@ -105,6 +107,9 @@ export interface SectionSpec {
   /** Shown only while this holds, e.g. calibration only for a radio that
    * has some; hiding never touches the values. */
   when?: (doc: Doc) => boolean
+  /** A name a link can bring the section into view by: `?section=<anchor>`
+   * focuses its heading (#447). */
+  anchor?: string
 }
 
 /** An editable list of tables, e.g. the DMR networks. */
@@ -203,7 +208,7 @@ export const PAGES: readonly PageSpec[] = [
               null: 'settings.radio.modemNull',
             },
           },
-          { path: 'modem.port', label: 'settings.radio.port', help: 'settings.radio.portHelp', mono: true },
+          { path: 'modem.port', label: 'settings.radio.port', help: 'settings.radio.portHelp', tip: 'settings.radio.portTip', mono: true },
           { path: 'modem.speed', label: 'settings.radio.speed', unit: 'settings.unit.baud' },
         ],
       },
@@ -242,6 +247,8 @@ export const PAGES: readonly PageSpec[] = [
           summary: 'settings.radio.calibrationHow',
           paragraphs: ['settings.radio.calibrationWhen', 'settings.radio.calibrationSteps', 'settings.radio.calibrationFields', 'settings.radio.calibrationExact'],
         },
+        // A parrot call with a poor BER links here (#447).
+        anchor: 'calibration',
         when: (doc) => isTable(doc.modem) && doc.modem.kind !== 'null',
         fields: [
           { path: 'modem.rx_offset_hz', label: 'settings.radio.rxOffset', unit: 'settings.unit.hz' },
@@ -358,25 +365,9 @@ export const PAGES: readonly PageSpec[] = [
   {
     page: 'hostfiles',
     sections: [
-      {
-        title: 'settings.hostfiles.dmrIdsTitle',
-        fields: [
-          { path: 'hostfiles.dmr_ids.enabled', label: 'settings.hostfiles.dmrIds', help: 'settings.hostfiles.dmrIdsHelp' },
-          { path: 'hostfiles.dmr_ids.url', label: 'settings.hostfiles.dmrIdsUrl', mono: true },
-        ],
-      },
-      {
-        title: 'settings.hostfiles.talkgroupsTitle',
-        fields: [
-          {
-            path: 'hostfiles.talkgroups.enabled',
-            label: 'settings.hostfiles.talkgroups',
-            help: 'settings.hostfiles.talkgroupsHelp',
-            tip: 'settings.hostfiles.talkgroupsTip',
-          },
-          { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true },
-        ],
-      },
+      // #740: one closed row per host file (hostfiles/rows.ts); the fields
+      // are listed here too, so a mistake on one is known to be on this page.
+      { fields: HOSTFILE_FIELDS, render: HostfileSection },
       // #429: DVRef's credit and the generator that builds the lists.
       { fields: [], render: HostfilesCredit },
     ],

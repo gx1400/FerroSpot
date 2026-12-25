@@ -19,6 +19,12 @@ export interface Status {
   tone: Tone
   text: string
   detail?: string
+  /** A settled state in the pending tone (D-Star's *Not linked*, #634): not
+   * busy, and the status bar counts it as normal. */
+  settled?: boolean
+  /** A name off the air in `text` or `detail` (a reflector), kept out of
+   * translation. */
+  name?: string
 }
 
 /** System health's *Power* row (#443): only once the Pi reported

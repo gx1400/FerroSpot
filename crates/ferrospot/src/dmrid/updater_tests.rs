@@ -12,7 +12,7 @@ use super::super::{DAT_FILE, INDEX_FILE, META_FILE};
 use super::fetch_tests::{Reply, Server, ok, status};
 use super::{TempDir, csv_rows, install};
 use crate::apply::tests::Recorder;
-use crate::dmrid::fetch::Timeouts;
+use crate::dmrid::fetch::{AddressPolicy, Timeouts};
 use crate::feed::Feed;
 
 fn timing() -> Timing {
@@ -42,6 +42,54 @@ fn source(url: &str) -> Source {
         url: url.into(),
         callsign: "N0CALL".into(),
         dmr: true,
+        addresses: AddressPolicy::Any,
+    }
+}
+
+/// The example config with `[hostfiles.dmr_ids]` as given.
+fn config(dmr_ids: &str) -> ferrospot_config::Config {
+    let text = format!(
+        "{}\n[hostfiles.dmr_ids]\n{dmr_ids}\n",
+        crate::apply::tests::EXAMPLE
+    );
+    ferrospot_config::load_toml(&text).unwrap()
+}
+
+/// `allow_local` decides where a source of your own is downloaded from
+/// (#741); without the key, as in a config from before it, any address.
+#[test]
+fn the_config_sets_where_the_download_may_go() {
+    let mirror = "url = \"https://mirror.example.org/user.csv\"";
+    for (dmr_ids, want) in [
+        (mirror.to_owned(), AddressPolicy::Any),
+        (
+            format!("{mirror}\nallow_local = false"),
+            AddressPolicy::PublicOnly,
+        ),
+        (
+            format!("{mirror}\nallow_local = true"),
+            AddressPolicy::OwnNetwork,
+        ),
+    ] {
+        let src = Source::from_config(&config(&dmr_ids));
+        assert_eq!(src.addresses, want, "{dmr_ids}");
+    }
+}
+
+/// A source held to public addresses is never fetched from a local one:
+/// the server here, on loopback, sees no request, and no file appears.
+#[tokio::test]
+async fn a_public_only_source_is_not_fetched_from_a_local_address() {
+    let server = Server::always(ok(&csv_rows(4), "\"a\"")).await;
+    for addresses in [AddressPolicy::PublicOnly, AddressPolicy::OwnNetwork] {
+        let src = Source {
+            addresses,
+            ..source(&server.url("/"))
+        };
+        let rig = Rig::start_in(TempDir::new("public-only"), Some(src), Recorder::default());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(server.count(), 0, "{addresses:?}");
+        assert!(!rig.dir.0.join(DAT_FILE).exists(), "{addresses:?}");
     }
 }
 

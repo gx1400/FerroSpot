@@ -161,6 +161,11 @@ AddDevice=/dev/snd:/dev/snd
 CONF
 ```
 
+Optional, not yet tried on a Pi: a `Volume=/proc/device-tree:/run/device-tree:ro`
+line in that drop-in lets FerroSpot read the shield's ID EEPROM, so the Radio
+card can name the board. What it exposes and how to back it out:
+[host-prep](host-prep.md#m17-project-sx1255-shield), step 6.
+
 Then start FerroSpot (step 4.4) and create the admin account
 ([step 5](quick-start.md#5-first-start-and-login)).
 

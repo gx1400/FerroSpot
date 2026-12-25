@@ -161,8 +161,15 @@ main > * {
   margin-inline: auto;
 }
 
+/* The kiosk view (#36) fills the screen and pads itself (simple/simple.css). */
 main[data-kiosk] {
-  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
+main[data-kiosk] > * {
+  max-width: none;
 }
 
 /* --- Navigation: bottom tab bar on phones ------------------------------------ */
@@ -1570,10 +1577,6 @@ main[data-kiosk] {
 
 .page a {
   color: var(--accent);
-}
-
-main[data-kiosk] .page h1 {
-  font-size: var(--text-kiosk);
 }
 
 /* --- A page that failed to draw (ErrorBoundary.tsx) ---------------------- */

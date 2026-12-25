@@ -412,6 +412,7 @@ impl Checker {
             ca_file: self.ca_file.clone(),
             timeouts: self.timeouts,
             max_body: MAX_ANSWER,
+            addresses: fetch::AddressPolicy::Any,
         };
         match fetch::fetch(&request, || Ok(Collect::default())).await {
             Ok(Outcome::Fetched(f)) => serde_json::from_slice(&f.value)

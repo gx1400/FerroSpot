@@ -7,8 +7,9 @@
 // row a *pick* button and a *star* toggle in cells of their own, so the star
 // is a real button without nesting controls in an option. Arrow keys, Page
 // Up/Down, Home and End move between rows, Left and Right between the two
-// buttons. When the last row goes (unstarred in *Favourites*), focus waits
-// in the scroll box, so it is never lost to the page.
+// buttons, and typing a name's first letters jumps to it. When the last row
+// goes (unstarred in *Favourites*), focus waits in the scroll box, so it is
+// never lost to the page.
 import {
   useCallback,
   useEffect,
@@ -24,12 +25,14 @@ import { moveFocus, rowWindow } from '../activity/virtual.ts'
 import { t } from '../i18n/index.ts'
 import Icon from '../icons.tsx'
 import './browse-grid.css'
-import { regionName, type Row, type Target } from './targets.ts'
+import { regionName, typeAhead, type Row, type Target } from './targets.ts'
 
 /** A row's height until the first one is measured (CSS sets the real one). */
 export const DEFAULT_ROW_PX = 56
 /** The view's height until it is measured (jsdom never measures). */
 export const DEFAULT_VIEW_PX = 384
+/** Type-ahead forgets what was typed after this long without a key. */
+export const TYPE_AHEAD_MS = 700
 
 export interface BrowseGridProps {
   rows: readonly Row[]
@@ -55,6 +58,8 @@ export interface BrowseGridProps {
 
 /** The focused cell: its row by `rowIds`, or none and the place it had. */
 type Focus = { row?: string; i: number; col: 0 | 1 }
+/** No cell focused yet: the Tab stop is the first row's pick button. */
+const NO_FOCUS: Focus = { i: 0, col: 0 }
 
 /** Each row's identity, unique in the list: its target's group, key and ID
  * (the host files repeat a name under different numbers), and a count on a
@@ -111,7 +116,7 @@ export default function BrowseGrid(props: BrowseGridProps) {
 
   // The focused cell, by its row's identity, so rows coming and going don't
   // move it to another target.
-  const [focus, setFocus] = useState<Focus>({ i: 0, col: 0 })
+  const [focus, setFocus] = useState<Focus>(NO_FOCUS)
   const at = focus.row === undefined ? -1 : ids.indexOf(focus.row)
   // Its target filtered out while focus is elsewhere: the Tab stop goes back
   // to the top with the list. A row the star takes away keeps its place.
@@ -120,14 +125,27 @@ export default function BrowseGrid(props: BrowseGridProps) {
   const col = lost ? 0 : focus.col
   /** Focus the cell at `cur` after the next render (it is drawn then). */
   const moveTo = useRef(false)
+  const typed = useRef({ text: '', at: 0 })
 
-  // Back to the top when the filters change.
+  // Back to the top when the filters change: the Tab stop too, unless focus
+  // is on a row (then it stays with that row's target).
+  const [reset, setReset] = useState(resetKey)
+  if (reset !== resetKey) {
+    setReset(resetKey)
+    if (!inside) setFocus(NO_FOCUS)
+  }
+  // No rows: forget the place, so the Tab stop is the first row's pick
+  // button when rows return (not the star of the last row unstarred).
+  if (rows.length === 0 && focus !== NO_FOCUS) setFocus(NO_FOCUS)
   useEffect(() => {
     if (box.current) box.current.scrollTop = 0
   }, [resetKey])
 
   useLayoutEffect(() => {
-    if (!moveTo.current) return
+    // The focused row was replaced under focus (a host-list refresh): the
+    // browser drops focus to the page, so take it to the row in its place.
+    const dropped = inside && document.activeElement === document.body
+    if (!moveTo.current && !dropped) return
     moveTo.current = false
     // The last row went: the box holds focus until the page moves it.
     if (cur < 0) {
@@ -149,14 +167,35 @@ export default function BrowseGrid(props: BrowseGridProps) {
     if (e.altKey || e.ctrlKey || e.metaKey) return
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       e.preventDefault()
+      typed.current = { text: '', at: 0 }
       go(cur, e.key === 'ArrowLeft' ? 0 : 1)
       return
     }
     const next = moveFocus(e.key, cur, rows.length, Math.max(1, Math.floor(view.height / rowH) - 1))
     if (next !== undefined) {
       e.preventDefault()
+      // Moving ends a typed name: a space after it presses the button.
+      typed.current = { text: '', at: 0 }
       go(next, col)
+      return
     }
+    // Type-ahead: letters, digits and the like (shortcuts returned above); a
+    // space only while a name is being typed and a name goes on with it
+    // (otherwise it presses the button: picks the row or toggles its star).
+    if (e.key.length !== 1) return
+    const now = Date.now()
+    const fresh = now - typed.current.at > TYPE_AHEAD_MS
+    if (e.key === ' ' && (fresh || typeAhead(rows, cur, typed.current.text + ' ') < 0)) {
+      typed.current = { text: '', at: 0 }
+      return
+    }
+    const text = (fresh ? '' : typed.current.text) + e.key
+    typed.current = { text, at: now }
+    // A repeated first letter steps through the names that start with it.
+    const repeat = text.length > 1 && [...text].every((ch) => ch === text[0])
+    const found = repeat ? typeAhead(rows, cur + 1, e.key) : typeAhead(rows, text.length === 1 ? cur + 1 : cur, text)
+    e.preventDefault()
+    if (found >= 0) go(found, 0)
   }
 
   const pick = (row: Row) => {

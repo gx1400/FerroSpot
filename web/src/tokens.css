@@ -106,7 +106,6 @@
   --text-xl: 1.75rem;
   --text-2xl: 2rem;
   --text-3xl: 2.5rem;
-  --text-kiosk: 3rem;
   /* The simple view's type (#36): a share of its container's width, capped by
    * the screen's height so a wide, short screen still fits, between a floor
    * that follows the browser's text size and a ceiling. At 800 x 480 they

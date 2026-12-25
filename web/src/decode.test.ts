@@ -434,6 +434,25 @@ describe('config status diagnostics (#120)', () => {
     expect(c.errors?.[0]?.message).toBe('bad value')
   })
 
+  it('reads the line of a host-file list of your own next to the message (#740)', () => {
+    const own = { path: 'hostfiles.own.m17', message: 'line 3: M17-SEC is already on line 1', kind: 'invalid_value' }
+    const lines = [
+      { kind: 'repeat', line: 3, value: 'M17-SEC', other_line: 1 },
+      { kind: 'shape', line: 2 },
+      { kind: 'too_many', count: 200 },
+      // A kind from a newer hotspot is kept: the page falls back to the message.
+      { kind: 'number', line: 4, value: 'x' },
+    ]
+    const errors = lines.map((list_line) => ({ ...own, list_line }))
+    expect(decodeConfigStatus(status({ errors })).errors).toEqual(errors)
+    // Text from the list is cleaned and bounded like any other.
+    const odd = decodeConfigStatus(status({ errors: [{ ...own, list_line: { kind: 'name', line: 1, value: 'a\u202eb' } }] }))
+    expect(odd.errors?.[0]?.list_line?.value).toBe('ab')
+    for (const bad of [{ line: 1 }, { kind: 'name', line: -1 }, { kind: 'name', value: 5 }, 'name']) {
+      expect(() => decodeConfigStatus(status({ errors: [{ ...own, list_line: bad }] }))).toThrow()
+    }
+  })
+
   it('takes exactly MAX_DIAGNOSTICS mistakes and rejects more', () => {
     const full = Array.from({ length: MAX_DIAGNOSTICS }, () => DIAG)
     expect(decodeConfigStatus(status({ errors: full })).errors).toHaveLength(MAX_DIAGNOSTICS)

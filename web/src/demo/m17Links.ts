@@ -9,6 +9,8 @@
 // `?demo-m17=failed` opens with the link refused by the reflector, and
 // `?demo-m17=no-list` before the reflector list has downloaded.
 import type { M17GatewayLink, Snapshot } from '../feed.ts'
+import { checkLines } from '../settings/hostfiles/own.ts'
+import { demoOwnM17 } from './config.ts'
 import { M17_MODULE, M17_REFLECTOR, m17SnapshotAt } from './m17.ts'
 
 /** How long the simulated m17-gateway takes to restart and link. */
@@ -21,6 +23,28 @@ export const DEMO_M17_HOLD_MS = 60_000
 
 /** The demo's `M17Hosts.txt`. Nothing is ever sent to a reflector. */
 export const DEMO_M17_REFLECTORS: readonly string[] = [M17_REFLECTOR, 'M17-M17', 'M17-XOR', 'M17-USA', 'M17-EUR']
+
+/** What the picker lists, as the hotspot builds it (`listed` in
+ * `links/m17.rs`): the downloaded names in their order, a reflector only
+ * the saved config's own entries have where its name sorts, and which are
+ * yours. */
+function listed() {
+  const lines = demoOwnM17()
+  const entries = checkLines(lines).length > 0 ? [] : lines.map((l) => l.trim().split(/\s+/))
+  const names = variant === 'no-list' ? [] : [...DEMO_M17_REFLECTORS]
+  const own = entries
+    .flatMap(([name, address]) => (name && address && !name.startsWith('#') ? [{ name, address }] : []))
+    .sort((a, b) => (a.name < b.name ? -1 : 1))
+    .map((o) => {
+      const replaces = names.includes(o.name)
+      if (!replaces) {
+        const at = names.findIndex((n) => n > o.name)
+        names.splice(at < 0 ? names.length : at, 0, o.name)
+      }
+      return { ...o, replaces }
+    })
+  return { reflectors: names, own }
+}
 
 export type DemoM17Variant = 'failed' | 'no-list'
 let variant: DemoM17Variant | undefined
@@ -84,7 +108,7 @@ export function demoM17Provider(now: number) {
       targets: {
         kind: 'm17-reflectors',
         format: '<reflector> <module>',
-        reflectors: variant === 'no-list' ? [] : [...DEMO_M17_REFLECTORS],
+        ...listed(),
         modules: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
         current: { reflector: current?.reflector ?? null, module: current?.module ?? null },
       },
@@ -104,13 +128,15 @@ function target(text: string): { reflector: string; module: string } | Response 
   if (parts.length !== 2) return json({ error: 'Choose a reflector and a module, like M17-M17 C.' }, 422)
   const [reflector, module] = parts.map((p) => p.toUpperCase()) as [string, string]
   if (!/^[A-Z]$/.test(module)) return json({ error: 'A module is one letter, A to Z. Check the module and try again.' }, 422)
-  if (variant === 'no-list') {
+  const { reflectors } = listed()
+  // Your own reflectors can be linked with no downloaded list.
+  if (variant === 'no-list' && reflectors.length === 0) {
     return json(
       { error: "The hotspot doesn't have its M17 reflector list yet. Wait a few minutes for it to download, then try again." },
       503,
     )
   }
-  if (!DEMO_M17_REFLECTORS.includes(reflector)) {
+  if (!reflectors.includes(reflector)) {
     return json({ error: `${reflector} isn't in the M17 reflector list. Choose a reflector from the list.` }, 422)
   }
   return { reflector, module }

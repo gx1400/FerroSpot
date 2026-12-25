@@ -3,12 +3,13 @@
 // every page form one draft (store.ts), checked by the hotspot as you type
 // and reviewed in the bar at the foot before it is applied. Loaded when
 // Settings is first opened (App.tsx).
-import { Suspense, useEffect, useMemo } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { lazyPage } from '../chunk.ts'
 import { useCurrentRadio } from '../currentRadio.ts'
 import Icon from '../icons.tsx'
 import { t } from '../i18n/index.ts'
 import Link from '../Link.tsx'
+import { setLeaveGuard } from '../location.ts'
 import ProblemText from '../ProblemText.tsx'
 import { LISTED_SETTINGS } from '../routes.ts'
 import { useStore } from '../store.ts'
@@ -17,11 +18,16 @@ import { configBase } from './api.ts'
 import { List, Section } from './Fields.tsx'
 import { byPath, diagnosticText, shownOn } from './model.ts'
 import { hiddenModes, MODE_NAMES, PAGE_WORDS, PAGES, pagePaths, pageShown, pageSpec, sectionMode, sectionShown, type Mode, type PageSpec } from './pages.ts'
+import LeaveDialog from './Leave.tsx'
 import ReviewBar from './Review.tsx'
 import { useLoginFocus } from './networkLogin.ts'
-import { editor, forgetDiscarded, isDirty, loadEditor, type Editor } from './store.ts'
-import { settingName } from './words.ts'
+import { discard, editor, forgetDiscarded, isDirty, isWorking, loadEditor, type Editor } from './store.ts'
+import { settingName, unsavedByPage } from './words.ts'
 import './settings.css'
+
+/** Whether `to` is a settings page (or the list): moving there keeps the
+ * draft in view, so it never asks. */
+const inSettings = (to: string) => /^\/settings(?:[/?#]|$)/.test(to)
 
 // Security (decision 53) saves on its own, outside the draft: its form is
 // loaded when first opened and drawn in the page's tile (#429).
@@ -174,6 +180,25 @@ export default function Settings({ page }: { page?: string }) {
   }, [dirty])
   // *Undo* for discarded changes lasts until Settings is left (#337).
   useEffect(() => forgetDiscarded, [])
+  // An in-app move out of Settings with unsaved changes asks first (#337):
+  // not between settings pages, nor while an apply runs or waits.
+  const working = isWorking(e)
+  const [leaving, setLeaving] = useState<{ go: () => void }>()
+  useEffect(() => {
+    if (!dirty || working) return
+    return setLeaveGuard((to, go) => {
+      if (inSettings(to)) return false
+      setLeaving({ go })
+      return true
+    })
+  }, [dirty, working])
+  const stay = useCallback(() => setLeaving(undefined), [])
+  const leaveNow = (drop: boolean) => {
+    setLeaving(undefined)
+    if (drop) discard()
+    leaving?.go()
+  }
+  const unsaved = useMemo(() => new Map(unsavedByPage(e).map((g) => [g.page, g.count])), [e])
   // Every settings page has words; a config editor page also has a spec.
   const words = page ? PAGE_WORDS[page] : undefined
   const loading = <p className="empty">{t('settings.load.loading')}</p>
@@ -186,17 +211,34 @@ export default function Settings({ page }: { page?: string }) {
           </h1>
         )}
         <ul>
-          {LISTED_SETTINGS.filter((p) => listed(p.page, page, e)).map((p) => (
-            <li key={p.page}>
-              <Link to={`/settings/${p.page}`} aria-current={p.page === page ? 'page' : undefined}>
-                <span>
-                  <strong>{t(PAGE_WORDS[p.page]!.title)}</strong>
-                  <span className="detail">{t(PAGE_WORDS[p.page]!.summary)}</span>
-                </span>
-                <Icon name="right" />
-              </Link>
-            </li>
-          ))}
+          {LISTED_SETTINGS.filter((p) => listed(p.page, page, e)).map((p) => {
+            const title = t(PAGE_WORDS[p.page]!.title)
+            const count = unsaved.get(p.page)
+            const changed = count ? t('settings.list.changed', { count }) : undefined
+            return (
+              <li key={p.page}>
+                <Link to={`/settings/${p.page}`} aria-current={p.page === page ? 'page' : undefined}>
+                  <span>
+                    <strong>
+                      {title}
+                      {changed && <span className="cfg-sep">{t('settings.list.changedSep')}</span>}
+                    </strong>
+                    {/* In place of the summary on a phone, a second line on
+                        desktop; the link reads "Modes, 2 unsaved changes". */}
+                    {changed ? (
+                      <>
+                        {' '}
+                        <span className="cfg-unsaved">{changed}</span>
+                      </>
+                    ) : (
+                      <span className="detail">{t(PAGE_WORDS[p.page]!.summary)}</span>
+                    )}
+                  </span>
+                  <Icon name="right" />
+                </Link>
+              </li>
+            )
+          })}
         </ul>
       </nav>
       {page && words ? (
@@ -225,6 +267,7 @@ export default function Settings({ page }: { page?: string }) {
       {/* The draft's bar shows with the pages that edit it, not beside
           Security's own Save or a page that isn't built. */}
       {(spec || !page) && <ReviewBar editor={e} />}
+      {leaving && <LeaveDialog editor={e} onStay={stay} onLeave={() => leaveNow(false)} onDiscard={() => leaveNow(true)} />}
     </div>
   )
 }

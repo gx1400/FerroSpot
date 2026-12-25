@@ -2,6 +2,7 @@
 //! the `DVRef` snapshot by `ferrospot --dstar-hosts <dir>`, which the
 //! `dstargateway` service runs before it starts the gateway.
 
+pub mod gatewaylog;
 pub mod remote;
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -29,33 +30,78 @@ const POLL: Duration = Duration::from_secs(5);
 /// Read `DStarGateway`'s links into the snapshot every [`POLL`] while
 /// D-Star is on in the applied config, so the dashboard and the link
 /// provider show links made from a radio too. `None` while off or when the
-/// gateway doesn't answer (it starts a few seconds after FerroSpot).
+/// gateway doesn't answer (it starts a few seconds after FerroSpot). Its
+/// log's new lines go into `dstar_gateway` at the same time (#634).
 pub fn spawn_poller(paths: crate::apply::Paths, feed: Arc<crate::feed::Feed>) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(POLL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut log = gatewaylog::Tail::new(Path::new(gatewaylog::LOG_DIR));
         loop {
             tick.tick().await;
-            let links = poll_once(&paths, remote_addr()).await;
+            let (links, gateway) =
+                poll_once(&paths, remote_addr(), &mut log, crate::gps::unix_ms()).await;
             feed.set_dstar_links(links);
+            feed.set_dstar_gateway(gateway);
         }
     });
 }
 
-/// One read: the links, or `None` (D-Star off, no config or password, no
-/// answer).
-async fn poll_once(paths: &crate::apply::Paths, addr: SocketAddr) -> Option<Vec<remote::Link>> {
-    let text = std::fs::read_to_string(&paths.config).ok()?;
-    let config = ferrospot_config::load_toml(&text).ok()?;
-    if !config.dstar.enabled {
-        return None;
-    }
+/// One poll while D-Star is on in the applied config: the links (`None`
+/// with no password or no answer) and what the log's new lines add up to.
+/// Both `None` while D-Star is off or there is no config.
+async fn poll_once(
+    paths: &crate::apply::Paths,
+    addr: SocketAddr,
+    log: &mut gatewaylog::Tail,
+    now_ms: u64,
+) -> (Option<Vec<remote::Link>>, Option<gatewaylog::GatewayStatus>) {
+    let Some(config) = std::fs::read_to_string(&paths.config)
+        .ok()
+        .and_then(|text| ferrospot_config::load_toml(&text).ok())
+        .filter(|c| c.dstar.enabled)
+    else {
+        return (None, None);
+    };
+    log.poll();
+    let gateway = Some(log.parser.status(now_ms));
+    (read_links(paths, &config, addr).await, gateway)
+}
+
+/// The config-status warning at `dstar.dplus` (#634): REF is on, and the
+/// gateway reported that it has no REF host at all, so every REF link fails.
+/// Unknown (D-Star off, no report yet) is no warning.
+#[must_use]
+pub fn ref_hosts_warning(
+    config: &ferrospot_config::Config,
+    gateway: Option<&gatewaylog::GatewayStatus>,
+) -> Option<ferrospot_config::ValidationError> {
+    let none =
+        config.dstar.enabled && config.dstar.dplus && gateway.and_then(|g| g.ref_hosts) == Some(0);
+    none.then(|| ferrospot_config::ValidationError {
+        path: "dstar.dplus".to_owned(),
+        list_line: None,
+        message: REF_HOSTS_WARNING.to_owned(),
+    })
+}
+
+/// The words of [`ref_hosts_warning`] (fs-ux's criteria on #634, line 17).
+pub const REF_HOSTS_WARNING: &str = "REF reflectors are on, but no REF host list is loaded, \
+    so links to REF reflectors will fail. Add DPlus_Hosts.txt to the custom host files, or \
+    turn dplus off.";
+
+/// The gateway's links, or `None` (no password, no answer).
+async fn read_links(
+    paths: &crate::apply::Paths,
+    config: &ferrospot_config::Config,
+    addr: SocketAddr,
+) -> Option<Vec<remote::Link>> {
     let password = std::fs::read_to_string(paths.dstar_remote_pass()).ok()?;
     let remote = remote::Remote {
         addr,
         password: password.trim().to_owned(),
     };
-    let rpt = crate::links::dstar_repeater(&config);
+    let rpt = crate::links::dstar_repeater(config);
     tokio::task::spawn_blocking(move || remote.status(&rpt).ok().map(|s| s.links))
         .await
         .ok()
@@ -130,17 +176,60 @@ mod tests {
         let full = include_str!("../../ferrospot-config/tests/fixtures/full.toml");
         std::fs::create_dir_all(t.paths.config.parent().unwrap()).unwrap();
         std::fs::write(&t.paths.config, full).unwrap();
-        assert_eq!(poll_once(&t.paths, fake.addr).await, None, "D-Star off");
+        let logdir = t.root.join("log");
+        std::fs::create_dir_all(&logdir).unwrap();
+        std::fs::write(
+            logdir.join("current"),
+            "[2026-12-22 19:29:28] [INFO   ] D-Plus reply is OKRO\n",
+        )
+        .unwrap();
+        let mut log = gatewaylog::Tail::new(&logdir);
+        let off = poll_once(&t.paths, fake.addr, &mut log, 0).await;
+        assert_eq!(off, (None, None), "D-Star off");
         std::fs::write(
             &t.paths.config,
             format!("{full}\n[dstar]\nenabled = true\n"),
         )
         .unwrap();
-        let links = poll_once(&t.paths, fake.addr).await.unwrap();
-        assert_eq!(links[0].reflector, "XRF757 C");
+        let (links, gateway) = poll_once(&t.paths, fake.addr, &mut log, 0).await;
+        assert_eq!(links.unwrap()[0].reflector, "XRF757 C");
+        assert_eq!(gateway.unwrap().dplus_reply.as_deref(), Some("OKRO"));
         assert_eq!(fake.seen.lock().unwrap()[0], b"GRPN0CALL B");
         std::fs::remove_file(t.paths.dstar_remote_pass()).unwrap();
-        assert_eq!(poll_once(&t.paths, fake.addr).await, None, "no password");
+        let (links, gateway) = poll_once(&t.paths, fake.addr, &mut log, 0).await;
+        assert_eq!(links, None, "no password");
+        assert!(gateway.is_some(), "the log is still read");
+    }
+
+    #[test]
+    fn the_ref_hosts_warning_needs_dplus_and_a_zero_count() {
+        let full = include_str!("../../ferrospot-config/tests/fixtures/full.toml");
+        let mut c = ferrospot_config::load_toml(full).unwrap();
+        let zero = gatewaylog::GatewayStatus {
+            ref_hosts: Some(0),
+            ..Default::default()
+        };
+        let one = gatewaylog::GatewayStatus {
+            ref_hosts: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(ref_hosts_warning(&c, Some(&zero)), None, "D-Star off");
+        c.dstar.enabled = true;
+        assert_eq!(ref_hosts_warning(&c, Some(&zero)), None, "dplus off");
+        c.dstar.dplus = true;
+        let w = ref_hosts_warning(&c, Some(&zero)).unwrap();
+        assert_eq!(
+            (w.path.as_str(), w.message.as_str()),
+            ("dstar.dplus", REF_HOSTS_WARNING)
+        );
+        assert_eq!(ref_hosts_warning(&c, Some(&one)), None, "hosts loaded");
+        let unknown = gatewaylog::GatewayStatus::default();
+        assert_eq!(
+            ref_hosts_warning(&c, Some(&unknown)),
+            None,
+            "not reported yet"
+        );
+        assert_eq!(ref_hosts_warning(&c, None), None);
     }
 
     #[test]

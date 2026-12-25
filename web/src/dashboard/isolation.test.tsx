@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ComponentType } from 'react'
 import App from '../App.tsx'
 import type { Call, Snapshot } from '../feed.ts'
+import { BATCH_MS } from '../stream.ts'
 
 const renders: Record<string, number> = {}
 
@@ -125,6 +126,27 @@ describe('per-card feed slices', () => {
   it('a new call re-renders the cards that show calls, not the others', () => {
     frame({ ...BASE, last_heard: [{ ...CALL, from: 'K0NEW', started: '2026-12-18T10:01:00Z' }, CALL] })
     expect(rendered()).toEqual(['now', 'activity', 'radio'])
+  })
+
+  it("D-Star link events reach the live Networks card (#634)", async () => {
+    // Through the stream, the store and the card's slice (events.ts
+    // FIELDS.link, fields.ts NETWORKS_FIELDS), not a snapshot handed in.
+    const link = async (data: unknown) => {
+      FakeEventSource.last?.emit('link', data)
+      await act(() => new Promise((r) => setTimeout(r, BATCH_MS * 2)))
+    }
+    frame({ ...BASE, modes: { 'D-Star': { enabled: true } } })
+    expect(screen.getByTestId('dstar-link')).toHaveTextContent('No report')
+    rendered()
+    await link({ dstar_links: [{ reflector: 'REF030 C', protocol: 'dplus', linked: true, outgoing: true }] })
+    expect(rendered()).toContain('networks')
+    expect(screen.getByTestId('dstar-link')).toHaveTextContent('Linked to REF030 C')
+    await link({ dstar_gateway: { ref_hosts: 12, dplus_reply: 'OKRO' } })
+    expect(rendered()).toEqual(['networks'])
+    expect(screen.getByTestId('dstar-ref-login-link')).toHaveTextContent('Read-only')
+    await link({ dstar_gateway: { ref_hosts: 12, dplus_reply: 'OKRW' } })
+    expect(rendered()).toEqual(['networks'])
+    expect(screen.queryByTestId('dstar-ref-login-link')).toBeNull()
   })
 
   it('a frame equal to the last one re-renders nothing', () => {

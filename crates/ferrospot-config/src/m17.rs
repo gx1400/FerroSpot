@@ -259,11 +259,18 @@ pub fn m17_gateway_ini(config: &Config, rt: &Runtime) -> Result<Option<String>, 
         .set("FrequencyCorr", radio.frequency_correction_hz)
         .set("Duplex", config.station.duplex);
     // `Name` empty runs RF only, with no network.
-    ini.section("Reflector")
+    let reflector = ini.section("Reflector");
+    reflector
         .set("Name", m17.reflector.as_deref().unwrap_or(""))
         .set("Module", m17.module.as_deref().unwrap_or(""))
         .set("AnnounceLinks", m17.announce_links)
         .set("HostFile", format!("{}/{M17_HOSTS_FILE}", rt.hostfiles_dir));
+    // Your own reflectors (#740), looked up before `HostFile`. Only named
+    // when the file is rendered: m17-gateway won't start without it.
+    if crate::own_hosts::m17_own_hosts_file(config).is_some() {
+        let own = crate::own_hosts::M17_OWN_HOSTS_FILE;
+        reflector.set("OverrideHostFile", format!("{}/{own}", rt.rendered_dir));
+    }
     // Standard error goes to the s6 log; status and log lines to MQTT.
     ini.section("Log").set("Level", "INFO");
     crate::render::m17_mqtt_section(&mut ini, config, rt);

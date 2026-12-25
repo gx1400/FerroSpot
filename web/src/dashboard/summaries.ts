@@ -4,6 +4,7 @@
 import type { Radio } from '../feed.ts'
 import { isDegraded, summaryStatus, type Status, type Tone } from '../status.ts'
 import type { ModeChip, NetworkRow } from './tiles.ts'
+import { dstarSummary } from '../dstarStatus.ts'
 
 export interface SummaryPill {
   /** Stable key and test id suffix. */
@@ -46,7 +47,11 @@ const withDetail = (s: Status) => (s.detail ? `${s.text}. ${s.detail}` : s.text)
 /** One pill per network: `BM`, `YSF US-KCWide`, and the state in words when
  * it needs a look (`BM Auth failed`). */
 export function networkPills(rows: readonly NetworkRow[]): SummaryPill[] {
-  return rows.map(({ id, label, status }) => {
+  // D-Star is one pill: its row's state, or its REF rows' trouble (#634).
+  const dstar = dstarSummary(rows)
+  const shown = rows.filter((r) => !r.id.startsWith('dstar-ref'))
+  return shown.map(({ id, label, status: own }) => {
+    const status = id === 'dstar' && dstar ? dstar : own
     let text = label.startsWith('DMR ') ? label.slice(4) : label
     const linked = /^Linked to (.+)$/.exec(status.text)
     if (status.tone === 'ok' && linked) text = `${text} ${linked[1]}`

@@ -1,0 +1,97 @@
+/* The M17 panel of the link control (#704, docs/ux.md → Link control). */
+.m17-control {
+  display: grid;
+  gap: var(--space-3);
+}
+
+/* Reflector, its count line, the matches, then Module: that is the tab
+ * order. Where both fields fit, Module sits beside Reflector. */
+.m17-fields {
+  display: grid;
+  gap: var(--space-2) var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 30rem) {
+  .m17-fields {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .m17-reflector {
+    grid-area: 1 / 1;
+  }
+
+  .m17-module {
+    grid-area: 1 / 2;
+  }
+
+  .m17-count,
+  .m17-results {
+    grid-column: 1 / -1;
+  }
+}
+
+.m17-field {
+  display: grid;
+  gap: var(--space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.m17-field input {
+  min-height: var(--target-touch);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+}
+
+.m17-field input:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.m17-module input {
+  width: 6rem;
+  text-transform: uppercase;
+}
+
+/* An invalid field: a thicker edge in the error tone, and the message. */
+.m17-field [aria-invalid='true'] {
+  border-color: var(--error-fg);
+  box-shadow: inset 0 0 0 1px var(--error-fg);
+}
+
+.m17-control .link-error {
+  margin: 0;
+  color: var(--error-fg);
+  font-size: var(--text-sm);
+}
+
+.m17-count,
+.m17-restarts {
+  margin: 0;
+}
+
+/* The address of a reflector only you have, shown after its name and tag
+ * (it comes before the tag in the text, as the name is said); a long
+ * hostname wraps inside the button, never past it. */
+.m17-address {
+  order: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.link-result[aria-pressed='true'] .m17-address {
+  color: inherit;
+}
+
+.m17-control .link-progress[data-phase='failed'] {
+  color: var(--error-fg);
+}

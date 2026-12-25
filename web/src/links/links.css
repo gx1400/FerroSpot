@@ -52,6 +52,25 @@
   font-weight: var(--weight-strong);
 }
 
+/* A text tag on a match (*Yours*, #740), in the look of the browse view's
+ * *Recent* tag (`browse-grid.css`). */
+.link-tag {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+/* On the chosen match (pressed, the accent fill) it takes the button's
+ * own text colour. */
+.link-result[aria-pressed='true'] .link-tag {
+  border-color: currentColor;
+  color: inherit;
+}
+
 .link-actions,
 .link-tg {
   display: flex;
@@ -107,6 +126,12 @@
 
 .link-parrot p {
   margin: 0 0 var(--space-1);
+}
+
+/* The parrot call's verdict (#447): the line that carries the weight; the
+ * live region stays in the page while empty, taking no room. */
+.link-parrot .parrot-verdict:empty {
+  margin: 0;
 }
 
 .link-unavailable,

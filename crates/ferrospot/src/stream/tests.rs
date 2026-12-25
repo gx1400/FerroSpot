@@ -856,6 +856,46 @@ async fn applies_and_config_changes_are_events() {
     assert_eq!(f.data["valid"], false);
 }
 
+/// The REF host warning (#634) comes from the gateway, not the file, so the
+/// config status goes out again when the count turns zero and back.
+#[tokio::test]
+async fn the_ref_host_warning_follows_the_gateway() {
+    use crate::dstar::gatewaylog::GatewayStatus;
+    let t = TempLayout::new("stream-ref-hosts");
+    std::fs::create_dir_all(t.paths.config.parent().unwrap()).unwrap();
+    let toml = format!("{EXAMPLE}\n[dstar]\nenabled = true\ndplus = true\n");
+    std::fs::write(&t.paths.config, toml).unwrap();
+    let st = state(&t);
+    let feed = Arc::clone(&st.feed);
+    let app = router(st);
+    let mut body = open(&app, get("/api/v1/stream?topics=config")).await;
+    next(&mut body).await.unwrap();
+    // Still valid: a warning, not a refusal.
+    let has_warning = |data: &serde_json::Value| {
+        data["valid"] == true
+            && data["warnings"].as_array().is_some_and(|w| {
+                w.iter().any(|w| {
+                    w["path"] == "dstar.dplus" && w["message"] == crate::dstar::REF_HOSTS_WARNING
+                })
+            })
+    };
+    let hosts = |n| {
+        Some(GatewayStatus {
+            ref_hosts: Some(n),
+            ..Default::default()
+        })
+    };
+    feed.set_dstar_gateway(hosts(0));
+    loop {
+        if has_warning(&until(&mut body, "config").await.data) {
+            break;
+        }
+    }
+    feed.set_dstar_gateway(hosts(2));
+    let f = until(&mut body, "config").await;
+    assert!(!has_warning(&f.data), "{:?}", f.data);
+}
+
 #[test]
 fn other_apply_failures_are_errors() {
     let t = TempLayout::new("stream-apply-err");

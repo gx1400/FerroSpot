@@ -11,7 +11,7 @@ use super::{
     GROUPS_FILE, META_FILE, Meta, Source, Timing, Updater, WEEK, backoff, clean_name, next_weekly,
     parse, read_groups, render,
 };
-use crate::dmrid::fetch::Timeouts;
+use crate::dmrid::fetch::{AddressPolicy, Timeouts};
 use crate::dmrid::tests::fetch_tests::{Reply, Server, ok, status};
 
 /// A fresh directory, removed on drop.
@@ -327,7 +327,23 @@ fn source(url: &str) -> Source {
         url: url.into(),
         callsign: "N0CALL".into(),
         needed: true,
+        addresses: AddressPolicy::Any,
     }
+}
+
+/// A source held to public addresses is never fetched from a local one
+/// (#741): the server here, on loopback, sees no request.
+#[tokio::test]
+async fn a_public_only_source_is_not_fetched_from_a_local_address() {
+    let server = Server::always(ok(&list(3), "\"v1\"")).await;
+    let src = Source {
+        addresses: AddressPolicy::PublicOnly,
+        ..source(&server.url("/tg"))
+    };
+    let rig = Rig::start(TempDir::new("public-only"), Some(src));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(server.count(), 0);
+    assert!(!rig.dir.0.join(GROUPS_FILE).exists());
 }
 
 struct Rig {

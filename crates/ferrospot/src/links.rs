@@ -24,7 +24,8 @@
 //!
 //! `GET` is open to anonymous viewers while the anonymous view is on (#509,
 //! decision 98): the answer holds the link state and what the hotspot could
-//! change, no addresses or secrets, so a viewer gets it whole. A change is
+//! change, no addresses or secrets. What would hold one is signed in only
+//! (`Context::viewer`: M17's own entries, #740). A change is
 //! signed in only (`auth::policy::ROUTES`; the `links:control` scope with API
 //! keys, #183), never the anonymous view. While a call is on air on the mode a
 //! live command is refused with `409` and `"confirm_required": true` unless
@@ -148,6 +149,9 @@ pub struct Context<'a> {
     pub profile: Option<&'a profile::Profile>,
     /// The `BrandMeister` API key check (decision 116), signed in only.
     pub api_key: Option<&'a crate::bm_api::Report>,
+    /// Whether an anonymous viewer asks (`GET` only, decision 98): what
+    /// holds an address, such as M17's own entries (#740), is then left out.
+    pub viewer: bool,
 }
 
 impl Context<'_> {
@@ -252,6 +256,7 @@ fn entry(
     s: &Snapshot,
     profile: Option<&profile::Profile>,
     api_key: Option<&crate::bm_api::Report>,
+    viewer: bool,
 ) -> Value {
     let caps = match loaded {
         None => Capabilities::unavailable(NO_CONFIG),
@@ -265,6 +270,7 @@ fn entry(
             paths,
             profile,
             api_key,
+            viewer,
         }),
     };
     json!({
@@ -327,6 +333,7 @@ async fn list(
                 &snapshot,
                 profile.as_ref(),
                 api_key.as_ref(),
+                viewer,
             )
         })
         .collect();
@@ -368,6 +375,7 @@ pub(crate) async fn run(
         paths: &state.paths,
         profile: None,
         api_key: None,
+        viewer: false,
     };
     if !provider.enabled(&config) {
         return refuse(

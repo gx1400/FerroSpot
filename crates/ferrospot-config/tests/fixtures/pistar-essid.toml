@@ -1,6 +1,6 @@
 # A config carried over from Pi-Star (#490): Pi-Star's General ID held the
 # BrandMeister login ID, a 7-digit DMR ID plus the hotspot suffix 03. That
-# is never a station ID, so FerroSpot refuses it and says how to split it.
+# is never a station ID, so FerroSpot offers to split it.
 
 [station]
 callsign = "N0CALL"

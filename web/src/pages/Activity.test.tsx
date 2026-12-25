@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeEventSource, makeCall, sendCalls, sendHistory } from '../activity/test-feed.ts'
 import App from '../App.tsx'
+import { resetAuth } from '../auth/session.ts'
 import type { Call } from '../feed.ts'
 import { replace } from '../location.ts'
 import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
@@ -477,5 +478,62 @@ describe('call detail sheet: only what was measured (#178)', () => {
     fireEvent.click(within(screen.getByTestId('call-sheet')).getByRole('button', { name: 'Close' }))
     fireEvent.click(rows()[2]!)
     expect(terms()).toEqual(['Callsign', 'Target', 'Source', 'Started', 'Duration'])
+  })
+
+  describe("a parrot call's BER verdict (#447)", () => {
+    const station = {
+      dmr_id: 1234567,
+      modem: 'serial',
+      dmr: { color_code: 1, slots: [1, 2], networks: [], parrot: [{ slot: 2, private_call: 9990, network: 'BM' }] },
+    }
+    const open = (calls: Call[]) => {
+      render(<Activity />)
+      FakeEventSource.last!.emit('open')
+      FakeEventSource.last!.emit('snapshot', { status: { connected: true, services: {}, station, last_heard: calls } })
+    }
+    const berRow = () => [...screen.getByTestId('call-sheet').querySelectorAll('.status-row')].find((r) => r.textContent?.startsWith('BER'))!
+
+    afterEach(() => resetAuth())
+
+    it('judges an RF call to the parrot, and only that', () => {
+      open([makeCall(10, { from: 'RF1', to: '9990', ber_pct: 1.4 }), makeCall(20, { from: 'RF2', to: 'TG 91', ber_pct: 1.4 })])
+      fireEvent.click(rows()[0]!)
+      expect(berRow()).toHaveTextContent('BER1.4 % Usable: aim for under 1 %')
+      expect(berRow().querySelector('[data-tone="warn"] svg')).toHaveAttribute('aria-hidden', 'true')
+      fireEvent.click(within(screen.getByTestId('call-sheet')).getByRole('button', { name: 'Close' }))
+      fireEvent.click(rows()[1]!)
+      expect(berRow()).toHaveTextContent(/^BER1\.4 %$/)
+    })
+
+    it('says Good, and no verdict for a call under a second', () => {
+      // Kerchunks listed, so the short call has a row to open.
+      act(() => displayPref.set({ ...DISPLAY_DEFAULTS, kerchunkS: 0 }))
+      open([makeCall(10, { from: 'RF1', to: '9990', ber_pct: 0.2 }), makeCall(20, { from: 'RF2', to: '9990', ber_pct: 6, duration_s: 0.4 })])
+      fireEvent.click(rows()[0]!)
+      expect(berRow()).toHaveTextContent('Good: under 1 %')
+      fireEvent.click(within(screen.getByTestId('call-sheet')).getByRole('button', { name: 'Close' }))
+      fireEvent.click(rows()[1]!)
+      expect(berRow()).toHaveTextContent(/^BER6\.0 %$/)
+    })
+
+    it('links a poor one to the calibration for someone signed in, closing the sheet', () => {
+      resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
+      open([makeCall(10, { from: 'RF1', to: '9990', ber_pct: 3.5 })])
+      fireEvent.click(rows()[0]!)
+      expect(berRow()).toHaveTextContent('3.5 % Poor: aim for under 1 %')
+      const fix = within(screen.getByTestId('call-sheet')).getByRole('link', { name: "Check the radio's calibration" })
+      expect(fix).toHaveAttribute('href', '/settings/radio?section=calibration')
+      fireEvent.click(fix)
+      expect(screen.queryByTestId('call-sheet')).toBeNull()
+      expect(window.location.pathname).toBe('/settings/radio')
+    })
+
+    it('shows a viewer a poor one without the link', () => {
+      resetAuth({ status: 'viewer' })
+      open([makeCall(10, { from: 'RF1', to: '9990', ber_pct: 3.5 })])
+      fireEvent.click(rows()[0]!)
+      expect(berRow()).toHaveTextContent('Poor')
+      expect(screen.queryByTestId('ber-fix')).toBeNull()
+    })
   })
 })

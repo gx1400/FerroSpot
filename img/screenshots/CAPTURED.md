@@ -1,5 +1,115 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #740 part C (the *Yours* tag in the M17 picker) on 2026-12-25 from
+`vite build --mode demo` of the branch on `main` @ `68305ba8`, same set-up as
+the entries below (Playwright 1.66, Chromium, reduced motion, 2× pixels, clock
+2026-12-19 12:02:30Z, light). New: `links-browse-yours-desktop` (1280×800) and
+`links-browse-yours-mobile` (390×844): `?demo-m17`, signed in, with two made-up
+entries of its own saved through the demo's config API (`M17-ABC`, which only
+the entries have, and `M17-USA`, which replaces a downloaded one), `m17-` typed
+in *Find an M17 reflector*. `links-not-listed-add-own-mobile` (390×844): the
+same hotspot, `m17-sec` typed and Enter pressed. axe (WCAG 2.x A/AA plus
+`target-size`) found nothing in the M17 tile in these states or with a match
+of yours chosen, light or dark. No other screenshot was retaken: no other
+state of the panel changes.
+
+Taken for #740 part B3 (the box's lines in *Review changes*) on 2026-12-25
+from `vite build --mode demo` of the branch on `main` @ `2dea2150`, same
+set-up as the entries below (Playwright 1.66, Chromium, reduced motion, 2×
+pixels, clock 2026-12-19 12:02:30Z). New: `settings-review-hostfiles-desktop`
+(1280×800, light). The demo's saved config was changed through its config API
+to a hotspot that runs M17 (`[modem] kind = "sx1255"`, `[m17] enabled = true`)
+with two made-up entries of its own, so the sheet shows what such a hotspot
+says: one line removed, a note and a line added, and *M17 goes off the air for
+a few seconds while m17-gateway restarts.* axe (WCAG 2.x A/AA plus
+`target-size`) found nothing on the page with the sheet open, light or dark.
+No other screenshot was retaken: the sheet's other rows keep their markup and
+styles.
+
+Taken for #634 part B (D-Star on the Networks card and the status bar, fs-ux's
+UI criteria line 25) on 2026-12-25 from `vite build --mode demo` of the branch
+on `main` @ `6b589449`, Playwright 1.66 (Chromium, the pinned image), reduced
+motion, signed in, 2× pixels, clock 2026-12-24 19:31:00Z (UTC). The demo has
+D-Star off, so each state was put into the demo's snapshot in the tab (D-Star
+on, `dstar_links` and `dstar_gateway`, the last attempt at 19:29:00Z, and for
+the Config row the server's `dstar.dplus` warning). New, the Networks card
+alone: `dashboard-card-networks-dstar-linked-desktop-light` (*Linked to REF030
+C* / *Over DPlus*), `-refused-desktop-dark` and `-refused-mobile-light` (*Link
+refused* and the *D-Star REF login* · *Read-only* row; 360×780),
+`-unreachable-mobile-dark` and `-no-ref-hosts-desktop-light` (*Not linked*
+and *D-Star REF hosts* · *No host list*); desktop 1280×800.
+`dashboard-health-config-dplus-desktop-light`: System health with the Config
+row's *Needs attention*. `statusbar-dstar-refused-mobile-light`: 360×780, the
+bar's *1 problem* and the status sheet listing *D-Star · Link refused*. No
+existing image changes: no demo state has D-Star on. axe (WCAG 2.x A/AA plus
+`target-size`) found nothing in the card, the health card or the sheet.
+
+Taken for #740 part B2a (the *Your own entries* box in the *M17 reflectors*
+row) on 2026-12-24 from `vite build --mode demo` of the branch on `main` @
+`f29b5d0c`, same set-up as the entries below (Playwright 1.66, Chromium,
+reduced motion, 2× pixels, clock 2026-12-19 12:02:30Z). The demo's saved
+config was given two made-up M17 entries through its config API; it checks
+no line of the box, so for the error shots the check was answered in the test
+with a 422 carrying `list_line`, as the hotspot does (#749). Retaken at
+1280×800: `settings-hostfiles-desktop`, `-dark-desktop` (*2 of your own*).
+New: `settings-hostfiles-own-desktop`, `-own-dark-desktop` (the row open),
+`-own-errors-desktop` (three bad lines), `-own-tip-desktop` (the (i) open),
+`-own-errors-mobile` (390×844, touch) and `-own-short-844x390` (touch: six
+lines in a box 4 lines tall, the focus on its error). Retaken as before,
+because the M17 row now has a header button: `settings-hostfiles-open-desktop`,
+`-tip-desktop`, `-mistake-desktop`, `-mobile`, `-open-mobile`. axe (WCAG 2.x
+A/AA plus `target-size`) found nothing in any of these states, light or dark.
+
+Taken for #740 part B1, review round 1 of PR #750 (a mistake in a closed row
+is named on its header) on 2026-12-24 from `vite build --mode demo` of the
+branch, same set-up as the entry below (Playwright 1.66, Chromium,
+`--disable-dev-shm-usage`, reduced motion, 2× pixels, clock 2026-12-19
+12:02:30Z). New: `settings-hostfiles-mistake-desktop` (1280×800, light: the
+*Talkgroup names* row closed by hand with a download address the hotspot
+refuses, its header saying *1 unsaved change* and *1 mistake*, the review bar
+*1 mistake to fix before applying*). The demo answers in the tab and checks
+no download address, so for this shot the check was answered in the test
+with a 422 naming `hostfiles.talkgroups.url`, as the hotspot does. Retaken:
+`settings-hostfiles-mobile` and `settings-hostfiles-open-mobile` (390×844: a
+row with nothing to open is no longer 44 px tall). axe (WCAG 2.x A/AA plus
+`target-size`) found nothing with the marker showing (light, dark and at
+390 px) or in the two phone views.
+
+Taken for #740 part B1 (Settings → Host files as rows, fs-ux's UI criteria
+section A) on 2026-12-24 from `vite build --mode demo` of the branch on `main`
+@ `211857f5`, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, signed in, Help text at its
+default (Brief), 2× pixels, clock 2026-12-19 12:02:30Z. Retaken at 1280×800,
+light: `settings-hostfiles-desktop` (every row closed) and
+`settings-hostfiles-tip-desktop` (the *Talkgroup names* row open, its (i)
+focused and open). New: `settings-hostfiles-dark-desktop` (closed, dark),
+`settings-hostfiles-open-desktop` (*Talkgroup names* open),
+`settings-hostfiles-mobile` (390×844, closed) and
+`settings-hostfiles-open-mobile` (*DMR IDs* open). No row shows *2 of your
+own* yet: that text comes with the box in the next part. axe (WCAG 2.x A/AA
+plus `target-size`) found nothing with the rows closed or one open, light and
+dark.
+
+Added for #447 (the parrot call's BER verdict, fs-ux's UI criteria) on
+2026-12-23 from `vite build --mode demo` of the branch on `main` @
+`f303d74b`, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, 2× pixels, clock 2026-12-19
+12:02:30Z, the new `?demo-parrot=` switch: `networks-parrot-good-desktop-light`
+(1280 px, stretched to the page's height like `networks-desktop`: *Good: 0.4 %*,
+the echo back), `networks-parrot-poor-desktop-dark` (1280×800, signed in:
+*Poor: 4.2 %* and *Check the radio's calibration*),
+`networks-parrot-usable-mobile-light` (390×844 touch: *Usable: 1.8 %*,
+*Waiting for the echo.*), `networks-parrot-poor-viewer-mobile-dark` (390×844,
+`&demo-viewer`: no link), `activity-sheet-parrot-usable-mobile-dark` (390×844,
+the parrot call's sheet: *1.8 %* and *Usable: aim for under 1 %*) and
+`networks-parrot-poor-desktop-light-de` (1280×800, language German: *4,2 %*;
+the catalogue has no German strings yet, so the words stay English). The
+Networks page without a parrot call is byte for byte the same as `main`'s, so
+`networks-*` aren't retaken. axe (WCAG 2.x A/AA plus `target-size`) found
+nothing in the six shots; at 360 px with the parrot section centred it flags
+the YSF *How this works* summary sitting under the sticky status bar, which
+`main` flags the same way when scrolled there (axe's sticky-layer quirk).
+
 Taken for #615 (Host files → Talkgroup names, fs-ux's UI criteria lines 13
 and 14) on 2026-12-24 from `vite build --mode demo` of the branch on `main` @
 `3930997f`, Playwright 1.66 (Chromium, the pinned image,
@@ -11,6 +121,17 @@ demo notice and sidebar). New: `settings-hostfiles-tip-desktop` (that (i)
 focused, opened with Space after Enter and Esc, focus ring on it). axe (WCAG
 2.x A/AA plus `target-size`) found nothing with the tip closed (light) or open
 (light and dark).
+
+Added for #36 (the simple view, `/simple`) on 2026-12-23 from `vite build
+--mode demo` of the branch on `main` @ `5a428ccb`, Playwright 1.66 (Chromium,
+the pinned image), reduced motion, 1× pixels (each at the screen's own CSS
+size), touch, the demo notice dismissed, clock pinned in the demo's loop:
+`simple-active-800x480-dark` and `simple-active-1280x720-light` (12:03:07Z,
+N0CALL on RF), `simple-active-mobile-light` (390×844, the same call),
+`simple-network-1920x1080-dark` (12:03:24Z, K0DEMO from the network) and
+`simple-idle-800x480-light` (12:02:45Z, nobody on air). axe (WCAG 2.x A/AA
+plus best practice) found nothing on any of them, nor at 480×800, 320×740,
+1024×600 and 2560×1080.
 
 Taken for #130 part 2 (the phone tab bar's marker and the pressed states,
 fs-ux's UI criteria lines 32 to 38) on 2026-12-23 from `vite build --mode demo`
@@ -24,6 +145,24 @@ which show the bar on the Activity tab. The other phone shots still show the
 tab bar without the bar; the dashboard ones are retaken with the page nav
 (criteria lines 21 to 31). axe (WCAG 2.x A/AA plus `target-size`, both themes)
 found nothing on the phone Activity page.
+
+Taken for #337 part 2 (leaving Settings with unsaved changes, fs-ux's UI
+criteria lines 16 to 21) on 2026-12-24 from `vite build --mode demo` of the
+branch on `main` @ `96394962`, Playwright 1.66 (Chromium, the pinned image),
+reduced motion, 2× pixels, clock 2026-12-19 12:02:30Z (nobody on air), with
+changes on two pages (callsign and location on Station, colour code on Modes).
+New: `settings-leave-desktop` (1280×800, light, *Dashboard* clicked) and
+`settings-leave-mobile` (360×740, light, touch, *Activity* clicked): the
+*Unsaved changes* dialog, focus on *Stay and review*;
+`settings-list-unsaved-mobile-dark` (360×740, the list, *2 unsaved changes* and
+*1 unsaved change*) and `settings-list-unsaved-desktop-light` (1280×800, on
+Modes). Every desktop shot with a draft was taken from `main`'s build and from
+the branch's with the same scripts (#337 part 1's, #570's, #622 part 2's,
+#348's), and only those that differ were kept, because the list now marks the
+changed page: `settings-changed-desktop`, `settings-review-desktop`,
+`settings-bar-no-modes-desktop`, `settings-radio-standard-desktop` and
+`settings-radio-band-error-dark-desktop`. axe (WCAG 2.x A/AA plus
+`target-size`) found nothing on the dialog and the marked list in either theme.
 
 New for #337 part 1b (Discard with Undo, UI criteria lines 12 and 13) on
 2026-12-23, same setup as part 1a below: `settings-discarded-mobile` (360×740,
@@ -978,3 +1117,39 @@ build of this branch, Playwright 1.66 (Chromium, the pinned image,
 height: `system-desktop`, `system-mobile` (dark) and their `-light`. System
 now ends with the *Station setup* card (*Run setup again*); the demo banner
 is main's shorter one.
+
+Re-taken for #738 part A on 2026-12-24: demo build of this branch,
+Playwright 1.66 (Chromium, the pinned image, `--disable-dev-shm-usage`),
+reduced motion, signed in, clock 12:02:30Z. The modem type reads *MMDVM
+modem (GPIO hat or USB)* and the port's help *Usually /dev/ttyAMA0 for a
+GPIO hat, or /dev/serial/by-id/… for USB.*, with an (i) on *Port*:
+`station-setup-modem-desktop-{light,dark}` (1280×800 at 2×, from
+`/setup?again`, then *Next*), `station-setup-modem-mobile-{light,dark}`
+(Pixel 7, scrolled to the modem type), `settings-radio-desktop`,
+`settings-radio-mobile` (390×844 touch at 2×). New:
+`settings-radio-port-tip-mobile-light` (390×844), the port's (i) tapped open.
+
+Added for #704 part B (the M17 panel of the link control) on 2026-12-24:
+demo build of this branch, Playwright 1.66 (Chromium, the pinned image,
+`--disable-dev-shm-usage`), reduced motion, `/networks?demo-m17`, signed in
+unless said, times in UTC; `-mobile-` is the Pixel 7, `-desktop-` 1280×800
+at 2×. Clock 12:00:34Z (34 s into the M17 loop, idle):
+`networks-m17-signed-in-mobile-light` and `-desktop-dark` (linked to
+M17-DEMO C, empty search, module *C*, the restart line, *Link* and
+*Unlink*), `networks-m17-match-mobile-light` (*m17* typed, M17-XOR chosen,
+module *A*, *Link to M17-XOR A*), `networks-m17-invalid-mobile-light`
+(module *7*, Enter), `networks-m17-failed-desktop-light`
+(`?demo-m17=failed`), `networks-m17-no-list-mobile-light`
+(`?demo-m17=no-list`), `networks-m17-signed-out-mobile-light`
+(`?demo-m17&demo-viewer`). Clock 12:01:50Z (idle, nothing held):
+`networks-m17-linking-mobile-dark` (right after *Link to M17-XOR A*) and
+`networks-m17-linked-mobile-light` (4 s later). Clock 12:00:50Z (a network
+call on air): `networks-m17-waiting-call-mobile-light`.
+`networks-m17-320-200pct` is 320×740 at 2× with the root text at 200 %, the
+whole page: the panel's fields and buttons stack and nothing in it runs
+past the edge; the status bar and the tab bar do at that size, and the
+row's pill above the panel is squeezed, both as on `main` (#523, #755).
+`dashboard-m17-networks-mobile-{light,dark}`
+were retaken the same way at 12:00:34Z: the M17 section now has the panel
+under its row. Screenshots 10 and 11 of the issue's list (the status bar
+sheet and the dashboard's *Change reflector*) come with part C.

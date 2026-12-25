@@ -1,7 +1,7 @@
 // The M17 link control's rules (#704, UI criteria lines 5, 10, 11 and 19).
 import { describe, expect, it } from 'vitest'
 import type { M17GatewayLink } from '../feed.ts'
-import { alreadyLinked, checkTarget, isModule, linkedTo, listedReflector, matchReflectors, notLinked, splitTarget } from './m17.ts'
+import { alreadyLinked, checkTarget, failedFor, isModule, linkedTo, listedReflector, M17_MAX_RESULTS, matchReflectors, notLinked, ownEntry, splitTarget } from './m17.ts'
 
 const LIST = ['M17-DEMO', 'M17-M17', 'M17-XOR', 'M17-USA', 'XLX-M17']
 
@@ -32,6 +32,22 @@ describe('matches', () => {
     expect(matchReflectors(LIST, 'M17', 2)).toEqual({ shown: ['M17-DEMO', 'M17-M17'], total: 5 })
     const many = Array.from({ length: 20 }, (_, i) => `M17-${String(i).padStart(3, '0')}`)
     expect(matchReflectors(many, 'm17-')).toMatchObject({ total: 20, shown: { length: 8 } })
+  })
+
+  it('finds one of yours by its address too, in list order with the rest (#740)', () => {
+    const own = [
+      { name: 'M17-USA', address: 'm17.example.org', replaces: true },
+      { name: 'XLX-M17', address: '192.0.2.44', replaces: false },
+    ]
+    const match = (q: string) => matchReflectors(LIST, q, M17_MAX_RESULTS, own)
+    expect(match('example.ORG')).toEqual({ shown: ['M17-USA'], total: 1 })
+    expect(match('192.0.2')).toEqual({ shown: ['XLX-M17'], total: 1 })
+    // A name match stays where the list has it: yours aren't put first.
+    expect(match('m17')).toEqual(matchReflectors(LIST, 'm17'))
+    // A name that starts with the text and an address that holds it: once.
+    expect(match('m17-')).toEqual({ shown: ['M17-DEMO', 'M17-M17', 'M17-XOR', 'M17-USA'], total: 4 })
+    expect(ownEntry(own, 'M17-USA')?.address).toBe('m17.example.org')
+    expect(ownEntry(own, 'M17-DEMO')).toBeUndefined()
   })
 
   it('lists nothing for no text or no match', () => {
@@ -82,6 +98,23 @@ describe('what the stream says afterwards', () => {
     expect(linkedTo(link({ reflector: 'M17-M17' }), 'M17-XOR', 'A')).toBe(false)
     expect(linkedTo(link({ reflector: undefined, module: undefined }), 'M17-XOR', 'A')).toBe(false)
     expect(linkedTo(undefined, 'M17-XOR', 'A')).toBe(false)
+  })
+
+  it('failed only for this reflector and module, after the report from before', () => {
+    const before = '2026-12-23T19:00:00Z'
+    const failed = (over: Partial<M17GatewayLink>) => link({ action: 'failed', reason: 'rejected', ...over })
+    expect(failedFor(failed({}), 'm17-xor', 'a', before)).toBe(true)
+    // The same report as before the request: a resend to a failed link.
+    expect(failedFor(failed({ since: before }), 'M17-XOR', 'A', before)).toBe(false)
+    // The old link failing again meanwhile.
+    expect(failedFor(failed({ reflector: 'M17-DEMO', module: 'C' }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(failed({ module: 'C' }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(failed({ module: undefined }), 'M17-XOR', 'A', before)).toBe(false)
+    // No reflector named: only `since` tells.
+    expect(failedFor(failed({ reflector: undefined, module: undefined }), 'M17-XOR', 'A', before)).toBe(true)
+    expect(failedFor(failed({ reflector: undefined, since: before }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(link({}), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(undefined, 'M17-XOR', 'A', undefined)).toBe(false)
   })
 
   it('is not linked without a report or once unlinked', () => {

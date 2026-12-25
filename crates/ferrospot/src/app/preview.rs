@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::State as AxState;
+use axum::extract::{RawQuery, State as AxState};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
@@ -24,10 +24,17 @@ use crate::apply::preview::{self, Preview, PreviewError};
 
 pub(super) const PATH: &str = "/api/v1/config/preview";
 
-pub(super) async fn config_preview(AxState(state): AxState<Arc<State>>, body: Bytes) -> Response {
+pub(super) async fn config_preview(
+    AxState(state): AxState<Arc<State>>,
+    RawQuery(query): RawQuery,
+    body: Bytes,
+) -> Response {
     if std::str::from_utf8(&body).is_err() {
         return (StatusCode::BAD_REQUEST, "body must be UTF-8 TOML").into_response();
     }
+    // `?fix=dmr_id` previews the DMR ID fix a refused answer offered (#490).
+    let body = super::confirmed_fix(query.as_deref(), body);
+    let sent = body.clone();
     // Read the files as no apply is half-way through writing them.
     let _guard = state.apply_lock.lock().await;
     let st = Arc::clone(&state);
@@ -36,9 +43,10 @@ pub(super) async fn config_preview(AxState(state): AxState<Arc<State>>, body: By
         preview::preview(text, &st.paths)
     })
     .await;
-    respond(result, |restarts| {
+    let response = respond(result, |restarts| {
         crate::apply::idle::affected(state.feed.busy_modes(state.idle.hang), restarts)
-    })
+    });
+    super::with_fix_proposal(response, &sent).await
 }
 
 /// The answer for a finished preview task; a panic in it (`Err`) is a 500.

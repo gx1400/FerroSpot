@@ -1,6 +1,7 @@
 // Link control (#241, decision 77, docs/ux.md → Link control): link and
 // unlink a YSF reflector or FCS room, switch or clear a DMR talkgroup per
-// slot, and the parrot test, for one mode. The same control sits on the
+// slot, link and unlink an M17 reflector module (#704, `M17Control.tsx`),
+// and the parrot test, for one mode. The same control sits on the
 // Networks page, in the Networks card's sheet and in the mode pills' sheets.
 // It shows only what the hotspot's provider says it can do
 // (`GET /api/v1/links`), asks before cutting off a call on air (the server's
@@ -19,8 +20,13 @@ import HelpDetails from '../HelpDetails.tsx'
 import { useClock } from '../prefs/display.ts'
 import ProblemText from '../ProblemText.tsx'
 import { filterEntries, loadReflectors, type Entry, type Reflectors } from '../settings/ysf/reflectors.ts'
+import { MIN_PARROT_CALL_S } from '../dashboard/parrotReply.ts'
+import { fixed } from '../format.ts'
 import { postLink, type LinkRequest, type Provider, type StaticTalkgroup } from './api.ts'
+import { berResult, parrotWords } from './berWords.ts'
+import CalibrationLink, { Verdict } from './CalibrationLink.tsx'
 import './links.css'
+import M17Control from './M17Control.tsx'
 import { refreshLinks, useProvider } from './store.ts'
 
 /** Most matches listed under the search field: typing more narrows them. */
@@ -132,12 +138,13 @@ function SignInToChange({ mode }: { mode: string }) {
   )
 }
 
-/** Link control for `mode` (`ysf`, `dmr`). A viewer sees the link state, with
+/** Link control for `mode` (`ysf`, `dmr`, `m17`). A viewer sees the link state, with
  * a sign-in line where the controls would be (#509, decision 98). `inTile`:
  * under the Networks page's network row, whose pill already says what YSF
  * is linked to, so the control doesn't say it again (#415, decision 103);
- * the *Change reflector* sheet has no row and keeps the line. */
-export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'dmr'; inTile?: boolean }) {
+ * the *Change reflector* sheet has no row and keeps the line. M17's state
+ * is its row's alone, so its panel is the same in and out of a tile. */
+export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'dmr' | 'm17'; inTile?: boolean }) {
   const signedIn = useSignedIn()
   const { provider, error } = useProvider(mode)
   if (!provider) {
@@ -151,7 +158,17 @@ export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'd
   }
   return (
     <div className="link-control" data-mode={mode} data-testid={`link-control-${mode}`}>
-      {mode === 'ysf' ? <YsfControl provider={provider} signedIn={signedIn} inTile={inTile} /> : <DmrControl provider={provider} signedIn={signedIn} />}
+      {mode === 'ysf' ? (
+        <YsfControl provider={provider} signedIn={signedIn} inTile={inTile} />
+      ) : mode === 'dmr' ? (
+        <DmrControl provider={provider} signedIn={signedIn} />
+      ) : provider.how === 'unavailable' ? (
+        <Unavailable provider={provider} />
+      ) : signedIn ? (
+        <M17Control provider={provider} />
+      ) : (
+        <SignInToChange mode="m17" />
+      )}
     </div>
   )
 }
@@ -413,16 +430,40 @@ function parrotCalls(calls: readonly Call[] | undefined, id: number): { sent?: C
   return { sent, echo }
 }
 
+/** What the newest parrot call says (#447): nothing while it is on air, too
+ * short to judge, or a verdict on its BER (when measured) with the figures
+ * that were measured. The echo's figures are a network measurement: they
+ * get no verdict. */
+function parrotOutcome(calls: readonly Call[] | undefined, id: number) {
+  const { sent, echo } = parrotCalls(calls, id)
+  if (!sent || sent.state === 'start') return undefined
+  if (sent.duration_s !== undefined && sent.duration_s < MIN_PARROT_CALL_S) return { short: true as const }
+  const figures: string[] = []
+  if (sent.rssi_dbm !== undefined) figures.push(`${fixed(sent.rssi_dbm, 0).replace('-', '\u2212')} dBm`)
+  if (!echo) figures.push(t('links.dmr.parrotWaiting'))
+  else if (echo.loss_pct !== undefined) figures.push(t('links.dmr.parrotEchoLoss', { loss: fixed(echo.loss_pct, 0) }))
+  return { short: false as const, result: sent.ber_pct === undefined ? undefined : berResult(sent.ber_pct), figures }
+}
+
+/** The verdict first, in the section's polite live region: it changes once
+ * per call (empty while on air, then the verdict), so it is announced once,
+ * not on every frame. Then the fix for a poor one, then the figures. */
 function ParrotResult({ id }: { id: number }) {
   const calls = useFeedSlice(FEED).snapshot?.last_heard
-  const { sent, echo } = parrotCalls(calls, id)
-  if (!sent) return null
-  const num = (v: number | undefined, digits: number) => (v === undefined ? t('links.dmr.unknown') : v.toFixed(digits))
+  const outcome = parrotOutcome(calls, id)
+  const result = outcome && !outcome.short ? outcome.result : undefined
   return (
-    <p className="detail" data-testid="parrot-result">
-      {t('links.dmr.parrotSent', { ber: num(sent.ber_pct, 1), rssi: num(sent.rssi_dbm, 0) })}{' '}
-      {echo ? t('links.dmr.parrotEcho', { loss: num(echo.loss_pct, 0), ber: num(echo.ber_pct, 1) }) : t('links.dmr.parrotWaiting')}
-    </p>
+    <>
+      <p className="parrot-verdict" role="status" data-testid="parrot-verdict">
+        {outcome?.short ? t('links.dmr.berTooShort') : result && <Verdict verdict={result.verdict} text={parrotWords(result.verdict, result.ber)} />}
+      </p>
+      {result?.verdict === 'poor' && <CalibrationLink />}
+      {outcome && !outcome.short && outcome.figures.length > 0 && (
+        <p className="detail" data-testid="parrot-result">
+          {outcome.figures.join(' · ')}
+        </p>
+      )}
+    </>
   )
 }
 

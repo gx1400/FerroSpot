@@ -17,11 +17,6 @@ export default function Placeholder({ route }: { route: Route }) {
           <Link to="/system/logs">{t('logs.open')}</Link>
         </p>
       )}
-      {route.kiosk && (
-        <p>
-          <Link to="/">Back to the dashboard</Link>
-        </p>
-      )}
     </section>
   )
 }

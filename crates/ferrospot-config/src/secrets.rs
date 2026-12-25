@@ -464,6 +464,7 @@ impl Restorer {
             }
             None => self.errors.push(ValidationError {
                 path: path.to_owned(),
+                list_line: None,
                 message: format!(
                     "\"{PLACEHOLDER}\" keeps the stored value, but there is none here (a new \
                      entry, its name, address or host changed, or for an API key \
@@ -496,6 +497,7 @@ impl Restorer {
         for key in missing {
             self.errors.push(ValidationError {
                 path: path.to_owned(),
+                list_line: None,
                 message: format!(
                     "`{key}={HIDDEN}` keeps the stored value, but this network has none stored \
                      (a new network, or its name or address changed): enter it, or leave the item \

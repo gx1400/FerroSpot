@@ -111,6 +111,11 @@ services:
       # log timestamps stay UTC. Or set TZ (e.g. America/Chicago) under
       # `environment:` instead.
       - /etc/localtime:/etc/localtime:ro
+      # SX1255 shield with an ID EEPROM: the board's name for the Radio card
+      # (#751), optional. Containers mask /sys/firmware, where /proc/device-tree
+      # points. It shows the whole device tree (serial number, kernel command
+      # line), read-only: docs/host-prep.md, SX1255 step 6.
+      # - /proc/device-tree:/run/device-tree:ro
       # Your certificate and key for HTTPS (README "HTTPS"), readable by uid 1000.
       # - ./certs:/certs:ro
     security_opt:

@@ -5,7 +5,7 @@ import ToneIcon from '../ToneIcon.tsx'
 export interface StatusChipProps {
   tone: Tone
   /** Always shown: the state is in words, the colour and icon only repeat it. */
-  text: string
+  text: ReactNode
   /** Replaces the tone's icon, e.g. a pulsing dot for a live call. Decorative. */
   icon?: ReactNode
   testId?: string

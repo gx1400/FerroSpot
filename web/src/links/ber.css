@@ -1,0 +1,44 @@
+/* A parrot call's BER verdict (#447, docs/ux.md → Link control), in link
+ * control and the call sheet: the word and sentence in the text colour, the
+ * icon in the tone's, so the meaning never rests on colour (WCAG 1.4.1). */
+.ber-verdict {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-weight: var(--weight-strong);
+}
+
+.ber-verdict > .badge-icon {
+  align-self: center;
+}
+
+.ber-verdict[data-tone='ok'] > .badge-icon {
+  color: var(--ok-fg);
+}
+
+.ber-verdict[data-tone='warn'] > .badge-icon {
+  color: var(--warn-fg);
+}
+
+.ber-verdict[data-tone='error'] > .badge-icon {
+  color: var(--error-fg);
+}
+
+/* The call sheet's BER row: the figure, then the word; wraps on a phone. */
+.ber-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+/* Its own line, a tap target of at least 24 px (WCAG 2.5.8). */
+.ber-fix {
+  margin: 0;
+}
+
+.ber-fix a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target-min);
+}

@@ -320,6 +320,13 @@
       "additionalProperties": false,
       "description": "The DMR ID database used to show a caller's callsign, name and location,\nand rendered as MMDVM-Host's `DMRIds.dat`. Downloaded from `RadioID.net`\nonce a day, around 06:00 UTC, only when the file changed; the last good\ncopy is kept in `/data/hostfiles`.",
       "properties": {
+        "allow_local": {
+          "description": "Whether the download may go to an address on your own network, for a\nmirror you run yourself. `false`: public addresses only. `true`: a\nprivate network address is allowed too (`10.x`, `172.16`-`31.x`,\n`192.168.x`, `fc00::/7`, and carrier NAT's `100.64`-`127.x`). Either\nway, this machine itself, link-local and cloud metadata addresses\nare refused. Left out, as in a config from before this setting: any\naddress, as before. It applies to a `url` other than the default\n(`docs/hostfiles.md`, \"A source of your own\").",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "enabled": {
           "default": true,
           "description": "Download the database. When off, a copy already downloaded is still\nused.",
@@ -709,13 +716,29 @@
         "dmr_ids": {
           "$ref": "#/$defs/DmrIds",
           "default": {
+            "allow_local": false,
             "enabled": true,
             "url": "https://radioid.net/static/user.csv"
+          }
+        },
+        "own": {
+          "$ref": "#/$defs/OwnEntries",
+          "default": {
+            "m17": []
+          }
+        },
+        "reflectors": {
+          "$ref": "#/$defs/Reflectors",
+          "default": {
+            "allow_local": false,
+            "enabled": true,
+            "url": "https://hostfiles.nz0p.com/reflectors.json"
           }
         },
         "talkgroups": {
           "$ref": "#/$defs/Talkgroups",
           "default": {
+            "allow_local": false,
             "enabled": true,
             "url": "https://api.brandmeister.network/v2/talkgroup"
           }
@@ -1151,6 +1174,43 @@
         }
       ]
     },
+    "OwnEntries": {
+      "additionalProperties": false,
+      "description": "Entries of your own for the downloaded reflector lists (#740): they add\nto a list, or replace its entry of the same name, and no update of the\nlist erases them (`docs/hostfiles.md`).",
+      "properties": {
+        "m17": {
+          "default": [],
+          "description": "Your own M17 reflectors, one line each as in `M17Hosts.txt`:\n`NAME ADDRESS PORT`, such as `M17-ABC 192.0.2.10 17000`. The name is\nan upper-case letter and then 5 or 6 upper-case letters, digits or\n`-`, which is what m17-gateway can link to; the address an IPv4 or\nIPv6 address or a hostname, which m17-gateway resolves when it\nlinks. Blank lines and lines starting with `#` are ignored. At most\n200 lines.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Reflectors": {
+      "additionalProperties": false,
+      "description": "Where the reflector lists come from (YSF, P25, NXDN, M17, URF and\nD-Star, decision 87): one file, `reflectors.json`, from the project's\nhost-file site or a generator you run yourself. This build doesn't\ndownload it yet and uses the lists that came with the image; the\ndownload is a later part of #741 (`docs/hostfiles.md`).",
+      "properties": {
+        "allow_local": {
+          "default": false,
+          "description": "Whether the download may go to an address on your own network, for a\ngenerator or mirror you run yourself. `false` (also when left out):\npublic addresses only. `true`: a private network address is allowed\ntoo (`10.x`, `172.16`-`31.x`, `192.168.x`, `fc00::/7`, and carrier\nNAT's `100.64`-`127.x`). Either way, this machine itself, link-local\nand cloud metadata addresses are refused. It applies to a `url`\nother than the default (`docs/hostfiles.md`, \"A source of your\nown\").",
+          "type": "boolean"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Download the lists. When off, the copy already on the hotspot is\nstill used.",
+          "type": "boolean"
+        },
+        "url": {
+          "default": "https://hostfiles.nz0p.com/reflectors.json",
+          "description": "Where to download them from: an `http://` or `https://` URL of a\n`reflectors.json` as dvHostFileGeneration writes it. At most 512\nbytes.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "Region": {
       "description": "ITU region (Radio Regulations, Article 5, Section I).",
       "enum": [
@@ -1278,6 +1338,13 @@
       "additionalProperties": false,
       "description": "Talkgroup names (#219), written as `groups.txt` for MMDVM-Display (Nextion\nlayout 3) and shown by the web's DMR link control. Downloaded from\n`BrandMeister`'s public API once a week, at a time fixed per hotspot, and\nonly while DMR is on with a layout-3 Nextion or a `BrandMeister` network\n(decision 109); the last good copy is kept in `/data/hostfiles`.",
       "properties": {
+        "allow_local": {
+          "description": "Whether the download may go to an address on your own network, for a\nmirror you run yourself. `false`: public addresses only. `true`: a\nprivate network address is allowed too (`10.x`, `172.16`-`31.x`,\n`192.168.x`, `fc00::/7`, and carrier NAT's `100.64`-`127.x`). Either\nway, this machine itself, link-local and cloud metadata addresses\nare refused. Left out, as in a config from before this setting: any\naddress, as before. It applies to a `url` other than the default\n(`docs/hostfiles.md`, \"A source of your own\").",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "enabled": {
           "default": true,
           "description": "Download the names. When off, a copy already downloaded is still\nused.",
@@ -1488,10 +1555,20 @@
       "$ref": "#/$defs/Hostfiles",
       "default": {
         "dmr_ids": {
+          "allow_local": false,
           "enabled": true,
           "url": "https://radioid.net/static/user.csv"
         },
+        "own": {
+          "m17": []
+        },
+        "reflectors": {
+          "allow_local": false,
+          "enabled": true,
+          "url": "https://hostfiles.nz0p.com/reflectors.json"
+        },
         "talkgroups": {
+          "allow_local": false,
           "enabled": true,
           "url": "https://api.brandmeister.network/v2/talkgroup"
         }

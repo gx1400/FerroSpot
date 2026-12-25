@@ -505,8 +505,9 @@ What a working hotspot looks like on the dashboard
 - [ ] **DMR parrot:** on your radio, a **private call to 9990** on **TS2**,
       colour code as configured. Talk a few seconds, release, and the
       Parrot plays you back. Tested on the Pi 5: BER 0.2 %, 0 % packet loss.
-      The call shows on the dashboard with RSSI and BER; below 1 % BER is
-      good.
+      The call shows on the dashboard with RSSI and BER, and the Networks
+      page says whether the BER is *Good* (below 1 %), *Usable* or *Poor*;
+      for *Poor* it links to the radio's calibration.
 - [ ] **YSF:** key up in DN mode; the dashboard shows your call and the
       reflector's traffic comes back over the air. A YSF parrot test is
       **untested** on the test beds.

@@ -16,6 +16,21 @@ describe('setup steps', () => {
     expect(isStepId(undefined)).toBe(false)
   })
 
+  it('draws the modem type and port from the Radio page, so both screens share their words (#738)', () => {
+    const fields = STEPS[1]!.spec!.sections.flatMap((s) => ('fields' in s ? s.fields : []))
+    const kind = fields.find((f) => f.path === 'modem.kind')!
+    expect(kind.options).toEqual({
+      serial: 'settings.radio.modemSerial',
+      sx1255: 'settings.radio.modemSx1255',
+      null: 'settings.radio.modemNull',
+    })
+    expect(Object.keys(kind.options!)).toEqual(['serial', 'sx1255', 'null'])
+    expect(fields.find((f) => f.path === 'modem.port')).toMatchObject({
+      help: 'settings.radio.portHelp',
+      tip: 'settings.radio.portTip',
+    })
+  })
+
   it('finds the step that shows a setting', () => {
     expect(stepOf('station.callsign', {})).toBe('station')
     expect(stepOf('rf.tx_frequency_hz', {})).toBe('modem')

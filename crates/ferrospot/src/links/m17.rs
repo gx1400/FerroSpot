@@ -9,8 +9,9 @@
 //! m17-gateway's own `link` messages in the feed (#275).
 
 use axum::http::StatusCode;
-use ferrospot_config::m17::{self, M17_HOSTS_FILE};
+use ferrospot_config::m17::{self, M17_HOSTS_FILE, M17Reflector};
 use ferrospot_config::model::Config;
+use ferrospot_config::own_hosts::{m17_hosts, parse_m17};
 use serde_json::{Value, json};
 
 use super::{Action, Capabilities, Context, How, LinkRequest, Plan, Provider, Refusal};
@@ -35,11 +36,13 @@ impl Provider for M17 {
     }
 
     fn capabilities(&self, ctx: &Context<'_>) -> Capabilities {
-        let reflectors: Vec<String> = hosts(ctx)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|r| r.name)
-            .collect();
+        let (reflectors, own) = listed(
+            parse_m17(&ctx.config.hostfiles.own.m17).unwrap_or_default(),
+            downloaded(ctx).as_deref().map(m17::parse_hosts),
+        );
+        // Your own entries carry addresses, which a viewer's answer never
+        // holds (decision 98); a viewer has no picker to tag anyway.
+        let own = if ctx.viewer { Vec::new() } else { own };
         Capabilities {
             how: How::Restart,
             reason: None,
@@ -48,6 +51,7 @@ impl Provider for M17 {
                 "kind": "m17-reflectors",
                 "format": "<reflector> <module>",
                 "reflectors": reflectors,
+                "own": own,
                 "modules": "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
                 "current": {
                     "reflector": ctx.config.m17.reflector,
@@ -88,9 +92,43 @@ impl Provider for M17 {
     }
 }
 
-fn hosts(ctx: &Context<'_>) -> Option<Vec<m17::M17Reflector>> {
-    let text = std::fs::read_to_string(ctx.paths.hostfiles_dir.join(M17_HOSTS_FILE)).ok()?;
-    Some(m17::parse_hosts(&text))
+/// The downloaded `M17Hosts.txt`, once the hotspot has it.
+fn downloaded(ctx: &Context<'_>) -> Option<String> {
+    std::fs::read_to_string(ctx.paths.hostfiles_dir.join(M17_HOSTS_FILE)).ok()
+}
+
+fn hosts(ctx: &Context<'_>) -> Option<Vec<M17Reflector>> {
+    // Your own reflectors (#740) can be linked with no downloaded list.
+    m17_hosts(&ctx.config.hostfiles.own.m17, downloaded(ctx).as_deref())
+}
+
+/// What the picker lists (#740): the names, and which of them are yours
+/// (`own`: the name, your address, and whether it `replaces` a downloaded
+/// entry). The downloaded list keeps its order; a reflector only you have
+/// goes where its name sorts, so yours aren't a group at the top.
+fn listed(
+    mut own: Vec<M17Reflector>,
+    downloaded: Option<Vec<M17Reflector>>,
+) -> (Vec<String>, Vec<Value>) {
+    let mut names: Vec<String> = downloaded
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| r.name)
+        .collect();
+    own.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut tagged = Vec::with_capacity(own.len());
+    for r in own {
+        let replaces = names.contains(&r.name);
+        if !replaces {
+            let at = names
+                .iter()
+                .position(|n| *n > r.name)
+                .unwrap_or(names.len());
+            names.insert(at, r.name.clone());
+        }
+        tagged.push(json!({ "name": r.name, "address": r.address, "replaces": replaces }));
+    }
+    (names, tagged)
 }
 
 /// `<reflector> <module>` checked against the reflector list.

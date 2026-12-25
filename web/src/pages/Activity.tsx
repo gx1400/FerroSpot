@@ -157,7 +157,7 @@ export default function Activity() {
       )}
       {open && openCall && (
         <Sheet title={<Callsign callsign={openCall.from} />} onClose={close} testId="call-sheet">
-          <CallDetail call={openCall} live={live} />
+          <CallDetail call={openCall} live={live} onLeave={close} />
           {filters.call !== openCall.from && (
             <p>
               <button

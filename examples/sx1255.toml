@@ -39,3 +39,9 @@ enabled = true
 # reflector = "M17-M17"                  # a name from M17Hosts.txt
 # module = "C"
 announce_links = false
+
+# Reflectors of your own (docs/hostfiles.md, "Entries of your own"): lines as
+# in M17Hosts.txt, NAME ADDRESS PORT. They add to the downloaded list, win
+# over its entry of the same name, and no update of the list erases them.
+# [hostfiles.own]
+# m17 = ["M17-ABC m17.example.org 17000"]
