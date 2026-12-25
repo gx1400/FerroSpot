@@ -6,6 +6,8 @@
 import { useId, type ReactNode } from 'react'
 import { t } from '../i18n/index.ts'
 import { tRich } from '../i18n/rich.tsx'
+import { useDisplayPrefs } from '../prefs/display.ts'
+import Toggletip from '../Toggletip.tsx'
 
 /** A link that leaves FerroSpot: new tab, no referrer, said so. */
 function Outside({ href, children }: { href: string; children: ReactNode }) {
@@ -17,12 +19,42 @@ function Outside({ href, children }: { href: string; children: ReactNode }) {
   )
 }
 
-/** A section of the Host files page (`render` in pages.ts); it edits nothing. */
+/** A section of the Host files page (`render` in pages.ts); it edits nothing.
+ * The credit stays in view, word for word (decision 87); DVRef's terms and
+ * the generator are behind the heading's (i), or under the credit with Help
+ * text: Detailed (#571). */
 export default function HostfilesCredit() {
   const id = useId()
+  const [{ help }] = useDisplayPrefs()
+  const title = t('settings.hostfiles.sourceTitle')
+  const aup = tRich('settings.hostfiles.aup', {
+    aup: <Outside href="https://dvref.com/aup/">{t('settings.hostfiles.aupLink')}</Outside>,
+  })
+  const generator = tRich('settings.hostfiles.generator', {
+    generator: (
+      <Outside href="https://github.com/gx1400/dvHostFileGeneration">
+        <span translate="no">dvHostFileGeneration</span>
+      </Outside>
+    ),
+  })
+  const inline = help === 'detailed'
   return (
     <section className="cfg-section cfg-credit" aria-labelledby={id} data-testid="hostfiles-credit">
-      <h2 id={id}>{t('settings.hostfiles.sourceTitle')}</h2>
+      {inline ? (
+        <h2 id={id}>{title}</h2>
+      ) : (
+        <div className="cfg-label-row">
+          <h2 id={id}>{title}</h2>
+          <Toggletip
+            label={title}
+            text={
+              <>
+                {aup} {generator}
+              </>
+            }
+          />
+        </div>
+      )}
       <p>
         {tRich('settings.hostfiles.credit', {
           dvref: (
@@ -37,20 +69,12 @@ export default function HostfilesCredit() {
           ),
         })}
       </p>
-      <p className="detail">
-        {tRich('settings.hostfiles.aup', {
-          aup: <Outside href="https://dvref.com/aup/">{t('settings.hostfiles.aupLink')}</Outside>,
-        })}
-      </p>
-      <p className="detail">
-        {tRich('settings.hostfiles.generator', {
-          generator: (
-            <Outside href="https://github.com/gx1400/dvHostFileGeneration">
-              <span translate="no">dvHostFileGeneration</span>
-            </Outside>
-          ),
-        })}
-      </p>
+      {inline && (
+        <>
+          <p className="detail">{aup}</p>
+          <p className="detail">{generator}</p>
+        </>
+      )}
     </section>
   )
 }

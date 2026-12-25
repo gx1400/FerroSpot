@@ -13,7 +13,7 @@
 // The tip is placed above its nearest positioned ancestor (a settings
 // field), so it never covers the field or its error and keeps its width.
 // Opened by a press, it is scrolled into view clear of the status bar.
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import Icon from './icons.tsx'
 import { t } from './i18n/index.ts'
 import './Toggletip.css'
@@ -26,7 +26,8 @@ let closeOpen: (() => void) | undefined
 
 const canHover = () => typeof window.matchMedia === 'function' && window.matchMedia('(hover: hover)').matches
 
-export default function Toggletip({ label, text }: { label: string; text: string }) {
+/** `text` is words, or words with links (Host files' credit, #571). */
+export default function Toggletip({ label, text }: { label: string; text: ReactNode }) {
   const id = useId()
   const [open, setOpen] = useState<false | 'press' | 'hover'>(false)
   const wrap = useRef<HTMLSpanElement>(null)

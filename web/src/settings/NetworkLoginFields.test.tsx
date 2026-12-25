@@ -46,19 +46,57 @@ describe('Settings → Network logins help', () => {
     render(<Settings page="networks" />)
     const server = await screen.findByLabelText('Server')
     const help = () => field('dmr.networks[0].password')!.querySelector('.cfg-help')!.textContent
+    const about = () => screen.queryByRole('button', { name: 'About Password' })
     // The demo's network is a BrandMeister one (#510).
-    expect(help()).toMatch(/^Your “Hotspot Security” password from BrandMeister SelfCare/)
+    expect(help()).toBe('Your Hotspot Security password from BrandMeister SelfCare, not your SelfCare login.')
+    expect(about()).toBeInTheDocument()
     fireEvent.change(server, { target: { value: 'freedmr.example.org' } })
     expect(help()).toBe("The hotspot password from your network's self-care page.")
+    expect(about()).toBeNull()
     fireEvent.change(server, { target: { value: '3104.master.brandmeister.network' } })
-    expect(help()).toMatch(/^Your “Hotspot Security” password from BrandMeister SelfCare/)
+    expect(help()).toMatch(/^Your Hotspot Security password from BrandMeister SelfCare/)
     // The saved password's *Change* button is described by the new help.
     expect(screen.getByRole('button', { name: 'Change' })).toHaveAccessibleDescription(/Hotspot Security/)
+    // The rest is behind the (i), beside the label (#571, criterion 3).
+    fireEvent.click(about()!)
+    expect(document.getElementById(about()!.getAttribute('aria-controls')!)).toHaveTextContent(/^One per DMR ID, and case-sensitive\./)
     fireEvent.change(server, { target: { value: 'tgif.network' } })
-    expect(help()).toMatch(/^The “Hotspot Security Key” from your TGIF account/)
+    expect(help()).toBe('The Hotspot Security Key from your TGIF account, not your account password.')
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
+    // Typing a new one: the (i) stays beside the label.
+    expect(about()).toBeInTheDocument()
     fireEvent.change(server, { target: { value: 'freedmr.example.org' } })
     expect(help()).toBe("The hotspot password from your network's self-care page.")
     expect(screen.getByLabelText('Hotspot suffix (ESSID)')).toHaveAccessibleDescription('Logs in as 123456701')
+  })
+
+  it('says the password tip under the line with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    try {
+      render(<Settings page="networks" />)
+      await screen.findByLabelText('Server')
+      const box = field('dmr.networks[0].password')!
+      expect(within(box).queryByRole('button', { name: 'About Password' })).toBeNull()
+      expect([...box.querySelectorAll('.cfg-help')].map((e) => e.textContent)).toEqual([
+        'Your Hotspot Security password from BrandMeister SelfCare, not your SelfCare login.',
+        expect.stringMatching(/^One per DMR ID, and case-sensitive\./),
+      ])
+      expect(within(box).getByRole('button', { name: 'Change' })).toHaveAccessibleDescription(/not your SelfCare login\. One per DMR ID/)
+    } finally {
+      displayPref.set({ ...DISPLAY_DEFAULTS })
+    }
+  })
+
+  it('says the rewrite note only on a network that has rewrite rules (#571, criterion 4)', async () => {
+    render(<Settings page="networks" />)
+    await screen.findByLabelText('Server')
+    const NOTE = "This network's rewrite rules are kept as they are."
+    // The demo's network has the per-slot talkgroup choice only.
+    expect(screen.queryByText(NOTE)).toBeNull()
+    saved((n) => ({ ...n, tg_rewrite: [[2, 9, 2, 9, 1]] }))
+    expect(screen.getByText(NOTE)).toBeInTheDocument()
+    saved((n) => ({ ...n, tg_rewrite: [] }))
+    expect(screen.queryByText(NOTE)).toBeNull()
   })
 
   it('warns while typing, never quoting the password, and still takes it', async () => {

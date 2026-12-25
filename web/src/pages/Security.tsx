@@ -6,10 +6,15 @@
 import { useId, useState } from 'react'
 import ProblemText from '../ProblemText.tsx'
 import { getSecurity, saveSecurity } from '../auth/settings.ts'
+import { t } from '../i18n/index.ts'
+import { useDisplayPrefs } from '../prefs/display.ts'
 import { invalidate, useQuery } from '../query.ts'
+import Toggletip from '../Toggletip.tsx'
 import './security.css'
 
 export const SECURITY_KEY = 'auth/settings'
+
+const LABEL = 'Show the dashboard without signing in'
 
 export default function Security() {
   const settings = useQuery(SECURITY_KEY, getSecurity)
@@ -18,6 +23,8 @@ export default function Security() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string }>()
   const id = useId()
+  // Help text: Detailed says the (i)'s words under the line (#569, #571).
+  const detailed = useDisplayPrefs()[0].help === 'detailed'
   // The form shows what the hotspot has until it is changed here.
   const value = open ?? saved ?? true
   const changed = saved !== undefined && value !== saved
@@ -62,17 +69,20 @@ export default function Security() {
               type="checkbox"
               checked={value}
               onChange={(e) => setOpen(e.target.checked)}
-              aria-describedby={`${id}-hint`}
+              aria-describedby={detailed ? `${id}-hint ${id}-tip` : `${id}-hint`}
               data-testid="anonymous-view"
             />
-            <label htmlFor={id}>Show the dashboard without signing in</label>
+            <label htmlFor={id}>{LABEL}</label>
+            {!detailed && <Toggletip label={LABEL} text={t('settings.security.anonymousTip')} />}
           </div>
           <p id={`${id}-hint`} className="detail">
-            On (the default): anyone who can reach this hotspot sees the dashboard, Activity and
-            network status, read-only, like a classic hotspot dashboard. Off: every page needs a
-            sign-in. Settings, logs and every change always need one. The setting is{' '}
-            <code>anonymous_view</code> under <code>[auth]</code> in <code>ferrospot.toml</code>.
+            {t('settings.security.anonymousHelp')}
           </p>
+          {detailed && (
+            <p id={`${id}-tip`} className="detail">
+              {t('settings.security.anonymousTip')}
+            </p>
+          )}
           <div className="form-actions">
             <button type="submit" className="button primary" disabled={!changed || busy}>
               {busy ? 'Saving…' : 'Save'}

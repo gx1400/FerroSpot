@@ -681,6 +681,7 @@ export interface Messages {
   'settings.hostfiles.credit': { dvref: string | number; licence: string | number }
   'settings.hostfiles.dmrIds': Record<never, never>
   'settings.hostfiles.dmrIdsHelp': Record<never, never>
+  'settings.hostfiles.dmrIdsTip': Record<never, never>
   'settings.hostfiles.dmrIdsUrl': Record<never, never>
   'settings.hostfiles.generator': { generator: string | number }
   'settings.hostfiles.mistakes': { count: number }
@@ -793,19 +794,19 @@ export interface Messages {
   'settings.mqtt.external': Record<never, never>
   'settings.mqtt.host': Record<never, never>
   'settings.mqtt.mode': Record<never, never>
-  'settings.mqtt.modeHelp': Record<never, never>
+  'settings.mqtt.modeTip': Record<never, never>
   'settings.mqtt.password': Record<never, never>
   'settings.mqtt.port': Record<never, never>
   'settings.mqtt.tls': Record<never, never>
   'settings.mqtt.tlsHelp': Record<never, never>
   'settings.mqtt.tlsPort': Record<never, never>
   'settings.mqtt.topicPrefix': Record<never, never>
-  'settings.mqtt.topicPrefixHelp': Record<never, never>
+  'settings.mqtt.topicPrefixNone': Record<never, never>
   'settings.mqtt.username': Record<never, never>
   'settings.nav': Record<never, never>
   'settings.networks.add': Record<never, never>
   'settings.networks.address': Record<never, never>
-  'settings.networks.addressHelp': Record<never, never>
+  'settings.networks.addressTip': Record<never, never>
   'settings.networks.bmPasswordLong': Record<never, never>
   'settings.networks.bmPasswordSpecial': Record<never, never>
   'settings.networks.dmrIntro': Record<never, never>
@@ -824,10 +825,9 @@ export interface Messages {
   'settings.networks.location': Record<never, never>
   'settings.networks.loginAs': { id: string | number }
   'settings.networks.name': Record<never, never>
-  'settings.networks.nameHelp': Record<never, never>
   'settings.networks.noDmrId': Record<never, never>
   'settings.networks.options': Record<never, never>
-  'settings.networks.optionsHelp': Record<never, never>
+  'settings.networks.optionsTip': Record<never, never>
   'settings.networks.passPc': Record<never, never>
   'settings.networks.passTg': Record<never, never>
   'settings.networks.password': Record<never, never>
@@ -835,6 +835,8 @@ export interface Messages {
   'settings.networks.passwordHelpBm': Record<never, never>
   'settings.networks.passwordHelpTgif': Record<never, never>
   'settings.networks.passwordSpaces': Record<never, never>
+  'settings.networks.passwordTipBm': Record<never, never>
+  'settings.networks.passwordTipTgif': Record<never, never>
   'settings.networks.port': Record<never, never>
   'settings.networks.repeaterNoSuffix': Record<never, never>
   'settings.networks.rewriteNote': Record<never, never>
@@ -979,6 +981,8 @@ export interface Messages {
   'settings.secret.replacing': Record<never, never>
   'settings.secret.saved': Record<never, never>
   'settings.secret.show': Record<never, never>
+  'settings.security.anonymousHelp': Record<never, never>
+  'settings.security.anonymousTip': Record<never, never>
   'settings.service.broker': Record<never, never>
   'settings.station.callsign': Record<never, never>
   'settings.station.description': Record<never, never>

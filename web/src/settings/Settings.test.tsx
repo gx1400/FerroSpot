@@ -11,6 +11,7 @@ import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import { TYPING_PAUSE_MS } from './hostfiles/OwnEntries.tsx'
 import Settings from './Settings.tsx'
 import { CHECK_DELAY_MS, discard, editor, forgetDiscarded, isDirty, resetEditor, setLocalError } from './store.ts'
+import type { Doc } from './toml.ts'
 
 class InertEventSource {
   addEventListener() {}
@@ -667,20 +668,53 @@ describe('every settings page in the shell (#429)', () => {
     expect(screen.getByRole('button', { name: 'Review and apply' })).toBeInTheDocument()
   })
 
-  it('credits DVRef on Host files and links the generator', async () => {
+  it('says an empty source\'s default, with nothing to reset (#571, criterion 7)', async () => {
+    render(<Settings page="hostfiles" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'DMR IDs' }))
+    const url = screen.getByLabelText('Download the DMR IDs from')
+    const box = url.closest<HTMLElement>('.cfg-field')!
+    // The demo sets no source: the box is empty and says what that means.
+    expect(url).toHaveValue('')
+    expect(url).toHaveAccessibleDescription('Default: https://radioid.net/static/user.csv')
+    expect(within(box).queryByRole('button', { name: /Reset to default/ })).toBeNull()
+    fireEvent.change(url, { target: { value: 'https://mirror.example/user.csv' } })
+    fireEvent.click(within(box).getByRole('button', { name: /Reset to default/ }))
+    expect(url).toHaveValue('https://radioid.net/static/user.csv')
+    expect(box).not.toHaveTextContent('Default:')
+    fireEvent.change(url, { target: { value: '' } })
+    expect(url).toHaveAccessibleDescription(/Default: https:\/\/radioid\.net\/static\/user\.csv/)
+  })
+
+  it('says the MQTT topic prefix\'s default in words, and resets to it (#571, criterion 6)', async () => {
+    render(<Settings page="mqtt" />)
+    fireEvent.change(await screen.findByLabelText('Message bus'), { target: { value: 'external' } })
+    const prefix = screen.getByLabelText('Topic prefix')
+    expect(prefix).toHaveAccessibleDescription('Default: no prefix')
+    fireEvent.change(prefix, { target: { value: 'ferrospot/N0CALL' } })
+    const box = prefix.closest<HTMLElement>('.cfg-field')!
+    fireEvent.click(within(box).getByRole('button', { name: /Reset to default/ }))
+    expect(prefix).toHaveValue('')
+    expect((editor.get().draft.mqtt as Doc).topic_prefix).toBeUndefined()
+  })
+
+  it('credits DVRef on Host files, with its terms and the generator behind the (i) (#571)', async () => {
     window.history.replaceState(null, '', '/settings/hostfiles')
     render(<App />)
     const credit = await screen.findByTestId('hostfiles-credit')
     expect(within(credit).getByRole('heading', { name: 'Where the reflector lists come from' })).toBeInTheDocument()
+    // Decision 87: the credit itself always in view, word for word.
     expect(credit.textContent?.replace(/ \(opens in a new tab\)/g, '')).toContain(
       'Reflector data provided by DVRef (CC BY 4.0), modified by FerroSpot.',
     )
+    expect(within(credit).getAllByRole('link')).toHaveLength(2)
+    fireEvent.click(within(credit).getByRole('button', { name: 'About Where the reflector lists come from' }))
     const links = within(credit).getAllByRole('link')
+    // The tip's links come right after the (i), beside the heading.
     expect(links.map((a) => [a.textContent?.replace(/ \(opens in a new tab\)$/, ''), a.getAttribute('href')])).toEqual([
-      ['DVRef', 'https://dvref.com/'],
-      ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
       ['acceptable use policy', 'https://dvref.com/aup/'],
       ['dvHostFileGeneration', 'https://github.com/gx1400/dvHostFileGeneration'],
+      ['DVRef', 'https://dvref.com/'],
+      ['CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'],
     ])
     for (const a of links) {
       expect(a).toHaveAttribute('target', '_blank')
@@ -688,6 +722,22 @@ describe('every settings page in the shell (#429)', () => {
       expect(a.getAttribute('aria-label')).toBeNull()
     }
     expect(credit).toHaveTextContent('To run your own host-file source, self-host it with that generator.')
+  })
+
+  it('says the credit\'s terms and the generator under it with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    try {
+      render(<Settings page="hostfiles" />)
+      const credit = await screen.findByTestId('hostfiles-credit')
+      expect(within(credit).queryByRole('button')).toBeNull()
+      expect([...credit.querySelectorAll('p')].map((p) => p.textContent?.replace(/ \(opens in a new tab\)/g, ''))).toEqual([
+        'Reflector data provided by DVRef (CC BY 4.0), modified by FerroSpot.',
+        "FerroSpot uses DVRef's API under its acceptable use policy.",
+        'The lists are built with dvHostFileGeneration. To run your own host-file source, self-host it with that generator.',
+      ])
+    } finally {
+      displayPref.set({ ...DISPLAY_DEFAULTS })
+    }
   })
 })
 

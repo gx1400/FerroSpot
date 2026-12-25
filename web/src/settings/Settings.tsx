@@ -157,7 +157,6 @@ function Body({ e, spec }: { e: Editor; spec: PageSpec }) {
           <Link to="/settings/modes">{t('settings.mode.openModes')}</Link>
         </p>
       ))}
-      {spec.note && <p className="detail cfg-note">{t(spec.note)}</p>}
       <Elsewhere e={e} spec={spec} />
     </form>
   )

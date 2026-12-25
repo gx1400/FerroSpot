@@ -6,6 +6,8 @@
 }
 
 .security-form .check-row {
+  /* Positioned, so the (i)'s tip sits above the row (Toggletip.css). */
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--space-3);
