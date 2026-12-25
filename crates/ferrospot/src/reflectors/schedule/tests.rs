@@ -191,6 +191,15 @@ async fn the_same_url_is_asked_at_most_hourly_whatever_is_due() {
 
 // --- the task ----------------------------------------------------------------
 
+/// Acceptance 5: the config every CI container, the screenshots and the demo
+/// run with (`examples/simulator.toml`) asks no real server for the lists.
+#[test]
+fn the_simulator_config_downloads_nothing() {
+    let text = include_str!("../../../../../examples/simulator.toml");
+    let config = ferrospot_config::load_toml(text).unwrap();
+    assert!(!Source::from_config(&config).enabled);
+}
+
 /// Acceptance 1: with the source on, a hotspot that has only the image's
 /// copy downloads soon after it starts and renders the four gateway files.
 #[tokio::test]

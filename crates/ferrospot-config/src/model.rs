@@ -258,9 +258,10 @@ impl Default for Talkgroups {
 
 /// Where the reflector lists come from (YSF, P25, NXDN, M17, URF and
 /// D-Star, decision 87): one file, `reflectors.json`, from the project's
-/// host-file site or a generator you run yourself. This build doesn't
-/// download it yet and uses the lists that came with the image; the
-/// download is a later part of #741 (`docs/hostfiles.md`).
+/// host-file site or a generator you run yourself. The hotspot downloads
+/// it every 6 hours, never the same address more often than hourly, and
+/// uses the lists that came with the image until the first download
+/// (`docs/hostfiles.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Reflectors {

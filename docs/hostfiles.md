@@ -15,7 +15,7 @@ someone has fetched the file, read its format and read the publisher's terms.
 | List | Upstream | Format | Size (Dec 2026) | Cadence | Terms | Verified | Used by |
 |---|---|---|---|---|---|---|---|
 | DMR IDs → callsign, first name, city, state, country | `RadioID.net`: `https://radioid.net/static/user.csv` (same file at `https://database.radioid.net/static/user.csv`) | CSV, header `RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY`, `\r\n` line ends, ASCII; fields may be quoted (`"La Victoria Aragua"`); `LAST_NAME` is always empty; sorted by ID; no compression offered | 17.2 MB, 320,208 IDs | Regenerated daily from 05:00 UTC; `ETag` and `Last-Modified` on every response, 304 to a conditional GET | [API and Data Use Policy](https://radioid.net/api_use_policy) (18 Nov 2026), see below | 2026-12-19, #184 | FerroSpot's caller names (`dmrids.idx`) and MMDVM-Host's `DMRIds.dat` |
-| YSF, P25, NXDN, M17, URF, D-Star reflectors; DMR networks | DVRef's registry, through project hosting: `https://hostfiles.nz0p.com/` (built by [dvHostFileGeneration](https://github.com/gx1400/dvHostFileGeneration) from DVRef's API with the project token). Hotspots never call DVRef. Which file the hotspot takes is decision 87: `reflectors.json`, rendered on the hotspot | `reflectors.json` (canonical, `format` 1) and the gateway files `YSFHosts.json`, `P25Hosts.json`, `NXDNHosts.json`, `M17Hosts.txt`; no D-Star file while DVRef's D-Star listings are paused | `reflectors.json` 2.0 MB (256 KB brotli); the four gateway files 723 KB; YSF 1783, P25 538, NXDN 487, M17 182, URF 162, DMR networks 200 | Site rebuilt every 2 h, deployed when a byte changes; clients at most hourly, every 6 h suggested; weak `ETag`, 304 to a conditional GET; `max-age=3600` | CC BY 4.0, credit and "modified" note, no endorsement; DVRef [AUP](https://dvref.com/aup/); the site's rules, see below | Site read 2026-12-20, #431; the hotspot fetch is #11 | Bundled snapshot (`hostfiles-data` branch) today; the hotspot fetch is #11 |
+| YSF, P25, NXDN, M17, URF, D-Star reflectors; DMR networks | DVRef's registry, through project hosting: `https://hostfiles.nz0p.com/` (built by [dvHostFileGeneration](https://github.com/gx1400/dvHostFileGeneration) from DVRef's API with the project token). Hotspots never call DVRef. Which file the hotspot takes is decision 87: `reflectors.json`, rendered on the hotspot | `reflectors.json` (canonical, `format` 1) and the gateway files `YSFHosts.json`, `P25Hosts.json`, `NXDNHosts.json`, `M17Hosts.txt`; no D-Star file while DVRef's D-Star listings are paused | `reflectors.json` 2.0 MB (256 KB brotli); the four gateway files 723 KB; YSF 1783, P25 538, NXDN 487, M17 182, URF 162, DMR networks 200 | Site rebuilt every 2 h, deployed when a byte changes; clients at most hourly, every 6 h suggested; weak `ETag`, 304 to a conditional GET; `max-age=3600` | CC BY 4.0, credit and "modified" note, no endorsement; DVRef [AUP](https://dvref.com/aup/); the site's rules, see below | Site read 2026-12-20, #431 | The hotspot's own download every 6 hours ([below](#the-reflector-lists-source), #741); the bundled snapshot (`hostfiles-data` branch) until the first one |
 | BrandMeister talkgroup names | `BrandMeister`'s public API: `https://api.brandmeister.network/v2/talkgroup` (`talkgroup.all` in its [API docs](https://api.brandmeister.network/docs)) | JSON object, talkgroup number → name (`{"91":"World-wide",...}`), UTF-8 with `\u` escapes; a few names end in `\r\n`; registered talkgroups only (no name for TG 313136) | 45 KB, 1852 talkgroups | No `ETag`/`Last-Modified`, `cache-control: no-cache`; `x-ratelimit-limit: 60` | No published terms, see below | 2026-12-19, #219 | MMDVM-Display's `groups.txt` (Nextion layout 3); the web's DMR link control and talkgroup picker (decision 109) |
 | DMR talkgroups (TGIF) | Not chosen yet | | | | | No (#11) | |
 | DMR network presets | Each network's own pages and APIs (BrandMeister's `api.brandmeister.network/v2/master`, ADN's `adn.systems/api/status`, FreeDMR's host list, ...), read by fs-analyst and listed per entry under `sources`; nothing from QSO One or another app. AmComm's shared password is from Pi-Star's `DMR_Hosts.txt` only | `crates/ferrospot-config/data/dmr-networks.toml` in the repo, checked when loaded (`dmr_presets.rs`) | 8 networks, 143 servers | By hand, re-checked when a network changes its servers; each entry carries its `checked` date | The networks' public facts; Pi-Star's file states no terms (#11) | 2026-12-22, #636 | The DMR network picker (#636 part 2) |
@@ -144,12 +144,34 @@ url = "https://hosts.example.org/reflectors.json"
 allow_local = false   # public addresses only; true for your own network
 ```
 
-**Not downloaded yet.** This version checks and stores the setting, and
-still uses the lists that came with the image. The download and the
-rendering of the gateway files are built and tested (below) but nothing
-starts them: the schedule (every 6 hours) comes in the next part of #741
-and #11, and nothing in this table changes what the hotspot does until
-then.
+**When it is downloaded** (decision 87; the details are decision 133). The
+hotspot downloads the file by itself while `enabled = true`, which is the
+default, also for a config from before this table existed. `enabled =
+false` stops it: the copy on the hotspot stays in use and nothing is asked.
+
+- **Every 6 hours**, at a second of the six hours that is drawn once per
+  hotspot and kept in `reflectors-status.json`, so hotspots don't all ask
+  at the same time and each keeps its time across restarts.
+- **Soon after the start** (10 to 60 seconds) when the copy on the hotspot
+  isn't from `url`: the lists that came with the image (also a newer
+  image's, seeded over a download), or a copy from another source. The
+  same after you change `url`.
+- **Never the same `url` more often than once an hour**, whatever asks:
+  the schedule, a retry, a restart, an update of the image, or a source
+  set to another address and back. This is the site's rule ("at most
+  once per hour"), kept for every source.
+- **With the validators of the copy in use** (`ETag`, `Last-Modified`)
+  when that copy came from the same `url`: an unchanged file costs one
+  small answer (304), and only the time of the check is written.
+- **A failed download is tried again** after an hour, then two, four and
+  six, each delay 20 % longer or shorter at random. When the server names
+  a longer wait (`Retry-After` with 429 or 503, up to a day), that wait is
+  kept, also across a restart.
+
+The clock of a board without a real-time clock is wrong until its first
+time sync. The hourly rule is therefore also kept on a clock that doesn't
+jump, and a time in the status file that lies in the future counts as an
+hour from the start.
 
 **What a download must pass** (decision 123). The file is fetched from
 `url` under the address rule above, also for every redirect, with at most
@@ -182,8 +204,9 @@ attempt that failed: when, the kind of failure and a sentence saying why.
 That sentence never quotes the downloaded file. The Host files page will
 show it (a later part of #741).
 
-The status file also keeps what a schedule needs to stay within the
-site's rule of one request an hour across restarts: when and where the
+The status file also keeps this hotspot's time in the six hours, and what
+the schedule needs to stay within the site's rule of one request an hour
+across restarts: when and where the
 last request went, written **before** the request is sent (a request
 whose time can't be written isn't sent), and the time before which the
 server asked not to be asked again (`Retry-After` with 429 or 503).

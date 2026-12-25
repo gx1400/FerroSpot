@@ -168,10 +168,13 @@ wait_api() {
 # Older versions kept rendered INI files, with passwords, in /data. An upgrade
 # must delete them, and only them. The same restart checks that with an external
 # broker the embedded one never starts: its directory is created at its start.
+# No download of the reflector lists either: CI asks no real server (#741).
 external='[mqtt]
 mode = "external"
 host = "127.0.0.1"
-port = 9'
+port = 9
+[hostfiles.reflectors]
+enabled = false'
 {
 	"$engine" exec "$name" cat /usr/share/ferrospot/examples/ferrospot.toml
 	echo "$external"

@@ -1200,7 +1200,7 @@
     },
     "Reflectors": {
       "additionalProperties": false,
-      "description": "Where the reflector lists come from (YSF, P25, NXDN, M17, URF and\nD-Star, decision 87): one file, `reflectors.json`, from the project's\nhost-file site or a generator you run yourself. This build doesn't\ndownload it yet and uses the lists that came with the image; the\ndownload is a later part of #741 (`docs/hostfiles.md`).",
+      "description": "Where the reflector lists come from (YSF, P25, NXDN, M17, URF and\nD-Star, decision 87): one file, `reflectors.json`, from the project's\nhost-file site or a generator you run yourself. The hotspot downloads\nit every 6 hours, never the same address more often than hourly, and\nuses the lists that came with the image until the first download\n(`docs/hostfiles.md`).",
       "properties": {
         "allow_local": {
           "default": false,
