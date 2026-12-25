@@ -18,6 +18,8 @@ use crate::auth::{Auth, LocalAccounts, PasswordParams};
 use crate::feed::coverage_tests::{FakeBroker, Seen, wait_for};
 use crate::feed::{BrokerTarget, Feed};
 
+mod keep;
+
 const PW: &str = "correct horse battery";
 
 const HOSTS: &str = r#"{"reflectors": [
@@ -224,7 +226,10 @@ async fn ysf_links_unlinks_and_joins_fcs_rooms_with_its_remote_commands() {
     let ysf = provider(&list, "ysf");
     assert_eq!(ysf["call_mode"], "YSF");
     assert_eq!(ysf["capabilities"]["how"], "live");
-    assert_eq!(ysf["capabilities"]["actions"], json!(["link", "unlink"]));
+    assert_eq!(
+        ysf["capabilities"]["actions"],
+        json!(["link", "unlink", "keep"])
+    );
     assert_eq!(ysf["capabilities"]["targets"]["kind"], "ysf-reflectors");
     assert_eq!(ysf["capabilities"]["parrot"]["how"], "link");
     assert_eq!(ysf["state"], json!({ "linked": null, "gateway": null }));
@@ -703,6 +708,7 @@ async fn a_config_plan_applies_like_put_config_when_idle() {
         target: Some("x".into()),
         slot: None,
         confirm: false,
+        preview: false,
     };
     let (status, body) = body_of(run(&bed.state, &Restarting, &request).await).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -1238,6 +1244,7 @@ async fn dstar_dplus_targets_and_a_call_that_panics() {
             target: None,
             slot: None,
             confirm: false,
+            preview: false,
         },
         "unlink".into(),
         Box::new(|| panic!("the gateway call broke")),
@@ -1475,6 +1482,7 @@ fn m17_state_reads_the_feeds_link_when_there_is_one() {
         target: None,
         slot: None,
         confirm: false,
+        preview: false,
     };
     let refusal = m17::M17.plan(&ctx, &request).err().unwrap();
     assert_eq!(refusal.status, StatusCode::CONFLICT);
@@ -1509,6 +1517,7 @@ async fn an_m17_request_dropped_while_it_waits_for_a_call_changes_nothing() {
             target: Some("M17-XOR A".into()),
             slot: None,
             confirm: false,
+            preview: false,
         };
         run(&state, &m17::M17, &request).await
     });

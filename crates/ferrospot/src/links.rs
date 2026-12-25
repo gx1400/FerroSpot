@@ -14,7 +14,10 @@
 //!   DMR with a `slot`): `202 Accepted` once the command is sent; the result
 //!   arrives as the stream's `link` event (decision 44), so every open page
 //!   sees it. A provider that changes the config instead answers like
-//!   `PUT /api/v1/config?when=idle`.
+//!   `PUT /api/v1/config?when=idle`. `{"action": "keep", "target"}` (#610)
+//!   makes the target the mode's startup link that way, and `"preview":
+//!   true` answers what the change would restart without making it. The
+//!   list's `returns` says where each link goes back to by itself.
 //!
 //! A provider turns a request into a [`Plan`]: a remote command published on
 //! the embedded broker ([`Plan::Command`], YSF and DMR), or a new config
@@ -119,6 +122,9 @@ impl Capabilities {
 pub enum Action {
     Link,
     Unlink,
+    /// Make `target` the mode's startup link (#610): only that one setting
+    /// changes, through the config apply ([`Plan::Config`]).
+    Keep,
 }
 
 /// The body of `POST /api/v1/links/{mode}`.
@@ -135,6 +141,10 @@ pub struct LinkRequest {
     /// Go ahead although a call is on air on this mode.
     #[serde(default)]
     pub confirm: bool,
+    /// Change nothing: answer what `POST /api/v1/config/preview` would for
+    /// the config this request applies (which services restart).
+    #[serde(default)]
+    pub preview: bool,
 }
 
 /// What a provider reads to decide.
@@ -206,6 +216,21 @@ impl Refusal {
     pub fn target(message: impl Into<String>) -> Self {
         Self::new(StatusCode::UNPROCESSABLE_ENTITY, message)
     }
+
+    /// [`Action::Keep`] on a mode without a startup link to set from here.
+    pub fn no_keep(call_mode: &str) -> Self {
+        Self::target(format!(
+            "{call_mode} has no startup link to change from here. Change what it starts with in Settings."
+        ))
+    }
+
+    /// The config text can't be edited ([`Plan::Config`]).
+    pub fn settings_file() -> Self {
+        Self::new(
+            StatusCode::CONFLICT,
+            "The hotspot's settings file can't be changed from here. Fix it in Settings first.",
+        )
+    }
 }
 
 /// One mode's link control. See docs/architecture.md → *Link control*.
@@ -220,6 +245,12 @@ pub trait Provider: Sync {
     fn capabilities(&self, ctx: &Context<'_>) -> Capabilities;
     /// Its link state, from the live snapshot.
     fn state(&self, snapshot: &Snapshot) -> Value;
+    /// Where the link goes back to by itself (#610), from the config:
+    /// `{"startup", "found", "quiet": {"minutes", "to"}, "fixed"}`. `None`
+    /// for a mode with nothing of the kind (only asked while it is enabled).
+    fn returns(&self, _ctx: &Context<'_>) -> Option<Value> {
+        None
+    }
     /// What `request` comes to, or why not.
     fn plan(&self, ctx: &Context<'_>, request: &LinkRequest) -> Result<Plan, Refusal>;
 }
@@ -253,26 +284,46 @@ fn entry(
     profile: Option<&profile::Profile>,
     api_key: Option<&crate::bm_api::Report>,
 ) -> Value {
-    let caps = match loaded {
-        None => Capabilities::unavailable(NO_CONFIG),
-        Some((config, _)) if !p.enabled(config) => Capabilities::unavailable(format!(
-            "{} is off on this hotspot. Turn it on in Settings → Modes to change its links.",
-            p.call_mode()
-        )),
-        Some((config, text)) => p.capabilities(&Context {
-            config,
-            config_text: text,
-            paths,
-            profile,
-            api_key,
-        }),
+    let (caps, returns) = match loaded {
+        None => (Capabilities::unavailable(NO_CONFIG), None),
+        Some((config, _)) if !p.enabled(config) => (
+            Capabilities::unavailable(format!(
+                "{} is off on this hotspot. Turn it on in Settings → Modes to change its links.",
+                p.call_mode()
+            )),
+            None,
+        ),
+        Some((config, text)) => {
+            let ctx = Context {
+                config,
+                config_text: text,
+                paths,
+                profile,
+                api_key,
+            };
+            (p.capabilities(&ctx), p.returns(&ctx))
+        }
     };
-    json!({
+    let mut entry = json!({
         "mode": p.mode(),
         "call_mode": p.call_mode(),
         "capabilities": caps,
         "state": p.state(s),
-    })
+    });
+    if let Some(returns) = returns {
+        entry["returns"] = returns;
+    }
+    entry
+}
+
+/// What a quiet spell does, for [`Provider::returns`]: after `minutes`
+/// without traffic the gateway goes back to the startup link (when there is
+/// one and `relinks`) or unlinks. `null` when it never acts (`minutes` 0).
+pub fn quiet(minutes: u32, relinks: bool) -> Value {
+    if minutes == 0 {
+        return Value::Null;
+    }
+    json!({ "minutes": minutes, "to": if relinks { "startup" } else { "unlink" } })
 }
 
 /// The query of `GET /api/v1/links`.
@@ -383,7 +434,8 @@ pub(crate) async fn run(
         let reason = caps.reason.as_deref().unwrap_or(NO_CONFIG);
         return refuse(StatusCode::CONFLICT, reason);
     }
-    if caps.how == How::Live && !request.confirm {
+    // Keeping changes the config, which waits for the call to end instead.
+    if caps.how == How::Live && !request.confirm && request.action != Action::Keep {
         let busy = state.feed.busy_modes(crate::apply::idle::HANG_TIME);
         if busy.contains(provider.call_mode()) {
             let answer = json!({
@@ -401,6 +453,16 @@ pub(crate) async fn run(
         Ok(plan) => plan,
         Err(r) => return refuse(r.status, &r.message),
     };
+    if request.preview {
+        // Before anything is sent: a preview never changes the hotspot.
+        return match plan {
+            Plan::Config { toml } => crate::app::preview_body(state, Bytes::from(toml)).await,
+            Plan::Command { .. } | Plan::Call { .. } => refuse(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "This change takes effect at once, with no restart, so there is nothing to preview. Send it without the preview to make it.",
+            ),
+        };
+    }
     match plan {
         Plan::Command {
             topic,

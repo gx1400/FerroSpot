@@ -22,6 +22,7 @@ use crate::feed::{BrokerTarget, Feed};
 use crate::host::Authority;
 
 mod preview;
+pub(crate) use preview::preview_body;
 mod reflectors;
 pub(crate) mod restart;
 mod talkgroups;
