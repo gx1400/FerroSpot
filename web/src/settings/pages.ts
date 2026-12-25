@@ -45,7 +45,7 @@ export interface FieldSpec {
   help?: Key
   /** Background behind the label's (i), at most 240 characters; shown
    * under the field with Help text: Detailed (#569). Neither is drawn on
-   * secret or slot fields, which have no label line. */
+   * slot fields, which have no label line. */
   tip?: Key
   /** Shown after the field; units like MHz are never translated. */
   unit?: Key
