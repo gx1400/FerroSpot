@@ -4,6 +4,7 @@
 // M17 reflector and module).
 // Pure and unit-tested; StatusBar.tsx draws them.
 import { callsOf, type Call, type Radio, type Snapshot } from './feed.ts'
+import { dstarRows, dstarSummary } from './dstarStatus.ts'
 import { t } from './i18n/index.ts'
 import { dmrNetworkStatus, m17On, m17RowStatus, m17Target, modeEnabled as enabled, ysfLinkState, type Status } from './status.ts'
 
@@ -136,7 +137,7 @@ export function slotTalkgroups(calls: readonly Call[]): SlotTalkgroups[] {
 }
 
 export interface ModePill {
-  id: 'dmr' | 'ysf' | 'm17'
+  id: 'dstar' | 'dmr' | 'ysf' | 'm17'
   /** The mode, shown first: `DMR`. */
   label: string
   /** The link state; its tone colours the pill. */
@@ -147,6 +148,24 @@ export interface ModePill {
   name: string
   rows: DetailRow[]
   note?: string
+}
+
+/** D-Star (#634, criteria line 15): the Networks card's D-Star row in tone
+ * and words, or its REF rows' trouble; the sheet lists those rows.
+ * `undefined` while D-Star is off. */
+export function dstarPill(snapshot: Snapshot | undefined, time?: (iso: string) => string): ModePill | undefined {
+  const rows = dstarRows(snapshot, time)
+  const status = dstarSummary(rows)
+  if (!status) return undefined
+  const said = (s: Status) => (s.detail ? `${s.text}. ${s.detail}` : s.text)
+  return {
+    id: 'dstar',
+    label: 'D-Star',
+    status,
+    values: [],
+    name: `D-Star ${said(status)}`,
+    rows: rows.map((r): DetailRow => [r.label, said(r.status)]),
+  }
 }
 
 /** DMR: the network login state, the colour code and the talkgroups heard

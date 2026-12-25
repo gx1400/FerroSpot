@@ -4,11 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { resetAuth } from '../auth/session.ts'
-import { demoConfigResponse, resetDemoConfig } from '../demo/config.ts'
+import { DEMO_CONFIG, demoConfigResponse, resetDemoConfig, setDemoConfig } from '../demo/config.ts'
 import { PERIOD_S, snapshotAt } from '../demo/scenario.ts'
 import { filterItems, STATIC_ITEMS } from '../palette.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
+import { TYPING_PAUSE_MS } from './hostfiles/OwnEntries.tsx'
 import Settings from './Settings.tsx'
-import { CHECK_DELAY_MS, editor, forgetDiscarded, resetEditor } from './store.ts'
+import { CHECK_DELAY_MS, discard, editor, forgetDiscarded, isDirty, resetEditor, setLocalError } from './store.ts'
 
 class InertEventSource {
   addEventListener() {}
@@ -349,7 +351,7 @@ describe('Settings', () => {
     render(<Settings page="radio" />)
     const modem = await screen.findByLabelText('Modem type')
     fireEvent.change(modem, { target: { value: 'null' } })
-    expect(screen.getByText('Changed, was On a serial port or USB')).toBeInTheDocument()
+    expect(screen.getByText('Changed, was MMDVM modem (GPIO hat or USB)')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Undo Modem type' }))
     expect(screen.getByLabelText('Port')).toHaveValue('/dev/ttyAMA0')
     expect(editor.get().draft).toEqual(editor.get().saved)
@@ -536,7 +538,8 @@ describe('Settings', () => {
 
   it('reports a preview that fails, and a refused apply', async () => {
     render(<Settings page="hostfiles" />)
-    const on = await screen.findByRole('switch', { name: 'Download the DMR ID database' })
+    fireEvent.click(await screen.findByRole('button', { name: 'DMR IDs' }))
+    const on = screen.getByRole('switch', { name: 'Download the DMR ID database' })
     serve((_m, url) => (url.pathname.endsWith('/preview') ? new Response('', { status: 500 }) : undefined))
     fireEvent.click(on)
     await settle()
@@ -685,6 +688,623 @@ describe('every settings page in the shell (#429)', () => {
       expect(a.getAttribute('aria-label')).toBeNull()
     }
     expect(credit).toHaveTextContent('To run your own host-file source, self-host it with that generator.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  const HELP = 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.'
+  const TIP =
+    "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+    'other networks keep the number alone. When off, the file already on the hotspot is still used.'
+  afterEach(() => displayPref.set({ ...DISPLAY_DEFAULTS }))
+
+  async function hostfiles() {
+    render(<Settings page="hostfiles" />)
+    // The list's row, opened (#740).
+    fireEvent.click(await screen.findByRole('button', { name: 'Talkgroup names' }))
+    const section = screen.getByRole('group', { name: 'Talkgroup names' })
+    return { section, toggle: within(section).getByRole('switch', { name: 'Download talkgroup names' }) }
+  }
+
+  it('says the help line and puts the tip behind an (i) on the switch label, before the switch and URL', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).getByText(HELP)).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain('Nextion screen on layout 3')
+    const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+    // A native button: Enter and Space activate it as a click (e2e/settings-help.e2e.ts presses them).
+    expect(about.tagName).toBe('BUTTON')
+    expect(about).toHaveAttribute('type', 'button')
+    expect(about.closest('.cfg-label-row')).toHaveTextContent('Download talkgroup names')
+    expect(within(section).queryByText(TIP)).toBeNull()
+    // Keyboard order: the (i), the switch, then the URL field; nothing jumps the order.
+    const url = within(section).getByRole('textbox', { name: 'Download the talkgroup names from' })
+    expect(about.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.compareDocumentPosition(url) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const el of [about, toggle, url]) expect(el.tabIndex).toBe(0)
+    // A click opens it, Esc closes it and the focus stays on the (i).
+    about.focus()
+    fireEvent.click(about)
+    expect(within(section).getByText(TIP)).toBeInTheDocument()
+    expect(about).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.keyDown(about, { key: 'Escape' })
+    expect(within(section).queryByText(TIP)).toBeNull()
+    expect(about).toHaveFocus()
+  })
+
+  it('keeps both texts whether the switch is on or off', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'brief' })
+    const { section, toggle } = await hostfiles()
+    const first = (toggle as HTMLInputElement).checked
+    for (const on of [!first, first]) {
+      fireEvent.click(toggle)
+      expect(toggle).toHaveProperty('checked', on)
+      expect(within(section).getByText(HELP)).toBeInTheDocument()
+      const about = within(section).getByRole('button', { name: 'About Download talkgroup names' })
+      fireEvent.click(about)
+      expect(within(section).getByText(TIP)).toBeInTheDocument()
+      fireEvent.click(about)
+      expect(within(section).queryByText(TIP)).toBeNull()
+    }
+  })
+
+  it('shows the tip under the help line, with no (i), with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    const { section, toggle } = await hostfiles()
+    expect(within(section).queryByRole('button', { name: /^About / })).toBeNull()
+    const help = within(section).getByText(HELP)
+    const tip = within(section).getByText(TIP)
+    expect(help.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(TIP))
+  })
+})
+
+describe('Host files → one row per list (#740)', () => {
+  const NAMES = [
+    'DMR IDs',
+    'Talkgroup names',
+    'YSF reflectors',
+    'FCS rooms',
+    'D-Star DExtra',
+    'D-Star DCS',
+    'D-Star DPlus',
+    'D-Star XLX',
+    'M17 reflectors',
+    'P25 reflectors',
+    'NXDN reflectors',
+  ]
+  const rows = () => within(screen.getByTestId('hostfiles-rows'))
+  const row = (id: string) => screen.getByTestId(`hostfiles-row-${id}`)
+
+  /** The System report's host-file lines, as the hotspot sends them. */
+  function report(): Response {
+    const s = Math.floor(Date.now() / 1000)
+    return new Response(
+      JSON.stringify({
+        services: [],
+        resources: { uptime_secs: 60, budgets: { rss_bytes: 1, container_bytes: 1, idle_cpu_percent: 5 } },
+        hostfiles: [
+          { file: 'dmr_ids', source: 'download', url: 'https://radioid.net/static/user.csv', checked: s - 3 * 3600, entries: 312407, last_ok: true },
+          { file: 'ysf_hosts', source: 'image', fetched: s - 4 * 86_400, entries: 1412 },
+          { file: 'fcs_rooms', source: 'image' },
+        ],
+      }),
+    )
+  }
+  const withReport = () => serve((_m, url) => (url.pathname === '/api/v1/system' ? report() : undefined))
+
+  it('lists every host file in order as a closed row, the credit last', async () => {
+    render(<Settings page="hostfiles" />)
+    await screen.findByTestId('hostfiles-rows')
+    const heads = rows().getAllByRole('heading', { level: 2 })
+    expect(heads.map((h) => h.textContent)).toEqual(NAMES)
+    // Closed: no field of any list is on the page, and nothing is expanded.
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    for (const b of rows().getAllByRole('button')) expect(b).toHaveAttribute('aria-expanded', 'false')
+    const credit = screen.getByTestId('hostfiles-credit')
+    expect(heads.at(-1)!.compareDocumentPosition(credit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('gives a row with settings one button in its heading, and a row without any no control at all', async () => {
+    render(<Settings page="hostfiles" />)
+    await screen.findByTestId('hostfiles-rows')
+    expect(rows().getAllByRole('button').map((b) => b.textContent)).toEqual(['DMR IDs', 'Talkgroup names', 'M17 reflectors'])
+    const button = rows().getByRole('button', { name: 'DMR IDs' })
+    expect(button.parentElement?.tagName).toBe('H2')
+    expect(button.parentElement?.children).toHaveLength(1)
+    const body = document.getElementById(button.getAttribute('aria-controls')!)!
+    expect(body).not.toBeVisible()
+    // No box, no disabled control and no "coming soon" on a list with nothing to set yet.
+    const nxdn = row('nxdn')
+    expect(within(nxdn).queryByRole('button')).toBeNull()
+    expect(nxdn.querySelector('input, textarea, select, [disabled], [aria-disabled]')).toBeNull()
+    expect(nxdn).toHaveTextContent(/^NXDN reflectors$/)
+  })
+
+  describe('your own entries, in the M17 row (#740 part B2)', () => {
+    const NAME = 'Your own entries M17 reflectors'
+    const said = () => row('m17').querySelector('.hf-own > [role="status"]')!
+    const own = () => (editor.get().draft.hostfiles as { own?: { m17?: string[] } } | undefined)?.own?.m17
+    const refuseLines = (list: object[]) =>
+      serve((m, url) =>
+        m === 'POST' && url.pathname.endsWith('/validate')
+          ? new Response(JSON.stringify({ errors: list.map((list_line) => ({ path: 'hostfiles.own.m17', message: 'line 1: bad', kind: 'invalid_value', list_line })) }), { status: 422 })
+          : undefined,
+      )
+    async function openRow() {
+      render(<Settings page="hostfiles" />)
+      const button = await screen.findByRole('button', { name: 'M17 reflectors' })
+      fireEvent.click(button)
+      return { button, box: screen.getByRole<HTMLTextAreaElement>('textbox', { name: NAME }) }
+    }
+
+    it('is one plain text box with its help line and (i), empty without a word about it', async () => {
+      const { box } = await openRow()
+      expect(box.tagName).toBe('TEXTAREA')
+      expect(box).toHaveValue('')
+      expect(box).toHaveAttribute('rows', '3')
+      expect(box).toHaveAttribute('wrap', 'off')
+      expect(box).toHaveAttribute('spellcheck', 'false')
+      expect(box).toHaveAttribute('autocapitalize', 'off')
+      expect(box).toHaveAttribute('dir', 'ltr')
+      expect(box).not.toHaveAttribute('placeholder')
+      expect(box).not.toHaveAttribute('aria-invalid')
+      const group = within(screen.getByRole('group', { name: 'M17 reflectors' }))
+      expect(group.getByText('Your own entries').tagName).toBe('LABEL')
+      expect(box).toHaveAccessibleDescription('One per line: name, address, port. E.g. M17-ABC m17.example.org 17000')
+      expect(group.getByText('M17-ABC m17.example.org 17000').tagName).toBe('CODE')
+      fireEvent.click(group.getByRole('button', { name: 'About Your own entries' }))
+      expect(group.getByText(/^Added to the downloaded list\..*A line starting with # is a note\.$/)).toBeVisible()
+      expect(group.queryByRole('list')).toBeNull()
+      expect(said()).toBeEmptyDOMElement()
+    })
+
+    it('puts the tip under the box with Help text: Detailed', async () => {
+      displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+      const { box } = await openRow()
+      expect(screen.queryByRole('button', { name: 'About Your own entries' })).toBeNull()
+      expect(box).toHaveAccessibleDescription(/E\.g\. M17-ABC m17\.example\.org 17000 Added to the downloaded list\./)
+    })
+
+    it('keeps the lines in the draft, counts them on the header and grows with them', async () => {
+      const { button, box } = await openRow()
+      const scrolled = vi.fn()
+      Element.prototype.scrollIntoView = scrolled
+      box.focus()
+      fireEvent.change(box, { target: { value: 'M17-ABC m17.example.org 17000\n# mine\nM17-DEF 192.0.2.7 17000\n\n' } })
+      expect(own()).toEqual(['M17-ABC m17.example.org 17000', '# mine', 'M17-DEF 192.0.2.7 17000'])
+      // Grown while typed in, it is kept clear of the bars.
+      expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' })
+      // What was typed stays as typed, its empty lines too.
+      expect(box).toHaveValue('M17-ABC m17.example.org 17000\n# mine\nM17-DEF 192.0.2.7 17000\n\n')
+      expect(box).toHaveAttribute('rows', '5')
+      expect(button).toHaveAccessibleName('M17 reflectors, 2 of your own, 1 unsaved change')
+      await settle()
+      expect(said()).toHaveTextContent('No problems')
+      fireEvent.change(box, { target: { value: Array.from({ length: 14 }, (_, i) => `# ${i}`).join('\n') } })
+      expect(box).toHaveAttribute('rows', '12')
+      // Emptied, it is the saved config's empty list again: no change.
+      fireEvent.change(box, { target: { value: '\n' } })
+      expect(own() ?? []).toEqual([])
+      expect(button).toHaveAccessibleName('M17 reflectors')
+      // Nothing left over from the edit: no [hostfiles.own], no bar, no question on leaving.
+      expect(isDirty(editor.get())).toBe(false)
+      await settle()
+      expect(screen.queryByTestId('config-bar')).not.toBeInTheDocument()
+      // Discarded, the box shows the saved lines again.
+      fireEvent.change(box, { target: { value: 'M17-ABC m17.example.org 17000' } })
+      act(() => discard())
+      expect(box).toHaveValue('')
+      await settle()
+    })
+
+    it('says nothing new when the check itself fails', async () => {
+      serve((m, url) => (m === 'POST' && url.pathname.endsWith('/validate') ? new Response('', { status: 500 }) : undefined))
+      const { box } = await openRow()
+      fireEvent.change(box, { target: { value: 'M17-ABC m17.example.org 17000' } })
+      await settle()
+      expect(editor.get().previewError).toBeDefined()
+      expect(said()).not.toHaveTextContent('No problems')
+    })
+
+    it('lists the hotspot\'s findings by line, each a button that selects its line', async () => {
+      refuseLines([
+        { kind: 'shape', line: 2 },
+        { kind: 'port', line: 3, value: '70000' },
+        { kind: 'repeat', line: 4, value: 'M17-ABC', other_line: 1 },
+      ])
+      const { button, box } = await openRow()
+      fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF\nM17-GHI b.example 70000\nM17-ABC c.example 17000' } })
+      // Not while the hotspot is still looking at the keystroke.
+      expect(said()).toBeEmptyDOMElement()
+      await settle()
+      const list = within(screen.getByRole('group', { name: 'M17 reflectors' })).getByRole('list')
+      expect(within(list).getAllByRole('button').map((b) => b.textContent)).toEqual([
+        'Line 2: expected name, address, port.',
+        'Line 3: the port must be a number from 1 to 65535.',
+        'Line 4: M17-ABC is already on line 1.',
+      ])
+      expect(list.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(3)
+      expect(box).toHaveAttribute('aria-invalid', 'true')
+      expect(box.getAttribute('aria-describedby')!.split(' ')).toContain(list.id)
+      expect(said()).toHaveTextContent('3 lines need fixing')
+      // The header says it too, open or closed, with the warning icon.
+      expect(button).toHaveAccessibleName('M17 reflectors, 3 lines need fixing, 4 of your own, 1 unsaved change')
+      expect(button.querySelector('.hf-flag svg[aria-hidden="true"]')).not.toBeNull()
+      expect(screen.getByRole('button', { name: 'Review and apply' })).toBeDisabled()
+      fireEvent.click(within(list).getByRole('button', { name: /^Line 3/ }))
+      expect(box).toHaveFocus()
+      expect(box.value.slice(box.selectionStart, box.selectionEnd)).toBe('M17-GHI b.example 70000')
+      fireEvent.click(button)
+      expect(button).toHaveAccessibleName('M17 reflectors, 3 lines need fixing, 4 of your own, 1 unsaved change')
+    })
+
+    describe('the browser\'s own check (#740 part B2b)', () => {
+      const buttons = () => within(screen.getByRole('group', { name: 'M17 reflectors' })).queryAllByRole('button', { name: /^(Line|Too many)/ })
+      const texts = () => buttons().map((b) => b.textContent)
+      const pause = () => act(() => new Promise((r) => setTimeout(r, TYPING_PAUSE_MS + 20)))
+
+      it('finds the mistakes at once, before the hotspot has answered, and holds the review back', async () => {
+        const { button, box } = await openRow()
+        // The caret is on the empty fourth line.
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF\nM17-GHI b.example 70000\n' } })
+        expect(editor.get().checking).toBe(true)
+        expect(texts()).toEqual(['Line 2: expected name, address, port.', 'Line 3: the port must be a number from 1 to 65535.'])
+        expect(box).toHaveAttribute('aria-invalid', 'true')
+        expect(button).toHaveAccessibleName('M17 reflectors, 2 lines need fixing, 3 of your own, 1 unsaved change')
+        expect(editor.get().local['hostfiles.own.m17']).toBe('2 lines need fixing')
+        expect(screen.getByRole('button', { name: 'Review and apply' })).toBeDisabled()
+        // The review bar counts the same lines as the header.
+        expect(screen.getByTestId('config-bar')).toHaveTextContent('2 mistakes to fix before applying')
+        // Heard once the hotspot has answered, not per keystroke.
+        expect(said()).toBeEmptyDOMElement()
+        await settle()
+        // The hotspot's answer takes over: the same lines, and the hold is its own.
+        expect(texts()).toEqual(['Line 2: expected name, address, port.', 'Line 3: the port must be a number from 1 to 65535.'])
+        expect(editor.get().local).toEqual({})
+        expect(said()).toHaveTextContent('2 lines need fixing')
+        // Fixed, the mistakes go at once.
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\n\n\n' } })
+        expect(texts()).toEqual([])
+        expect(box).not.toHaveAttribute('aria-invalid')
+        await settle()
+        expect(screen.getByRole('button', { name: 'Review and apply' })).toBeEnabled()
+      })
+
+      it('leaves the line being typed in alone until a pause, or until the box is left', async () => {
+        // The hotspot can't be asked: what shows is the browser's.
+        serve((m, url) => (m === 'POST' && url.pathname.endsWith('/validate') ? new Response('', { status: 500 }) : undefined))
+        const { box } = await openRow()
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF b.ex' } })
+        expect(texts()).toEqual([])
+        await pause()
+        expect(texts()).toEqual(['Line 2: expected name, address, port.'])
+        expect(editor.get().previewError).toBeDefined()
+        // The count is said, though the hotspot's check failed; never that all is fine.
+        expect(said()).toHaveTextContent('1 line needs fixing')
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF b.example 0' } })
+        expect(texts()).toEqual([])
+        fireEvent.blur(box)
+        expect(texts()).toEqual(['Line 2: the port must be a number from 1 to 65535.'])
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF b.example 17000' } })
+        await pause()
+        expect(texts()).toEqual([])
+        // Fixed, nothing is said: not the old count, and never that all is fine.
+        expect(said()).toBeEmptyDOMElement()
+        // Left with its mistake, the page lets go of its hold on the review.
+        fireEvent.change(box, { target: { value: 'M17-DEF\n' } })
+        expect(editor.get().local['hostfiles.own.m17']).toBe('1 line needs fixing')
+        cleanup()
+        expect(editor.get().local).toEqual({})
+        await settle()
+      })
+
+      it('keeps the review bar\'s count steady while the hotspot checks an edit that changes no mistake', async () => {
+        refuseLines([
+          { kind: 'shape', line: 2 },
+          { kind: 'shape', line: 3 },
+        ])
+        const { box } = await openRow()
+        const bar = () => screen.getByTestId('config-bar')
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF\nM17-GHI' } })
+        await settle()
+        expect(bar()).toHaveTextContent('2 mistakes to fix before applying')
+        // One more keystroke on the good first line.
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17001\nM17-DEF\nM17-GHI', selectionStart: 23, selectionEnd: 23 } })
+        expect(editor.get().checking).toBe(true)
+        expect(bar()).toHaveTextContent('2 mistakes to fix before applying')
+        await settle()
+        expect(bar()).toHaveTextContent('2 mistakes to fix before applying')
+      })
+
+      it('never points an error at a line that has moved while the hotspot is still checking', async () => {
+        // A hotspot that keeps saying line 2, whatever it is sent.
+        refuseLines([{ kind: 'shape', line: 2 }])
+        const { box } = await openRow()
+        fireEvent.change(box, { target: { value: 'M17-ABC a.example 17000\nM17-DEF' } })
+        await settle()
+        expect(texts()).toEqual(['Line 2: expected name, address, port.'])
+        // A note goes in above: the mistake is on line 3 now.
+        fireEvent.change(box, { target: { value: '# mine\nM17-ABC a.example 17000\nM17-DEF', selectionStart: 6, selectionEnd: 6 } })
+        expect(editor.get().checking).toBe(true)
+        expect(texts()).toEqual(['Line 3: expected name, address, port.'])
+        fireEvent.click(buttons()[0]!)
+        expect(box.value.slice(box.selectionStart, box.selectionEnd)).toBe('M17-DEF')
+        // Where the two differ, the hotspot's answer is the one that stands.
+        await settle()
+        expect(texts()).toEqual(['Line 2: expected name, address, port.'])
+      })
+
+      it('counts every bad line and names the whole list when it is too long', async () => {
+        const { button, box } = await openRow()
+        fireEvent.change(box, { target: { value: `${'bad\n'.repeat(12)}` } })
+        expect(buttons()).toHaveLength(5)
+        expect(button).toHaveAccessibleName(/^M17 reflectors, 12 lines need fixing/)
+        await settle()
+        // The demo hotspot agrees: 10 by line and 2 more.
+        expect(button).toHaveAccessibleName(/^M17 reflectors, 12 lines need fixing/)
+        fireEvent.change(box, { target: { value: `${'# note\n'.repeat(201)}` } })
+        expect(within(screen.getByRole('group', { name: 'M17 reflectors' })).getByRole('list')).toHaveTextContent('Too many entries: this list takes at most 200.')
+        await settle()
+      })
+    })
+
+    it('names 5 lines and counts the rest, and opens a closed row on a mistake', async () => {
+      refuseLines([...[1, 2, 3, 4, 5, 6].map((line) => ({ kind: 'shape', line })), { kind: 'more', count: 2 }, { kind: 'too_many', count: 200 }])
+      const { button, box } = await openRow()
+      fireEvent.change(box, { target: { value: 'x' } })
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      await settle()
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      const items = within(within(screen.getByRole('group', { name: 'M17 reflectors' })).getByRole('list')).getAllByRole('listitem')
+      expect(items).toHaveLength(6)
+      expect(items[5]).toHaveTextContent(/^and 4 more lines$/)
+      expect(button).toHaveAccessibleName(/^M17 reflectors, 9 lines need fixing/)
+    })
+
+    // Review changes (#740 part B3, UI criteria 14 and 15).
+    describe('in Review changes', () => {
+      const SAVED = ['M17-OLD 192.0.2.1 17000', 'M17-ABC m17.example.org 17000']
+      const withOwn = (config = DEMO_CONFIG) => setDemoConfig(`${config}\n[hostfiles.own]\nm17 = ${JSON.stringify(SAVED)}\n`)
+      /** The box edited and the review sheet open. */
+      async function review(text: string) {
+        render(<Settings page="hostfiles" />)
+        fireEvent.click(await screen.findByRole('button', { name: 'M17 reflectors, 2 of your own' }))
+        fireEvent.change(screen.getByRole('textbox', { name: NAME }), { target: { value: text } })
+        await settle()
+        fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+        return screen.getByRole('dialog', { name: 'Review changes' })
+      }
+      const lines = (sheet: HTMLElement) => [...sheet.querySelectorAll('.cfg-own-lines li')].map((li) => li.textContent)
+
+      it('shows the box under Host files as the lines added and removed, and has no Save of its own', async () => {
+        withOwn()
+        const sheet = await review('M17-ABC m17.example.org 17000\n# the club\nM17-NEW 192.0.2.9 17000')
+        const group = within(sheet).getByRole('heading', { level: 4, name: /^Host files/ }).closest('section')!
+        expect(within(group).getByText('M17 reflectors: Your own entries')).toBeInTheDocument()
+        expect(lines(group)).toEqual(['Added: # the club', 'Added: M17-NEW 192.0.2.9 17000', 'Removed: M17-OLD 192.0.2.1 17000'])
+        // Each line as typed, left to right and never translated; no list cut short with an arrow.
+        const code = within(group).getByText('M17-NEW 192.0.2.9 17000')
+        expect(code.tagName).toBe('CODE')
+        expect(code).toHaveAttribute('translate', 'no')
+        expect(code).toHaveAttribute('dir', 'ltr')
+        expect(group).not.toHaveTextContent('→')
+        // The demo hotspot has M17 off: no list is written for m17-gateway, so nothing restarts.
+        expect(within(sheet).getByText('Nothing restarts; the change takes effect at once.')).toBeInTheDocument()
+        // The row has no Save or Apply of its own: the draft is applied from the bar, like any field.
+        expect(within(screen.getByRole('group', { name: 'M17 reflectors', hidden: true })).queryByRole('button', { name: /save|apply/i, hidden: true })).toBeNull()
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Apply' }))
+        expect(await within(sheet).findByRole('status')).toHaveTextContent('Applied. Nothing needed a restart.')
+        expect(calls.find((c) => c.method === 'PUT')!.body).toContain('"M17-NEW 192.0.2.9 17000"')
+      })
+
+      it('says M17 goes off the air while m17-gateway restarts, where the hotspot runs M17', async () => {
+        withOwn(`${DEMO_CONFIG.replace('kind = "serial"', 'kind = "sx1255"')}\n[m17]\nenabled = true\n`)
+        const sheet = await review(`${SAVED.join('\n')}\nM17-NEW 192.0.2.9 17000`)
+        expect(screen.getByTestId('config-bar')).toHaveTextContent('1 change · M17 goes off the air')
+        expect(lines(sheet)).toEqual(['Added: M17-NEW 192.0.2.9 17000'])
+        expect(within(sheet).getByText('M17 goes off the air for a few seconds while m17-gateway restarts.')).toBeInTheDocument()
+        fireEvent.click(within(sheet).getByRole('button', { name: 'Apply' }))
+        expect(await within(sheet).findByRole('status')).toHaveTextContent('Applied. Restarted m17-gateway.')
+      })
+
+      it('lists 10 lines and counts the rest, and says so when only the order changed', async () => {
+        withOwn()
+        const many = Array.from({ length: 12 }, (_, i) => `M17-N${String(i).padStart(2, '0')} 192.0.2.${i + 1} 17000`)
+        const sheet = await review([...SAVED, ...many].join('\n'))
+        expect(lines(sheet)).toEqual([...many.slice(0, 10).map((l) => `Added: ${l}`), 'and 2 more lines'])
+        fireEvent.keyDown(document, { key: 'Escape' })
+        fireEvent.change(screen.getByRole('textbox', { name: NAME }), { target: { value: [...SAVED].reverse().join('\n') } })
+        await settle()
+        fireEvent.click(screen.getByRole('button', { name: 'Review and apply' }))
+        const again = screen.getByRole('dialog', { name: 'Review changes' })
+        expect(lines(again)).toEqual([])
+        expect(within(again).getByText('The same lines, in another order or with other spacing.')).toBeInTheDocument()
+      })
+    })
+  })
+
+  it('opens and closes a row from its header, keeping the fields and their words', async () => {
+    render(<Settings page="hostfiles" />)
+    const button = await screen.findByRole('button', { name: 'DMR IDs' })
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    const body = screen.getByRole('group', { name: 'DMR IDs' })
+    expect(body.id).toBe(button.getAttribute('aria-controls'))
+    // The download switch first, then where it downloads from, labels unchanged.
+    const on = within(body).getByRole('switch', { name: 'Download the DMR ID database' })
+    const url = within(body).getByRole('textbox', { name: 'Download the DMR IDs from' })
+    expect(on.compareDocumentPosition(url) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The other rows stay closed.
+    expect(screen.getByRole('button', { name: 'Talkgroup names' })).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('switch')).toBeNull()
+  })
+
+  it('says what the hotspot has of each list as plain text, each part only when known', async () => {
+    withReport()
+    render(<Settings page="hostfiles" />)
+    await waitFor(() => expect(row('dmr-ids')).toHaveTextContent('312,407 entries · checked 3 h ago'))
+    // A list that came with FerroSpot is dated, not checked.
+    expect(row('ysf')).toHaveTextContent('1,412 entries · dated 4 d ago')
+    // Nothing known: the name alone, with no separator left over.
+    expect(row('fcs')).toHaveTextContent(/^FCS rooms$/)
+    expect(row('talkgroups')).toHaveTextContent(/^Talkgroup names$/)
+    // Quiet text, not a chip: the same muted line the settings use.
+    const meta = row('dmr-ids').querySelector('.hf-meta')!
+    expect(meta.className).toBe('detail hf-meta')
+    expect(row('dmr-ids').querySelector('.chip, .badge')).toBeNull()
+    // The header's name reads "DMR IDs, 312,407 entries · checked 3 h ago".
+    expect(within(row('dmr-ids')).getByRole('button')).toHaveAccessibleName('DMR IDs, 312,407 entries · checked 3 h ago')
+  })
+
+  it('marks a row with unapplied changes on its header, closed or open', async () => {
+    render(<Settings page="hostfiles" />)
+    const button = await screen.findByRole('button', { name: 'DMR IDs' })
+    fireEvent.click(button)
+    fireEvent.click(screen.getByRole('switch', { name: 'Download the DMR ID database' }))
+    expect(button).toHaveAccessibleName('DMR IDs, 1 unsaved change')
+    expect(button.querySelector('.cfg-unsaved')).toHaveTextContent('1 unsaved change')
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    expect(button).toHaveAccessibleName('DMR IDs, 1 unsaved change')
+    expect(screen.getByRole('button', { name: 'Talkgroup names' }).querySelector('.cfg-unsaved')).toBeNull()
+    await settle()
+  })
+
+  it('opens the row a link names and focuses its header, once per link', async () => {
+    window.history.replaceState(null, '', '/settings/hostfiles#talkgroups')
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    render(<Settings page="hostfiles" />)
+    const button = await screen.findByRole('button', { name: 'Talkgroup names' })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    await waitFor(() => expect(button).toHaveFocus())
+    expect(scrolled).toHaveBeenCalledWith({ block: 'start' })
+    expect(screen.getByRole('button', { name: 'DMR IDs' })).toHaveAttribute('aria-expanded', 'false')
+    // Closed by hand, it stays closed: the link doesn't open it again.
+    fireEvent.click(button)
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    // A row with nothing to open takes the focus on its heading.
+    act(() => {
+      window.location.hash = '#nxdn'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    await waitFor(() => expect(within(row('nxdn')).getByRole('heading')).toHaveFocus())
+    // A fragment that names no row does nothing.
+    act(() => {
+      window.location.hash = '#nope'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    // A link that newly names the row opens it again.
+    act(() => {
+      window.location.hash = '#talkgroups'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  describe('a mistake in a row opened or closed by hand', () => {
+    const refuseUrl = () =>
+      serve((m, url) =>
+        m === 'POST' && url.pathname.endsWith('/validate')
+          ? new Response(JSON.stringify({ errors: [{ path: 'hostfiles.talkgroups.url', message: 'must be an https URL', kind: 'invalid_value' }] }), { status: 422 })
+          : undefined,
+      )
+    async function typeUrl() {
+      render(<Settings page="hostfiles" />)
+      const button = await screen.findByRole('button', { name: 'Talkgroup names' })
+      fireEvent.click(button)
+      const url = screen.getByRole('textbox', { name: 'Download the talkgroup names from' })
+      fireEvent.change(url, { target: { value: 'http://x' } })
+      fireEvent.blur(url)
+      return button
+    }
+
+    it('is named on the header of a row closed after the hotspot found it', async () => {
+      refuseUrl()
+      const button = await typeUrl()
+      await settle()
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByText('must be an https URL.')).toBeVisible()
+      // Open, the field itself says it. Closed, the header does: an icon
+      // and words, in the button's name.
+      expect(button).toHaveAccessibleName('Talkgroup names, 1 unsaved change')
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      expect(button).toHaveAccessibleName('Talkgroup names, 1 unsaved change, 1 mistake')
+      const flag = button.querySelector('.hf-flag')!
+      expect(flag).toHaveTextContent(/^1 mistake$/)
+      expect(flag.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+      // The other rows carry no marker.
+      expect(screen.getByRole('button', { name: 'DMR IDs' }).querySelector('.hf-flag')).toBeNull()
+    })
+
+    it('opens the row again when the hotspot finds it after a close by hand', async () => {
+      refuseUrl()
+      const button = await typeUrl()
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      expect(button.querySelector('.hf-flag')).toBeNull()
+      await settle()
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      // The field was left before the row closed, so its mistake shows.
+      expect(within(screen.getByRole('group', { name: 'Talkgroup names' })).getByText('must be an https URL.')).toBeVisible()
+      expect(button.querySelector('.hf-flag')).toBeNull()
+    })
+
+    it('names a mistake the browser found itself, as the review bar counts it (words.ts)', async () => {
+      render(<Settings page="hostfiles" />)
+      const button = await screen.findByRole('button', { name: 'DMR IDs' })
+      // No field of a row can be typed into such a mistake yet (an empty
+      // address means the default), so it is set as a field sets it.
+      act(() => setLocalError(['hostfiles', 'dmr_ids', 'url'], 'Enter a value.'))
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      fireEvent.click(button)
+      expect(button).toHaveAttribute('aria-expanded', 'false')
+      expect(button).toHaveAccessibleName('DMR IDs, 1 mistake')
+      act(() => setLocalError(['hostfiles', 'dmr_ids', 'url'], undefined))
+      expect(button).toHaveAccessibleName('DMR IDs')
+    })
+
+    it('keeps the row open once the mistake is fixed, and drops the marker', async () => {
+      refuseUrl()
+      const button = await typeUrl()
+      await settle()
+      serve(() => undefined)
+      const url = screen.getByRole('textbox', { name: 'Download the talkgroup names from' })
+      fireEvent.change(url, { target: { value: 'https://x.example/tg.json' } })
+      fireEvent.blur(url)
+      await settle()
+      // It doesn't shut under the person who fixed it.
+      expect(button).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.queryByText('must be an https URL.')).toBeNull()
+      fireEvent.click(button)
+      expect(button).toHaveAccessibleName('Talkgroup names, 1 unsaved change')
+      expect(button.querySelector('.hf-flag')).toBeNull()
+      // Closed, its fields are out of the way of every reader.
+      expect(screen.queryByRole('textbox')).toBeNull()
+      expect(document.getElementById(button.getAttribute('aria-controls')!)).not.toBeVisible()
+    })
+  })
+
+  it('opens a closed row when the hotspot finds a mistake in it, so it is never hidden', async () => {
+    serve((m, url) =>
+      m === 'POST' && url.pathname.endsWith('/validate')
+        ? new Response(JSON.stringify({ errors: [{ path: 'hostfiles.talkgroups.url', message: 'must be an https URL', kind: 'invalid_value' }] }), { status: 422 })
+        : undefined,
+    )
+    render(<Settings page="hostfiles" />)
+    fireEvent.click(await screen.findByRole('button', { name: 'DMR IDs' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Download the DMR ID database' }))
+    await settle()
+    const talkgroups = screen.getByRole('button', { name: 'Talkgroup names' })
+    expect(talkgroups).toHaveAttribute('aria-expanded', 'true')
+    expect(within(screen.getByRole('group', { name: 'Talkgroup names' })).getByText('must be an https URL.')).toBeInTheDocument()
   })
 })
 

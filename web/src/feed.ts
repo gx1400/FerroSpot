@@ -122,6 +122,26 @@ export interface DstarLink {
   outgoing: boolean
 }
 
+/** `DStarGateway`'s last link attempt, from its log (#634). */
+export interface DstarAttempt {
+  /** As D-Star radios write it, e.g. `REF030 C`. */
+  reflector: string
+  /** `linking`, `linked`, `refused` or `unreachable`. */
+  result: string
+  /** When, milliseconds since the epoch. */
+  at_ms: number
+}
+
+/** What `DStarGateway` logged about REF (`DPlus`) and links (#634). */
+export interface DstarGateway {
+  /** REF hosts it has; absent while unknown (`DPlus` off, or still
+   * waiting for the login server). */
+  ref_hosts?: number
+  /** The last `DPlus` reply: `OKRW`, or `OKRO` (read-only). */
+  dplus_reply?: string
+  last_attempt?: DstarAttempt
+}
+
 /** Radio settings from the applied config. */
 export interface Radio {
   rx_frequency_hz: number
@@ -263,6 +283,8 @@ export interface Snapshot {
   m17_gateway?: M17GatewayLink
   /** `DStarGateway`'s links while D-Star is on (decision 79). */
   dstar_links?: DstarLink[]
+  /** What `DStarGateway` logged (#634); absent with D-Star off. */
+  dstar_gateway?: DstarGateway
   /** The Now card's D-Star notice (#633); absent while there is none. */
   dstar_ignored?: DstarIgnored
   radio?: Radio

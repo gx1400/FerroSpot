@@ -201,6 +201,7 @@ describe('display settings', () => {
       'Hotspot name',
       'Frequency',
       'Modem',
+      'D-Star (reflector)',
       'DMR (network, colour code, talkgroups)',
       'YSF (room)',
       'M17 (reflector)',

@@ -46,6 +46,10 @@ const MAX_TG_DYN_REWRITE_ELEMENTS: usize = 42;
 pub struct ValidationError {
     pub path: String,
     pub message: String,
+    /// On `hostfiles.own.<list>` only: which line of the list, and what kind
+    /// of mistake (#740), so a page needn't read `message` to place it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_line: Option<crate::own_hosts::LineDetail>,
 }
 
 impl ValidationError {
@@ -53,6 +57,7 @@ impl ValidationError {
         Self {
             path: path.to_owned(),
             message: message.into(),
+            list_line: None,
         }
     }
 }
@@ -68,6 +73,7 @@ fn validate_urls(config: &Config, errors: &mut Vec<ValidationError>) {
     for (path, url) in [
         ("hostfiles.dmr_ids.url", &config.hostfiles.dmr_ids.url),
         ("hostfiles.talkgroups.url", &config.hostfiles.talkgroups.url),
+        ("hostfiles.reflectors.url", &config.hostfiles.reflectors.url),
         ("updates.url", &config.updates.url),
         ("dmr.brandmeister_api", &config.dmr.brandmeister_api),
     ] {
@@ -164,6 +170,7 @@ pub fn validate(config: &Config) -> Vec<ValidationError> {
     validate_dstar(config, &mut errors);
     validate_mqtt(&config.mqtt, &mut errors);
     validate_urls(config, &mut errors);
+    crate::source_policy::validate(config, &mut errors);
     validate_metrics(&config.metrics, &mut errors);
     validate_display(&config.display, &config.modem, &mut errors);
     errors.extend(validate_https(&config.web.tls));
@@ -1101,6 +1108,7 @@ fn validate_modes(config: &Config, errors: &mut Vec<ValidationError>) {
         errors.push(ValidationError::new("", "enable at least one mode"));
     }
     crate::m17::validate(config, errors);
+    crate::own_hosts::validate(config, errors);
 }
 
 fn validate_dstar(config: &Config, errors: &mut Vec<ValidationError>) {

@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ferrospot_config::Config;
+use ferrospot_config::source_policy::Reach;
 use ferrospot_config::source_url::HttpUrl;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
@@ -41,6 +42,8 @@ pub struct Source {
     pub callsign: String,
     /// DMR is on, so MMDVM-Host uses `DMRIds.dat`.
     pub dmr: bool,
+    /// Which addresses the download may go to (`allow_local`, #741).
+    pub addresses: fetch::AddressPolicy,
 }
 
 impl Source {
@@ -50,6 +53,7 @@ impl Source {
             url: config.hostfiles.dmr_ids.url.clone(),
             callsign: config.station.callsign.clone(),
             dmr: config.dmr.enabled,
+            addresses: Reach::of_dmr_ids(&config.hostfiles.dmr_ids).into(),
         }
     }
 
@@ -474,6 +478,7 @@ impl Updater {
             ca_file: self.ca_file.clone(),
             timeouts: self.timing.fetch,
             max_body: fetch::MAX_BODY_BYTES,
+            addresses: src.addresses,
         };
         let dir = self.dir.clone();
         let expected = meta.entries;

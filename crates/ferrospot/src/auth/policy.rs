@@ -54,6 +54,9 @@ pub const ROUTES: &[Rule] = &[
     rule("POST", "/api/v1/auth/login", Access::Public),
     // Logout checks the session's CSRF token itself, when there is one.
     rule("POST", "/api/v1/auth/logout", Access::Public),
+    // Change your own password (#701): the session, its CSRF token and the
+    // current password.
+    rule("POST", "/api/v1/auth/password", Access::SignedIn),
     // The read-only dashboard. Viewers get the status and both live streams
     // without device paths and master addresses, and the typed stream
     // without its `config`, `apply` and `log` events.

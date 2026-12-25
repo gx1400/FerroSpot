@@ -13,6 +13,7 @@ import {
   setDemoAuth,
   setDemoHotspot,
 } from './install.ts'
+import { demoDstarLinks } from './dstarLinks.ts'
 import { M17_MODULE, M17_REFLECTOR, M17_RELINKING, M17_SCRIPT, m17HourAt, m17SnapshotAt } from './m17.ts'
 import { DEMO_RADIO_ID, PERIOD_S, snapshotAt } from './scenario.ts'
 
@@ -83,7 +84,8 @@ describe('?demo-m17', () => {
   })
 
   it('switches the demo to the M17 hotspot; the default stays as it was', async () => {
-    expect(await demoResponse('GET', '/api/v1/status', at(5)).json()).toEqual(snapshotAt(at(5)))
+    // The default hotspot, with its simulated D-Star link (#723).
+    expect(await demoResponse('GET', '/api/v1/status', at(5)).json()).toEqual({ ...snapshotAt(at(5)), dstar_links: demoDstarLinks(at(5)) })
     vi.stubGlobal('EventSource', class {})
     vi.stubGlobal('fetch', vi.fn())
     window.history.replaceState(null, '', '/?demo-m17')

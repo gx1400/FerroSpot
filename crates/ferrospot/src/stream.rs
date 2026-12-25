@@ -293,6 +293,7 @@ fn link_state(s: &Snapshot) -> Value {
         "m17_gateway": s.m17_gateway,
         "dmr_selected_tg": s.dmr_selected_tg,
         "dstar_links": s.dstar_links,
+        "dstar_gateway": s.dstar_gateway,
     })
 }
 
@@ -573,11 +574,14 @@ async fn check(state: Weak<State>) {
         }
         let hub = st.feed.hub();
         if hub.tx.receiver_count() > 0 {
-            // The config file: re-read only when its size or time changed.
+            // The config file: re-read only when its size or time changed,
+            // or when the gateway's REF host count turns zero or back
+            // (its warning, #634).
             let meta = tokio::fs::metadata(&st.config_path)
                 .await
                 .ok()
                 .map(|m| (m.len(), m.modified().ok()));
+            let meta = (meta, st.feed.dstar_no_ref_hosts());
             if config_file.as_ref() != Some(&meta) {
                 refresh_config(&st).await;
                 config_file = Some(meta);

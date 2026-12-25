@@ -16,7 +16,7 @@
 # source while the pin is stale (an upstream bump not yet published).
 # G4KLX_FROM=source compiles the submodules here instead (local/dev builds).
 ARG G4KLX_FROM=prebuilt
-ARG G4KLX_IMAGE=ghcr.io/gx1400/ferrospot-g4klx:af48c10833a20e7c359a32af@sha256:b3e8c8c6ad621c36ef58e386ba5e7197721b2e306c12f2d882b822300dd95203
+ARG G4KLX_IMAGE=ghcr.io/gx1400/ferrospot-g4klx:f69878f0246211c4e10beab7@sha256:537d441359e75baae74889351131e9308f65a9f7fc8b27ccb72be412ff2cc88a
 
 FROM --platform=$BUILDPLATFORM docker.io/tonistiigi/xx:1.10.0@sha256:40fe21f44bb8cddf1eb1226db190d0a984118f62ee02a91b77d99448d28264a6 AS xx
 
@@ -112,7 +112,7 @@ RUN CARGO_ABOUT_VERSION="${CARGO_ABOUT_VERSION}" node /src/third-party-notices.m
 
 # --- Go toolchain for m17-gateway (decision 51), on the build host ---------
 # Its FROM line is an input of the artifact's tag hash too (g4klx-pin.sh).
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045 AS go
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS go
 # m17-gateway's Go modules, fetched here (this image has the CA roots; the
 # g4klx-source stage doesn't). go.sum pins every module's hash, and the build
 # below runs offline from this cache. The go.mod/go.sum are container/m17's:

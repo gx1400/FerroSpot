@@ -27,7 +27,7 @@ afterEach(() => {
 })
 
 describe('Networks page', () => {
-  it('shows an M17 hotspot its reflector, read only, and nothing for a hotspot without M17 (#275)', () => {
+  it('shows an M17 hotspot its reflector with the link control under it, and nothing for a hotspot without M17 (#275, #704)', async () => {
     window.history.replaceState(null, '', '/networks')
     resetAuth({ status: 'signed-in', user: { username: 'a', role: 'admin' }, csrf: 't' })
     conn.snapshot = {
@@ -36,11 +36,23 @@ describe('Networks page', () => {
       m17_gateway: { action: 'linking', reason: 'established', reflector: 'M17-M17', module: 'C', since: '2026-12-20T19:50:00Z' },
       last_heard: [],
     }
+    const m17Provider = {
+      mode: 'm17',
+      call_mode: 'M17',
+      capabilities: {
+        how: 'restart',
+        actions: ['link', 'unlink'],
+        targets: { kind: 'm17-reflectors', reflectors: ['M17-M17'], current: { reflector: 'M17-M17', module: 'C' } },
+      },
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ providers: [m17Provider] }), { status: 200 })))
     const { unmount } = render(<Networks route={route} />)
     const m17 = screen.getByRole('region', { name: 'M17' })
     expect(within(m17).getByTestId('networks-row-m17')).toHaveTextContent('Linked to M17-M17 C')
-    expect(within(m17).queryByRole('button')).toBeNull()
-    expect(within(m17).queryByRole('textbox')).toBeNull()
+    // The control sits under the row, which stays the only state line.
+    expect(await within(m17).findByLabelText('Find an M17 reflector')).toBeInTheDocument()
+    expect(within(m17).getByRole('button', { name: 'Unlink' })).toBeInTheDocument()
+    expect(within(m17).getAllByText(/Linked to/)).toHaveLength(1)
     // An M17 radio runs nothing else: no DMR or YSF section telling the
     // operator to turn on a mode it can't run.
     expect(screen.queryByRole('region', { name: 'DMR' })).toBeNull()

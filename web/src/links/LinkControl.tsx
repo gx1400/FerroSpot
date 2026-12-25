@@ -1,6 +1,7 @@
 // Link control (#241, decision 77, docs/ux.md → Link control): link and
 // unlink a YSF reflector or FCS room, switch or clear a DMR talkgroup per
-// slot, and the parrot test, for one mode. The same control sits on the
+// slot, link and unlink an M17 reflector module (#704, `M17Control.tsx`),
+// and the parrot test, for one mode. The same control sits on the
 // Networks page, in the Networks card's sheet and in the mode pills' sheets.
 // It shows only what the hotspot's provider says it can do
 // (`GET /api/v1/links`), asks before cutting off a call on air (the server's
@@ -21,6 +22,7 @@ import ProblemText from '../ProblemText.tsx'
 import { filterEntries, loadReflectors, type Entry, type Reflectors } from '../settings/ysf/reflectors.ts'
 import { postLink, type LinkRequest, type Provider, type StaticTalkgroup } from './api.ts'
 import './links.css'
+import M17Control from './M17Control.tsx'
 import { refreshLinks, useProvider } from './store.ts'
 
 /** Most matches listed under the search field: typing more narrows them. */
@@ -132,12 +134,13 @@ function SignInToChange({ mode }: { mode: string }) {
   )
 }
 
-/** Link control for `mode` (`ysf`, `dmr`). A viewer sees the link state, with
+/** Link control for `mode` (`ysf`, `dmr`, `m17`). A viewer sees the link state, with
  * a sign-in line where the controls would be (#509, decision 98). `inTile`:
  * under the Networks page's network row, whose pill already says what YSF
  * is linked to, so the control doesn't say it again (#415, decision 103);
- * the *Change reflector* sheet has no row and keeps the line. */
-export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'dmr'; inTile?: boolean }) {
+ * the *Change reflector* sheet has no row and keeps the line. M17's state
+ * is its row's alone, so its panel is the same in and out of a tile. */
+export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'dmr' | 'm17'; inTile?: boolean }) {
   const signedIn = useSignedIn()
   const { provider, error } = useProvider(mode)
   if (!provider) {
@@ -151,7 +154,17 @@ export default function LinkControl({ mode, inTile = false }: { mode: 'ysf' | 'd
   }
   return (
     <div className="link-control" data-mode={mode} data-testid={`link-control-${mode}`}>
-      {mode === 'ysf' ? <YsfControl provider={provider} signedIn={signedIn} inTile={inTile} /> : <DmrControl provider={provider} signedIn={signedIn} />}
+      {mode === 'ysf' ? (
+        <YsfControl provider={provider} signedIn={signedIn} inTile={inTile} />
+      ) : mode === 'dmr' ? (
+        <DmrControl provider={provider} signedIn={signedIn} />
+      ) : provider.how === 'unavailable' ? (
+        <Unavailable provider={provider} />
+      ) : signedIn ? (
+        <M17Control provider={provider} />
+      ) : (
+        <SignInToChange mode="m17" />
+      )}
     </div>
   )
 }

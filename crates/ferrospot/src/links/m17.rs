@@ -89,8 +89,9 @@ impl Provider for M17 {
 }
 
 fn hosts(ctx: &Context<'_>) -> Option<Vec<m17::M17Reflector>> {
-    let text = std::fs::read_to_string(ctx.paths.hostfiles_dir.join(M17_HOSTS_FILE)).ok()?;
-    Some(m17::parse_hosts(&text))
+    let text = std::fs::read_to_string(ctx.paths.hostfiles_dir.join(M17_HOSTS_FILE)).ok();
+    // Your own reflectors (#740) can be linked with no downloaded list.
+    ferrospot_config::own_hosts::m17_hosts(&ctx.config.hostfiles.own.m17, text.as_deref())
 }
 
 /// `<reflector> <module>` checked against the reflector list.

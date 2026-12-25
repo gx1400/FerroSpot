@@ -51,19 +51,21 @@ describe('demo M17 link control', () => {
     expect(list.map((p) => [p.mode, p.how])).toEqual([
       ['ysf', 'unavailable'],
       ['dmr', 'unavailable'],
+      ['dstar', 'unavailable'],
       ['m17', 'restart'],
     ])
     expect(list[0]?.reason).toContain('YSF is off')
-    expect(list[2]).toMatchObject({ callMode: 'M17', actions: ['link', 'unlink'] })
+    expect(list[3]).toMatchObject({ callMode: 'M17', actions: ['link', 'unlink'] })
     expect(await targets()).toMatchObject({
       kind: 'm17-reflectors',
       reflectors: [...DEMO_M17_REFLECTORS],
       current: { reflector: 'M17-DEMO', module: 'C' },
     })
     expect(DEMO_M17_REFLECTORS.length).toBeGreaterThanOrEqual(3)
-    expect(raw.providers[2].state.gateway).toMatchObject({ action: 'linking', reason: 'established' })
+    expect(raw.providers[3].state.gateway).toMatchObject({ action: 'linking', reason: 'established' })
     // The default hotspot has no M17 provider, as before.
-    expect((await demoLinksResponse('GET', '/api/v1/links', QUIET)!.json()).providers).toHaveLength(2)
+    const usual = (await demoLinksResponse('GET', '/api/v1/links', QUIET)!.json()).providers
+    expect(usual.map((p: { mode: string }) => p.mode)).not.toContain('m17')
   })
 
   it('links after a restart of about three seconds, and the stream says so', async () => {
@@ -100,7 +102,8 @@ describe('demo M17 link control', () => {
     expect(post('m17', { action: 'jump' }).status).toBe(400)
     expect(post('ysf', { action: 'unlink' }).status).toBe(409)
     expect(post('dmr', { action: 'unlink', slot: 2 }).status).toBe(409)
-    expect(post('dstar', { action: 'unlink' }).status).toBe(404)
+    expect(post('dstar', { action: 'unlink' }).status).toBe(409)
+    expect(post('p25', { action: 'unlink' }).status).toBe(404)
     expect(demoLinksResponse('PUT', '/api/v1/links/m17', QUIET, undefined, 'm17')).toBeUndefined()
     expect(link(QUIET)).toMatchObject({ reason: 'established', reflector: 'M17-DEMO', module: 'C' })
   })

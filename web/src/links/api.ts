@@ -81,8 +81,14 @@ export interface M17Targets {
   current?: { reflector: string; module?: string }
 }
 
+/** D-Star: what a target may start with (`links/dstar.rs`). */
+export interface DstarTargets {
+  /** `XRF`, `DCS`, `XLX`, and `REF` only while `[dstar] dplus` is on. */
+  prefixes: string[]
+}
+
 export interface Provider {
-  /** `ysf`, `dmr`, `m17`, later `dstar`. */
+  /** `ysf`, `dmr`, `m17`, `dstar`. */
   mode: string
   /** The mode's name in calls (`YSF`). */
   callMode: string
@@ -101,6 +107,8 @@ export interface Provider {
   m17?: M17Targets
   /** DMR: the BrandMeister API key check, signed in only. */
   apiKey?: KeyReport
+  /** D-Star: the reflector prefixes it takes. */
+  dstar?: DstarTargets
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -180,6 +188,13 @@ function decodeKey(v: unknown): KeyReport | undefined {
   return { network: v.network, status: v.status as KeyStatus }
 }
 
+/** `targets` of kind `dstar-reflectors`; `undefined` for any other kind. */
+function decodeDstar(v: unknown): DstarTargets | undefined {
+  if (!isObj(v) || v.kind !== 'dstar-reflectors') return undefined
+  const isPrefix = (s: unknown): s is string => typeof s === 'string' && /^[A-Z]{3}$/.test(s)
+  return { prefixes: Array.isArray(v.prefixes) ? v.prefixes.filter(isPrefix) : [] }
+}
+
 /** The server's `providers` in the UI's terms; anything unexpected is left out. */
 export function decodeLinks(v: unknown): Provider[] {
   if (!isObj(v) || !Array.isArray(v.providers)) throw new TypeError('links: expected providers')
@@ -208,6 +223,8 @@ export function decodeLinks(v: unknown): Provider[] {
     if (m17) out.m17 = m17
     const apiKey = decodeKey(isObj(caps.targets) ? caps.targets.api_key : undefined)
     if (apiKey) out.apiKey = apiKey
+    const dstar = decodeDstar(caps.targets)
+    if (dstar) out.dstar = dstar
     return [out]
   })
 }

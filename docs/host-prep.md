@@ -612,9 +612,28 @@ All commands run in your administrator login.
    AddDevice=/dev/snd:/dev/snd
    CONF
    ```
+   **Optional, not yet tried on a Pi: the shield's ID EEPROM** (step 1).
+   To let FerroSpot name the board (#751), add one more line to the
+   `[Container]` section of that drop-in:
+   ```ini
+   Volume=/proc/device-tree:/run/device-tree:ro
+   ```
+   FerroSpot reads `hat/product`, `product_id`, `product_ver`, `vendor` and
+   `uuid` there. The container needs the bind because Podman and Docker mask
+   `/sys/firmware`, which `/proc/device-tree` links into. The bind is
+   read-only, but it shows the container the host's whole device tree, not
+   only `hat/`: the Pi's serial number (`serial-number`), its model and the
+   kernel command line (`chosen/bootargs`) among the rest. All of it is
+   world-readable on the host anyway, and FerroSpot reads only the five
+   `hat/` files. The parent is bound rather than `hat/` because a board
+   without an EEPROM has no `hat/`, and a missing bind source stops the
+   container; `/proc/device-tree` exists on every Pi. With no EEPROM
+   FerroSpot finds nothing and carries on. If the container doesn't start
+   after you add the line, take it out again and say so on #751.
    With compose, uncomment the same three lines under `devices:` in
-   `compose.example.yaml`. Rootful Docker uses the numeric group IDs instead
-   of `keep-groups` (`getent group spi gpio audio`). The shipped quadlet
+   `compose.example.yaml` (the `/proc/device-tree` line under `volumes:` is
+   the same optional bind). Rootful Docker uses the numeric group IDs instead of
+   `keep-groups` (`getent group spi gpio audio`). The shipped quadlet
    also passes `/dev/ttyAMA0`; it exists on these boards (Bluetooth uses
    it), and without `dialout` the container can't open it. Run
    `daemon-reload` and restart `ferrospot` after the change (step 7 above).

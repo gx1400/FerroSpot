@@ -1213,6 +1213,13 @@
   grid-template-columns: minmax(4.5rem, 30%) 1fr;
 }
 
+/* A label longer than the column (*D-Star REF login*, #634) wraps rather
+ * than ending in an ellipsis. */
+.networks .status-row dt {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
 .networks .button {
   margin-top: var(--space-3);
 }

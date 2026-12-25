@@ -6,6 +6,8 @@
 // leaves the browser. Callsigns, IDs and passwords are made up.
 import schema from '../fixtures/config-schema.json'
 import bandPlan from '../fixtures/band-plan.json'
+import type { ListLine } from '../api.ts'
+import { checkLines } from '../settings/hostfiles/own.ts'
 import { bandProblems, decodeBandPlan, isRegion, standardRx } from '../settings/radio/bandPlan.ts'
 import { dropSecrets, PLACEHOLDER } from '../settings/model.ts'
 import { pathText } from '../settings/schema.ts'
@@ -140,6 +142,7 @@ interface Diagnostic {
   message: string
   kind: string
   hint?: string
+  list_line?: ListLine
 }
 
 /** A few of the server's checks, in its words (`validate.rs`). */
@@ -172,6 +175,13 @@ export function demoCheck(doc: Doc): Diagnostic[] {
   if (typeof cc === 'number' && cc > 15) {
     errors.push({ path: 'dmr.color_code', kind: 'out_of_range', message: 'must be between 0 and 15', hint: 'Change `color_code`: it must be between 0 and 15.' })
   }
+  // Your own M17 reflectors (own_hosts.rs): each bad line with its number
+  // and kind, the first 10 one by one and the rest counted.
+  const hostfiles = isTable(doc.hostfiles) && isTable(doc.hostfiles.own) ? doc.hostfiles.own.m17 : undefined
+  const bad = checkLines(Array.isArray(hostfiles) ? hostfiles.map(String) : [])
+  const listed = bad.slice(0, 10).map((list_line) => ({ list_line, message: `line ${list_line.line ?? 201}: ${list_line.kind}` }))
+  if (bad.length > 10) listed.push({ list_line: { kind: 'more', count: bad.length - 10 }, message: `${bad.length - 10} more lines have errors` })
+  errors.push(...listed.map((e) => ({ path: 'hostfiles.own.m17', kind: 'invalid_value', ...e })))
   // A Nextion's backlight is a percentage; the schema allows a byte, so this
   // is the hotspot's own check (validate.rs), and the field has no range line
   // to say it (#570).
@@ -242,10 +252,19 @@ function restartsFor(path: string): string[] {
   if (path.startsWith('dmr.')) return ['mmdvm-host', 'dmrgateway']
   if (path.startsWith('ysf.')) return ['mmdvm-host', 'ysfgateway']
   if (path.startsWith('mqtt.')) return ['mosquitto', 'mmdvm-host', 'dmrgateway', 'ysfgateway']
+  // Your own M17 reflectors (#740): the list m17-gateway reads.
+  if (path === 'hostfiles.own.m17') return ['m17-gateway']
   return []
 }
 
-const ORDER = ['mosquitto', 'mmdvm-host', 'dmrgateway', 'ysfgateway', 'mmdvm-display']
+const ORDER = ['mosquitto', 'mmdvm-host', 'dmrgateway', 'ysfgateway', 'mmdvm-display', 'm17-gateway']
+
+/** Whether `doc` runs m17-gateway (`m17::enabled`): M17 on, on an SX1255.
+ * A config that doesn't has no list for it, so nothing of M17's restarts.
+ * The demo is a stand-in, not the rule: it restarts m17-gateway for any change
+ * to `hostfiles.own.m17`, even one of notes or spacing only, which the
+ * hotspot writes as the same file and so restarts nothing (docs/ux.md). */
+const runsM17 = (doc: Doc): boolean => isTable(doc.m17) && doc.m17.enabled === true && isTable(doc.modem) && doc.modem.kind === 'sx1255'
 
 /** The modes a restart of these services interrupts (`apply/idle.rs`). */
 function interrupted(restarts: string[]): string[] {
@@ -253,6 +272,7 @@ function interrupted(restarts: string[]): string[] {
   for (const s of restarts) {
     if (s === 'dmrgateway') modes.add('DMR')
     else if (s === 'ysfgateway') modes.add('YSF')
+    else if (s === 'm17-gateway') modes.add('M17')
     else if (s !== 'mmdvm-display') ['DMR', 'YSF'].forEach((m) => modes.add(m))
   }
   return [...modes]
@@ -280,7 +300,7 @@ export function demoPreview(candidate: Doc, now: number) {
       secret,
     })
   }
-  const restarts = ORDER.filter((s) => changes.some((c) => restartsFor(c.path).includes(s)))
+  const restarts = ORDER.filter((s) => (s !== 'm17-gateway' || runsM17(candidate)) && changes.some((c) => restartsFor(c.path).includes(s)))
   const busy = interrupted(restarts).filter((m) => onAir(now).includes(m))
   return { valid: true, current: 'valid', changes, more: 0, busy, restarts }
 }

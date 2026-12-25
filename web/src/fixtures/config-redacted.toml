@@ -102,10 +102,20 @@ mode = "embedded"
 [hostfiles.dmr_ids]
 enabled = true
 url = "https://radioid.net/static/user.csv"
+allow_local = false
 
 [hostfiles.talkgroups]
 enabled = true
 url = "https://api.brandmeister.network/v2/talkgroup"
+allow_local = false
+
+[hostfiles.reflectors]
+enabled = true
+url = "https://hostfiles.nz0p.com/reflectors.json"
+allow_local = false
+
+[hostfiles.own]
+m17 = []
 
 [display]
 type = "oled"

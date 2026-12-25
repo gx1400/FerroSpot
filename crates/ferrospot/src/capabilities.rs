@@ -223,6 +223,7 @@ pub fn check(
         let already = was_on(path);
         let note = |message: String| ValidationError {
             path: path.to_owned(),
+            list_line: None,
             message,
         };
         match of(radio, mode) {

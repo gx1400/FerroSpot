@@ -11,8 +11,10 @@ import Icon from './icons.tsx'
 import Link from './Link.tsx'
 import LivePill from './LivePill.tsx'
 import { usePathname, useSearch } from './location.ts'
+import { useClock } from './prefs/display.ts'
 import {
   dmrPill,
+  dstarPill,
   freqPill,
   hostPill,
   m17Pill,
@@ -186,6 +188,7 @@ const FOLD_SELECTORS: Record<PillId, string> = {
   host: '[data-testid="sb-host"]',
   freq: '[data-testid="sb-freq"]',
   modem: '.sb-slots > [data-testid="sb-modem"]',
+  dstar: '.sb-slots > [data-pill="dstar"]',
   dmr: '.sb-slots > [data-pill="dmr"]',
   ysf: '.sb-slots > [data-pill="ysf"]',
   m17: '.sb-slots > [data-pill="m17"]',
@@ -278,6 +281,7 @@ export default function StatusBar({
   const hidden = useHiddenPills()
   const device = barClass(useDeviceClass(), useFullBar())
   const radio = useCurrentRadio()
+  const clockOf = useClock()
   const [open, setOpen] = useState<Open>(undefined)
   const close = useCallback(() => setOpen(undefined), [setOpen])
   // Which pills show is a display setting: one sheet for the app, so this
@@ -290,7 +294,7 @@ export default function StatusBar({
   const shown = (id: PillId) => !hidden.has(id)
   const host = shown('host') ? hostPill(radioName(radio, s?.host)) : undefined
   const freq = shown('freq') ? freqPill(s?.radio) : undefined
-  const allModes = [dmrPill(s, WAITING), ysfPill(s, WAITING), m17Pill(s)].filter((p): p is ModePill => !!p)
+  const allModes = [dstarPill(s, clockOf), dmrPill(s, WAITING), ysfPill(s, WAITING), m17Pill(s)].filter((p): p is ModePill => !!p)
   const modes = allModes.filter((m) => shown(m.id))
   // A hidden pill stays out of the bar, but the health pill counts its
   // problem, so the status sheet lists it while it has one (#514).

@@ -7,7 +7,9 @@ use ferrospot_config::source_url::HttpUrl;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 
-use super::super::fetch::{Call, Consumer, FetchError, Outcome, Request, Timeouts, call, fetch};
+use super::super::fetch::{
+    AddressPolicy, Call, Consumer, FetchError, Outcome, Request, Timeouts, admit, call, fetch,
+};
 use crate::feed::tls_tests::Ca;
 
 /// What the server does with one connection.
@@ -165,6 +167,7 @@ fn request(url: &str) -> Request {
         ca_file: None,
         timeouts: quick(),
         max_body: 1024 * 1024,
+        addresses: AddressPolicy::Any,
     }
 }
 
@@ -423,6 +426,234 @@ async fn a_keyed_call_is_refused_over_plain_http_elsewhere() {
     let s = Server::always(status(204, "")).await;
     assert_eq!(call(&request(&s.url("/v2")), &keyed).await.unwrap(), 204);
     assert!(s.request(0).contains("authorization: bearer planted"));
+}
+
+/// The public-only policy refuses this machine, private networks, the local
+/// link and cloud metadata, by what the host resolves to, and before any
+/// connection: the server never hears from it.
+#[tokio::test]
+async fn public_only_refuses_local_addresses_before_connecting() {
+    let s = Server::always(ok("secret", "\"e\"")).await;
+    let port = s.port;
+    for (url, host, what) in [
+        (s.url("/"), "127.0.0.1", "a loopback address"),
+        // Names and number forms are judged by their address.
+        (
+            format!("http://localhost:{port}/"),
+            "localhost",
+            "a loopback address",
+        ),
+        (
+            format!("http://2130706433:{port}/"),
+            "2130706433",
+            "a loopback address",
+        ),
+        (format!("http://[::1]:{port}/"), "::1", "a loopback address"),
+        (
+            format!("http://[::ffff:127.0.0.1]:{port}/"),
+            "::ffff:127.0.0.1",
+            "a loopback address",
+        ),
+        (
+            "http://169.254.169.254/latest/meta-data/".into(),
+            "169.254.169.254",
+            "a cloud metadata address",
+        ),
+        (
+            "http://[fd00:ec2::254]/".into(),
+            "fd00:ec2::254",
+            "a cloud metadata address",
+        ),
+        (
+            "https://192.168.1.1/hosts.txt".into(),
+            "192.168.1.1",
+            "a private network address",
+        ),
+        (
+            "http://10.0.0.5:8080/".into(),
+            "10.0.0.5",
+            "a private network address",
+        ),
+        (
+            "http://169.254.7.7/".into(),
+            "169.254.7.7",
+            "a link-local address",
+        ),
+        (
+            "http://100.64.0.1/".into(),
+            "100.64.0.1",
+            "a carrier NAT address",
+        ),
+        ("http://0.0.0.0/".into(), "0.0.0.0", "a reserved address"),
+    ] {
+        let mut req = request(&url);
+        req.addresses = AddressPolicy::PublicOnly;
+        let got = get(&req).await.unwrap_err();
+        assert!(
+            matches!(&got, FetchError::Address { host: h, what: w } if h == host && *w == what),
+            "{url}: {got:?}"
+        );
+        assert_eq!(
+            got.to_string(),
+            format!("{host} is {what}, and this download doesn't go there")
+        );
+    }
+    assert_eq!(s.count(), 0);
+
+    // A keyed call is held to the same policy.
+    let keyed = Call {
+        method: hyper::Method::GET,
+        bearer: "planted",
+        json: None,
+    };
+    let mut req = request(&s.url("/v2"));
+    req.addresses = AddressPolicy::PublicOnly;
+    let got = call(&req, &keyed).await;
+    assert!(matches!(got, Err(FetchError::Address { .. })), "{got:?}");
+    assert_eq!(s.count(), 0);
+
+    // Without the policy the same URL downloads, as before.
+    assert_eq!(body(&request(&s.url("/"))).await, b"secret");
+}
+
+/// A redirect is held to the policy too: a public-looking source can't send
+/// the download to the metadata service or the LAN. (The test's own server
+/// is on loopback, which this policy lets through.)
+#[tokio::test]
+async fn public_only_checks_every_redirect() {
+    for (location, host, what) in [
+        (
+            "http://169.254.169.254/latest/meta-data/",
+            "169.254.169.254",
+            "a cloud metadata address",
+        ),
+        (
+            "http://192.168.0.1/admin",
+            "192.168.0.1",
+            "a private network address",
+        ),
+        ("http://[fe80::1]/", "fe80::1", "a link-local address"),
+    ] {
+        let s = Server::start(move |n, _| match n {
+            0 => status(302, "Location: /next\r\n"),
+            _ => status(302, &format!("Location: {location}\r\n")),
+        })
+        .await;
+        let mut req = request(&s.url("/"));
+        req.addresses = AddressPolicy::PublicOrLoopback;
+        let got = get(&req).await.unwrap_err();
+        assert!(
+            matches!(&got, FetchError::Address { host: h, what: w } if h == host && *w == what),
+            "{location}: {got:?}"
+        );
+        assert_eq!(s.count(), 2);
+    }
+
+    // The same policy follows a redirect that stays on an admitted address.
+    let s = Server::start(|n, _| match n {
+        0 => status(302, "Location: /next\r\n"),
+        _ => ok("fine", "\"e\""),
+    })
+    .await;
+    let mut req = request(&s.url("/"));
+    req.addresses = AddressPolicy::PublicOrLoopback;
+    assert_eq!(body(&req).await, b"fine");
+}
+
+/// A host name that doesn't resolve is a network error naming the host,
+/// under either policy. (A label over 63 characters: the resolver refuses
+/// it without asking a DNS server.)
+#[tokio::test]
+async fn reports_a_name_that_does_not_resolve() {
+    let host = format!("{}.example", "a".repeat(70));
+    for policy in [AddressPolicy::Any, AddressPolicy::PublicOnly] {
+        let mut req = request(&format!("http://{host}/"));
+        req.addresses = policy;
+        let got = get(&req).await.unwrap_err();
+        assert!(
+            matches!(&got, FetchError::Network(text)
+                if text.starts_with(&format!("connecting to {host}: "))
+                    && !text.ends_with("timed out")),
+            "{got:?}"
+        );
+    }
+}
+
+/// A name with public and local records connects only to the public ones;
+/// with only local ones it is refused, naming the first.
+#[test]
+fn admit_keeps_only_the_addresses_the_policy_allows() {
+    let addrs = |list: &[&str]| -> Vec<std::net::SocketAddr> {
+        list.iter().map(|a| a.parse().unwrap()).collect()
+    };
+    let mixed = addrs(&[
+        "10.0.0.1:443",
+        "44.6.128.98:443",
+        "[::1]:443",
+        "[2606:4700::1111]:443",
+        "127.0.0.1:443",
+    ]);
+    assert_eq!(
+        admit(AddressPolicy::PublicOnly, "mixed.example", mixed.clone()).unwrap(),
+        addrs(&["44.6.128.98:443", "[2606:4700::1111]:443"])
+    );
+    assert_eq!(
+        admit(
+            AddressPolicy::PublicOrLoopback,
+            "mixed.example",
+            mixed.clone()
+        )
+        .unwrap(),
+        addrs(&[
+            "44.6.128.98:443",
+            "[::1]:443",
+            "[2606:4700::1111]:443",
+            "127.0.0.1:443"
+        ])
+    );
+    assert_eq!(
+        admit(AddressPolicy::Any, "mixed.example", mixed.clone()).unwrap(),
+        mixed
+    );
+
+    let local = addrs(&["192.168.1.1:80", "[fe80::1]:80"]);
+    for policy in [AddressPolicy::PublicOnly, AddressPolicy::PublicOrLoopback] {
+        let got = admit(policy, "nas.example", local.clone()).unwrap_err();
+        assert_eq!(
+            got.to_string(),
+            "nas.example is a private network address, and this download doesn't go there"
+        );
+    }
+    assert_eq!(
+        admit(AddressPolicy::Any, "nas.example", local.clone()).unwrap(),
+        local
+    );
+    // The operator's own network: private and carrier NAT addresses, and
+    // still nothing on this machine, the link or a metadata service.
+    assert_eq!(
+        admit(AddressPolicy::OwnNetwork, "mixed.example", mixed).unwrap(),
+        addrs(&["10.0.0.1:443", "44.6.128.98:443", "[2606:4700::1111]:443"])
+    );
+    let own = addrs(&["192.168.1.1:80", "100.64.0.7:80", "[fd7a:115c:a1e0::7]:80"]);
+    assert_eq!(
+        admit(AddressPolicy::OwnNetwork, "nas.example", own.clone()).unwrap(),
+        own
+    );
+    for (addr, what) in [
+        ("127.0.0.1:80", "a loopback address"),
+        ("169.254.169.254:80", "a cloud metadata address"),
+        ("[fe80::1]:80", "a link-local address"),
+    ] {
+        let got = admit(AddressPolicy::OwnNetwork, "nas.example", addrs(&[addr])).unwrap_err();
+        assert_eq!(
+            got.to_string(),
+            format!("nas.example is {what}, and this download doesn't go there")
+        );
+    }
+    // Nothing resolved: nothing to refuse; the connection reports it.
+    for policy in [AddressPolicy::PublicOnly, AddressPolicy::Any] {
+        assert_eq!(admit(policy, "none.example", Vec::new()).unwrap(), []);
+    }
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{MANAGED, PlannedFile};
+use super::{MANAGED, PlannedFile, SIDECARS};
 
 /// Whether a managed file must be written or removed. `None` is a file that
 /// doesn't exist (`previous`) or must not exist (`desired`).
@@ -26,11 +26,16 @@ pub(super) fn changed_files(planned: &[PlannedFile]) -> BTreeSet<&'static str> {
 }
 
 /// The services that read the `changed` files, in restart order (the broker
-/// first).
+/// first). A changed sidecar ([`SIDECARS`]) restarts its file's service once.
 pub(super) fn restart_order(changed: &BTreeSet<&str>) -> Vec<&'static str> {
+    let sidecar = |name: &str| {
+        SIDECARS
+            .iter()
+            .any(|(side, of)| *of == name && changed.contains(side))
+    };
     MANAGED
         .iter()
-        .filter(|(name, _)| changed.contains(name))
+        .filter(|(name, _)| changed.contains(name) || sidecar(name))
         .map(|(_, service)| *service)
         .collect()
 }
@@ -92,6 +97,13 @@ mod tests {
                 "m17-gateway"
             ]
         );
+        // Your own M17 reflectors restart m17-gateway, once with its INI.
+        for changed in [
+            BTreeSet::from(["M17Hosts-own.txt"]),
+            BTreeSet::from(["M17Hosts-own.txt", "m17-gateway.ini"]),
+        ] {
+            assert_eq!(restart_order(&changed), ["m17-gateway"]);
+        }
         assert_eq!(restart_order(&BTreeSet::new()), Vec::<&str>::new());
         assert_eq!(restart_order(&["unknown.ini"].into()), Vec::<&str>::new());
     }

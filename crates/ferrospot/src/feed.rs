@@ -176,6 +176,10 @@ pub struct Snapshot {
     /// The radio's display name: the host name, until a setting can name it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radio_name: Option<String>,
+    /// The Pi HAT's ID EEPROM (#751, `crate::hat`), read once at start;
+    /// `uuid` is the owner's (`auth/viewer.rs`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hat: Option<crate::hat::Hat>,
     /// MMDVM-Host mode (`idle`, `DMR`, `YSF`, …).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
@@ -203,6 +207,11 @@ pub struct Snapshot {
     /// doesn't answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dstar_links: Option<Vec<crate::dstar::remote::Link>>,
+    /// What `DStarGateway` logged about REF hosts, the `DPlus` login reply
+    /// and the last link attempt (#634, `dstar/gatewaylog.rs`); `None`
+    /// while D-Star is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dstar_gateway: Option<crate::dstar::gatewaylog::GatewayStatus>,
     /// The newest RF D-Star header MMDVM-Host ignored (#633,
     /// `feed/dstar_header.rs`), until a call from that callsign gets
     /// through or D-Star is turned off.
@@ -714,6 +723,15 @@ impl Feed {
         });
     }
 
+    /// Set what the HAT's ID EEPROM says ([`crate::hat::find`]).
+    pub fn set_hat(&self, hat: Option<crate::hat::Hat>) {
+        self.update(|s| {
+            let changed = s.hat != hat;
+            s.hat = hat;
+            changed
+        });
+    }
+
     /// Set the radio's id (#181): in the status, and on the stream's `call`
     /// events and history.
     pub fn set_radio_id(&self, id: &crate::radio::RadioId) {
@@ -763,6 +781,22 @@ impl Feed {
         self.update(|s| {
             let changed = s.dstar_links != links;
             s.dstar_links = links;
+            changed
+        });
+    }
+
+    /// `DStarGateway` reported that it has no REF host (#634).
+    pub fn dstar_no_ref_hosts(&self) -> bool {
+        self.snapshot
+            .lock()
+            .is_ok_and(|s| s.dstar_gateway.as_ref().and_then(|g| g.ref_hosts) == Some(0))
+    }
+
+    /// Set what `DStarGateway` logged (`crate::dstar::gatewaylog`).
+    pub fn set_dstar_gateway(&self, gateway: Option<crate::dstar::gatewaylog::GatewayStatus>) {
+        self.update(|s| {
+            let changed = s.dstar_gateway != gateway;
+            s.dstar_gateway = gateway;
             changed
         });
     }
@@ -1432,6 +1466,28 @@ mod tests {
         feed.set_host(None);
         let json = serde_json::to_value(feed.snapshot()).unwrap();
         assert!(json.get("host").is_none());
+    }
+
+    #[test]
+    fn the_hat_reaches_the_status() {
+        let feed = Feed::default();
+        let mut rx = feed.subscribe();
+        let hat = crate::hat::Hat {
+            product: Some("SX1255 HAT rev A".into()),
+            ..Default::default()
+        };
+        feed.set_hat(Some(hat.clone()));
+        assert!(rx.try_recv().is_ok(), "a HAT is a change");
+        feed.set_hat(Some(hat));
+        assert!(rx.try_recv().is_err(), "the same HAT is not");
+        let json = serde_json::to_value(feed.snapshot()).expect("json");
+        assert_eq!(
+            json["hat"],
+            serde_json::json!({ "product": "SX1255 HAT rev A" })
+        );
+        feed.set_hat(None);
+        let json = serde_json::to_value(feed.snapshot()).expect("json");
+        assert!(json.get("hat").is_none(), "{json}");
     }
 
     #[test]

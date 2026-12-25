@@ -86,6 +86,20 @@ import { networkLoginPath } from '../settings/loginLink.ts'
 import ChangeReflector from '../links/ChangeReflector.tsx'
 import ProgramRadioButton from '../program/ProgramRadioButton.tsx'
 import { RETURN_TRAFFIC_HELP, withNoReply } from './parrotReply.ts'
+import { DSTAR_HELP, type DstarHelp } from '../dstarStatus.ts'
+
+/** `text` with `name` (a reflector, #634) kept out of translation. */
+function offAir(text: string, name: string | undefined): ReactNode {
+  const at = name ? text.indexOf(name) : -1
+  if (!name || at < 0) return text
+  return (
+    <>
+      {text.slice(0, at)}
+      <bdi translate="no">{name}</bdi>
+      {text.slice(at + name.length)}
+    </>
+  )
+}
 
 function StatusRow({ label, status, testId, action }: { label: string; status: Status; testId: string; action?: ReactNode }) {
   return (
@@ -93,9 +107,9 @@ function StatusRow({ label, status, testId, action }: { label: string; status: S
       <dt>
         <bdi>{label}</bdi>
       </dt>
-      <dd data-testid={testId} aria-busy={status.tone === 'pending'}>
-        <StatusChip tone={status.tone} text={status.text} />
-        {status.detail && <bdi className="detail">{status.detail}</bdi>}
+      <dd data-testid={testId} aria-busy={status.tone === 'pending' && !status.settled}>
+        <StatusChip tone={status.tone} text={offAir(status.text, status.name)} />
+        {status.detail && <bdi className="detail">{offAir(status.detail, status.name)}</bdi>}
         {action}
       </dd>
     </div>
@@ -792,16 +806,22 @@ export const RadioCard = memo(function RadioCard({
 /** Test ids kept from the first Networks card: `dmr-link`, `ysf-link`;
  * `m17-link` for the M17 reflector (#275). */
 const rowTestId = (id: string) =>
-  id === 'ysf' || id === 'm17' || id === 'dmr' ? `${id}-link` : `dmr-link-${id.slice(4)}`
+  id === 'ysf' || id === 'm17' || id === 'dmr' || id.startsWith('dstar') ? `${id}-link` : `dmr-link-${id.slice(4)}`
 
-/** Quick start §7's advice for a DMR network whose parrot call got nothing
- * back (#446): opens the docs in a new tab. */
-const noReplyHelp = (
-  <a href={RETURN_TRAFFIC_HELP} target="_blank" rel="noopener noreferrer" data-testid="no-reply-help">
-    {t('dashboard.dmr.noReplyHelp')}
+/** A docs link in a row, in a new tab, said so to screen readers. */
+const docsLink = (href: string, text: string, testId: string) => (
+  <a href={href} target="_blank" rel="noopener noreferrer" data-testid={testId}>
+    {text}
     <span className="visually-hidden"> {t('lookup.newTab')}</span>
   </a>
 )
+
+/** Quick start §7's advice for a DMR network whose parrot call got nothing
+ * back (#446). */
+const noReplyHelp = docsLink(RETURN_TRAFFIC_HELP, t('dashboard.dmr.noReplyHelp'), 'no-reply-help')
+
+/** A D-Star REF row's help (#634, criteria lines 9 and 10). */
+const dstarHelp = (help: DstarHelp) => docsLink(DSTAR_HELP[help].href, t(DSTAR_HELP[help].key), `dstar-${help}-help`)
 
 /** The link from a DMR network's *Auth failed* row to its login fields. */
 function loginLink(id: string, failed: Set<string>): ReactNode {
@@ -828,7 +848,8 @@ export const NetworksCard = memo(function NetworksCard({
   stale?: boolean
   noReply?: string
 }) {
-  const rows = withNoReply(networkRows(feed.snapshot), noReply)
+  const time = useClock()
+  const rows = withNoReply(networkRows(feed.snapshot, time), noReply)
   // Signed in, *Auth failed* links to that network's login fields (#440).
   const failed = useSignedIn() ? authFailedNetworks(feed.snapshot) : new Set<string>()
   const collapse = useCardCollapse('networks', rows.some((r) => isDegraded(r.status)))
@@ -858,7 +879,11 @@ export const NetworksCard = memo(function NetworksCard({
               label={r.label}
               status={r.status}
               testId={rowTestId(r.id)}
-              action={loginLink(r.id, failed) ?? (r.id === `dmr-${noReply}` ? noReplyHelp : undefined)}
+              action={
+                (r.help && dstarHelp(r.help)) ??
+                loginLink(r.id, failed) ??
+                (r.id === `dmr-${noReply}` ? noReplyHelp : undefined)
+              }
             />
           ))}
         </dl>

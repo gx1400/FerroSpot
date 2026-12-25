@@ -259,6 +259,7 @@ async fn download(url: &str, callsign: &str) -> Result<(Vec<Group>, Option<u64>)
             body: TIMEOUT * 2,
         },
         max_body: MAX_BODY,
+        addresses: fetch::AddressPolicy::Any,
     };
     let outcome = tokio::time::timeout(TIMEOUT, fetch::fetch(&request, || Ok(Collect::default())))
         .await

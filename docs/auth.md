@@ -23,7 +23,7 @@ This page covers decision 33 (2026-12-18, Hermes as maintainer delegate for Dere
 ## Sessions (the web UI)
 
 - Passwords are hashed with Argon2id under `/data`. Failed logins are rate-limited per account and per source address.
-- The session cookie is `HttpOnly`, `SameSite=Strict` and `Secure` when served over HTTPS (#100). Sessions expire after 12 hours idle and 30 days at most. The session ID changes at login, and logging out ends the session on the server.
+- The session cookie is `HttpOnly`, `SameSite=Strict` and `Secure` when served over HTTPS (#100). Sessions expire after 12 hours idle and 30 days at most. The session ID changes at login, and logging out ends the session on the server. Changing the password ends every session of the account and gives the browser that changed it a new one (decision 118).
 - CSRF protection: every request that changes something needs `SameSite=Strict` plus a CSRF token header. Requests authenticated with an API key don't use cookies, so they don't need it.
 - The live stream (SSE) uses the session cookie, because `EventSource` can't send headers. API keys never go in URLs or query strings, since those end up in logs.
 
@@ -52,12 +52,32 @@ the web side is `web/src/auth/` (pages in [ux](ux.md#signing-in)).
   than loopback still needs the override, because the first-run setup page is
   open to the network (it needs the setup code). Existing installs that set it
   get the setup page on the first visit and keep working (NFR-12).
+- **Changing your password (#701, decision 118).** `POST /api/v1/auth/password`
+  with the current and the new password, from a signed-in session with its
+  CSRF token. The new password follows the setup rules. A wrong current
+  password is `403 {"wrong_password": true}`, leaves the session signed in
+  and counts as a failed sign-in for the address and the account (the same
+  counts and the same `429`, so guessing here gains no extra tries); the
+  hash takes the same one-at-a-time slot (`503` when the queue is full). On
+  success the account file is rewritten the usual way (atomically, 0600),
+  **every session of the account ends**, other browsers and their live
+  streams included, and the caller's browser gets a new session ID and CSRF
+  token: `204` with the new cookie, and the token is in
+  `GET /api/v1/auth/session`. The check, the write and the ending of the
+  sessions run as one piece of work that doesn't stop when the request
+  does, so a client that goes away mid-change can't leave old sessions
+  alive beside the new password; it finds itself signed out and signs in
+  with the new one. A sign-in whose password check began before the change
+  finished starts no session (`503` with `Retry-After`; the retry is checked
+  against the new password). The log names the user and the client address,
+  never a password or hash. The Settings → Account page that calls it is the
+  second part of #701.
 - **Forgotten password.** Until the recovery code (#204): stop the container,
   delete `accounts.json` in the data volume, start it again; a new setup code
   appears. With a non-loopback `FSP_LISTEN` and no override, the server then
   refuses to start and says why.
 
-- **Identity sources.** People's identities come from an `IdentitySource` (`has_admin`, `verify_password`, `create_admin`). Local accounts are the only one today. OIDC (decision 35, #204) becomes another source that ends in the same session, so nothing after sign-in changes.
+- **Identity sources.** People's identities come from an `IdentitySource` (`has_admin`, `verify_password`, `create_admin`, `change_password`). Local accounts are the only one today. OIDC (decision 35, #204) becomes another source that ends in the same session, so nothing after sign-in changes.
 - **Account file.** `FSP_ACCOUNTS`, default `/data/secrets/accounts.json`: user name, role and Argon2id PHC hash per account, mode 0600 in a 0700 directory, written atomically. New hashes use OWASP's baseline cost (19 MiB, 2 passes, 1 lane, about 0.2 s on the Pi Zero 2 W); checks use the cost stored in each hash, so a later change needs no migration. One hash runs at a time, so parallel logins can't exhaust the floor board's memory (NFR-1). Its 19 MiB block goes back to the system after each check: the `ferrospot` run script fixes glibc's mmap threshold at 256 KiB (`MALLOC_MMAP_THRESHOLD_`), so a sign-in doesn't leave the block in a malloc arena (decision 74). A file that can't be parsed is renamed to `accounts.json.invalid` and first-run setup runs again with a new setup code: a damaged file can't lock the owner out (NFR-12).
 - **Setup code.** 8 characters of Crockford base 32 (40 bits, no I, L, O or U; typed in any case, with or without the dash), logged at `WARN` as `Setup code: 7Q4K-M2XD (valid 30 minutes; ...)`. A code is replaced, and the new one logged, after 30 minutes or 5 wrong tries, and at every restart while no admin exists. It is never stored or returned by the API, and neither it nor the recovery code reaches the live stream's `log` topic (#146): `stream::log` skips `auth::code`'s log lines. The same `OneTimeCode` type, with the `Recovery` purpose, is the break-glass code of decision 35.
 - **Accounts.** User names are 1 to 32 letters, digits, `.`, `-` or `_` (compared without case at login). Passwords are 12 characters to 256 bytes, without control characters.
@@ -71,8 +91,9 @@ the web side is `web/src/auth/` (pages in [ux](ux.md#signing-in)).
 | `POST /api/v1/auth/setup` | JSON `{"setup_code", "username", "password"}`: creates the first admin and signs in (`201` + cookie). `403` wrong code, `409` an admin exists, `422` a rule broken, `429`, `500` the account can't be saved, `503` busy (with `Retry-After`) |
 | `POST /api/v1/auth/login` | JSON `{"username", "password"}`: `200` + cookie, `401`, `409` no admin yet, `429`, `503` busy (with `Retry-After`) |
 | `POST /api/v1/auth/logout` | Ends the session on the server and clears the cookie (`204`). With a live session it needs the `X-CSRF-Token` header (`403` otherwise) |
+| `POST /api/v1/auth/password` | JSON `{"current_password", "new_password"}`, signed in with the `X-CSRF-Token` header: changes the password, ends the account's other sessions and re-issues this one (`204` + a new cookie; the new CSRF token is in `GET /api/v1/auth/session`). `401 {"login_required": true}` no live session, `403 {"wrong_password": true}` wrong current password (counted like a failed sign-in), `403` without that flag for the CSRF token, `422` a rule broken, `429`, `500` the account can't be saved (nothing changed), `503` busy (with `Retry-After`) |
 
-`setup` and `login` answer a body that isn't that JSON with `400`, `413`, `415` or `422`, from the JSON reader.
+`setup`, `login` and `password` answer a body that isn't that JSON with `400`, `413`, `415` or `422`, from the JSON reader.
 
 ## Anonymous read-only view
 
@@ -123,13 +144,14 @@ router answers has a row.
 | `GET /api/v1/modem/ports`, `POST /api/v1/modem/probe` (the first-run setup's modem probe, #127, decision 93: it opens serial hardware; `config.radio:write` once scopes land) | Signed in |
 | `GET`/`PUT`/`DELETE /api/v1/setup/draft` (the first-run setup's progress, #127; no secrets in it, decision 96; once scopes land, `config:read` to read it and a `config.*:write` scope to change it) | Signed in, with the CSRF token on `PUT` and `DELETE`; never the anonymous view |
 | `POST /api/v1/services/{name}/restart` (#112) | Signed in, with the CSRF token; never the anonymous view, whatever `anonymous_view` says. `services:restart` once API keys exist (#183) |
-| `POST /api/v1/about/check-update`, `GET`/`PUT /api/v1/auth/settings`, `GET /api/v1/https`, `GET`/`PUT /api/v1/gps/settings`, `POST /api/v1/gps/test` | Signed in |
+| `POST /api/v1/about/check-update`, `POST /api/v1/auth/password`, `GET`/`PUT /api/v1/auth/settings`, `GET /api/v1/https`, `GET`/`PUT /api/v1/gps/settings`, `POST /api/v1/gps/test` | Signed in |
 | `GET /metrics` (#299, decision 61) | A signed-in session, or a source address in `[metrics] allow`; never the anonymous view (`Access::Scrape`). `404` while `[metrics] enabled` is off. API keys with `metrics:read` later (#183) |
 | Anything else, and every route added later without a row (logs, audit, users and keys, exports) | Signed in |
 
 **What a viewer doesn't get.** The status snapshot (REST and both streams)
 without the modem's device path, bus, UDP port and address, and without each
-DMR network's master address and port; callsigns, talkgroups, frequencies,
+DMR network's master address and port, and without the HAT's UUID (the
+fitted board's own id, #751); callsigns, talkgroups, frequencies,
 network names and their login states stay. The typed stream sends a viewer no
 `config` (which settings have mistakes), `apply` (what was changed) or `log`
 events; asking for `?topics=log` is `401`. The config's status, and with it

@@ -260,6 +260,144 @@ describe('BrowseGrid', () => {
     expect(tabbable[0]).toHaveAccessibleName(/^DE-Germany/)
   })
 
+  it('takes the Tab stop back to the top on a filter change its target survives, with focus elsewhere', () => {
+    const all = rowsOf(numbered(500))
+    const { grid, rerender } = ui({ rows: all, resetKey: 'a' })
+    within(grid()).getAllByRole('button')[0]!.focus()
+    for (let i = 0; i < 40; i++) fireEvent.keyDown(active(), { key: 'ArrowDown' })
+    fireEvent.keyDown(active(), { key: 'ArrowRight' })
+    expect(active()).toHaveAccessibleName('Favourite US-R0040')
+    act(() => active().blur())
+    // US-R0040 is still listed, 30 rows down.
+    rerender({ rows: all.slice(10, 60), resetKey: 'b' })
+    const tabbable = within(grid()).getAllByRole('button').filter((b) => b.tabIndex === 0)
+    expect(tabbable).toHaveLength(1)
+    expect(tabbable[0]).toHaveAccessibleName(/^US-R0010/)
+  })
+
+  it('keeps the Tab stop on a filter change while focus is in the grid', () => {
+    const all = rowsOf(numbered(50))
+    const { grid, rerender } = ui({ rows: all, resetKey: 'a' })
+    within(grid()).getAllByRole('button')[0]!.focus()
+    for (let i = 0; i < 5; i++) fireEvent.keyDown(active(), { key: 'ArrowDown' })
+    rerender({ rows: all.slice(2), resetKey: 'b' })
+    expect(active()).toHaveAccessibleName(/^US-R0005/)
+    expect(within(grid()).getAllByRole('button').filter((b) => b.tabIndex === 0)).toEqual([active()])
+  })
+
+  it('moves focus to the row that takes its place when its row is replaced under it', () => {
+    const { grid, rerender } = ui()
+    within(grid()).getAllByRole('button')[0]!.focus()
+    fireEvent.keyDown(active(), { key: 'ArrowDown' })
+    fireEvent.keyDown(active(), { key: 'ArrowRight' })
+    expect(active()).toHaveAccessibleName('Favourite DE-Germany')
+    // A host-list refresh without DE-Germany: the star in its place.
+    rerender({ rows: rowsOf(LIST.filter((x) => x.value !== 'DE-Germany')) })
+    expect(active()).toHaveAccessibleName('Favourite FCS00290')
+    expect(within(grid()).getAllByRole('button').filter((b) => b.tabIndex === 0)).toEqual([active()])
+    // The last row replaced: the row before it.
+    fireEvent.keyDown(active(), { key: 'End' })
+    expect(active()).toHaveAccessibleName('Favourite XX-World')
+    rerender({ rows: rowsOf(LIST.filter((x) => !['DE-Germany', 'XX-World'].includes(x.value))) })
+    expect(active()).toHaveAccessibleName('Favourite US-KCWide')
+    // Every row replaced by none: the scroll box holds focus.
+    rerender({ rows: [] })
+    expect(active()).toBe(screen.getByTestId('browse-scroll'))
+  })
+
+  it('leaves focus alone when rows are replaced while it is elsewhere', () => {
+    const { rerender } = ui()
+    rerender({ rows: rowsOf(LIST.slice(1)) })
+    expect(active()).toBe(document.body)
+  })
+
+  it('puts the Tab stop on the pick button once rows return after the last one was unstarred', () => {
+    const favs = rowsOf(LIST, { favourites: ['DE-GERMANY'] }).filter((r) => r.favourite)
+    const { grid, rerender } = ui({ rows: favs, starRemoves: true })
+    const star = screen.getByRole('button', { name: 'Favourite DE-Germany' })
+    star.focus()
+    fireEvent.click(star)
+    rerender({ rows: [], starRemoves: true })
+    expect(active()).toBe(screen.getByTestId('browse-scroll'))
+    act(() => active().blur())
+    // Back in *All*: the first row's pick button, not its star.
+    rerender({ rows: rowsOf(LIST) })
+    const tabbable = within(grid()).getAllByRole('button').filter((b) => b.tabIndex === 0)
+    expect(tabbable).toHaveLength(1)
+    expect(tabbable[0]).toHaveAccessibleName(/^DE-Bayern/)
+  })
+
+  it('jumps to a name as its first letters are typed', () => {
+    const { grid } = ui()
+    within(grid()).getAllByRole('button')[0]!.focus()
+    let at = 1000
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at)
+    const type = (key: string, gap = 50) => {
+      at += gap
+      return fireEvent.keyDown(active(), { key })
+    }
+    type('u')
+    expect(active()).toHaveAccessibleName(/^US-KCWide/)
+    type('x', 5000)
+    expect(active()).toHaveAccessibleName(/^XX-World/)
+    // A repeated letter steps through the names that start with it.
+    type('d', 5000)
+    expect(active()).toHaveAccessibleName(/^DE-Bayern/)
+    type('d')
+    expect(active()).toHaveAccessibleName(/^DE-Germany/)
+    // Several letters: the first name that starts with them.
+    type('f', 5000)
+    type('c')
+    type('s')
+    expect(active()).toHaveAccessibleName(/^FCS00290/)
+    // A space no name goes on with presses the button, typed name or not.
+    type('d', 5000)
+    expect(type(' ')).toBe(true)
+    expect(type(' ', 5000)).toBe(true)
+    // No match leaves focus where it was.
+    type('q', 5000)
+    expect(active()).toHaveAccessibleName(/^DE-Bayern/)
+    clock.mockRestore()
+  })
+
+  it('types a space only where a name goes on with one; after the arrows Space presses the star', () => {
+    const targets = [
+      target('fcs', 'Kansas City', 'FCS001'),
+      target('fcs', 'Kansas', 'FCS002'),
+      target('ysf', 'US-KCWide', '32453'),
+    ]
+    const { grid } = ui({ rows: rowsOf(targets) })
+    within(grid()).getAllByRole('button')[0]!.focus()
+    let at = 1000
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => at)
+    const type = (key: string, gap = 50) => {
+      at += gap
+      return fireEvent.keyDown(active(), { key })
+    }
+    // From Kansas, a first letter looks from the next row on.
+    for (const ch of 'kansas') type(ch)
+    expect(active()).toHaveAccessibleName(/^Kansas City/)
+    // "Kansas City" goes on with the space: it is typed, not pressed.
+    expect(type(' ')).toBe(false)
+    type('c')
+    expect(active()).toHaveAccessibleName(/^Kansas City/)
+    // Moving to the star ends the typed name: Space right after it toggles
+    // the star (the key isn't taken), though "kansas " would still match.
+    type('k', 5000)
+    for (const ch of 'ansas') type(ch)
+    type('ArrowRight')
+    expect(active()).toHaveAccessibleName('Favourite Kansas')
+    expect(type(' ')).toBe(true)
+    // So do the row keys.
+    type('ArrowLeft')
+    type('k', 5000)
+    for (const ch of 'ansas') type(ch)
+    type('ArrowDown')
+    type('ArrowUp')
+    expect(type(' ')).toBe(true)
+    clock.mockRestore()
+  })
+
   it('stars a row in place where unstarring keeps it', () => {
     const { onStar, grid } = ui({ rows: rowsOf(LIST, { favourites: ['DE-GERMANY'] }) })
     const star = screen.getByRole('button', { name: 'Favourite DE-Germany' })

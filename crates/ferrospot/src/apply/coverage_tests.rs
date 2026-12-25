@@ -269,6 +269,29 @@ fn band_check_override_applies_with_a_warning() {
     ));
 }
 
+/// A config from before `allow_local` (#741) with a mirror on the LAN still
+/// applies, and the log is told what `plan` is told: the missing key and the
+/// missing encryption.
+#[test]
+fn a_source_without_the_address_key_applies_with_notices() {
+    let t = TempLayout::new("sourcenotice");
+    let text = format!("{EXAMPLE}\n[hostfiles.dmr_ids]\nurl = \"http://192.168.1.10/user.csv\"\n");
+    apply(&text, &t.paths, &Recorder::default()).unwrap();
+    let config = ferrospot_config::load_toml(&text).unwrap();
+    let notices = ferrospot_config::source_policy::notices(&config);
+    let paths: Vec<_> = notices.iter().map(|n| n.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["hostfiles.dmr_ids.allow_local", "hostfiles.dmr_ids.url"]
+    );
+    // Held to public addresses, the same address is refused.
+    let held = format!("{text}allow_local = false\n");
+    assert!(matches!(
+        apply(&held, &t.paths, &Recorder::default()),
+        Err(ApplyError::Invalid(_))
+    ));
+}
+
 /// `EXAMPLE` with one enabled `BrandMeister` network and `password` lines.
 fn with_bm_network(password: &str) -> String {
     EXAMPLE.replacen(
@@ -440,4 +463,75 @@ fn the_switched_off_note_names_the_network_and_no_password() {
         note,
         "DMR network \"BM\" has no password; rendered switched off until one is set"
     );
+}
+
+/// Your own M17 reflectors (#740): rendered next to `m17-gateway.ini`, named
+/// in it, and a change to them alone restarts m17-gateway and nothing else.
+#[test]
+fn your_own_m17_reflectors_are_rendered_and_restart_only_m17_gateway() {
+    let t = TempLayout::new("own-m17");
+    let sx1255 = include_str!("../../../../examples/sx1255.toml");
+    let with = |lines: &str| format!("{sx1255}\n[hostfiles.own]\nm17 = [{lines}]\n");
+    let own = t.paths.rendered_dir.join("M17Hosts-own.txt");
+    let ini = || std::fs::read_to_string(t.paths.rendered_dir.join("m17-gateway.ini")).unwrap();
+    apply(sx1255, &t.paths, &Recorder::default()).unwrap();
+    assert!(!own.exists());
+
+    // The line added by hand on rig-pi5sx, now in the config.
+    let rig = with("\"M17-SEC 44.6.128.98 17000\"");
+    assert_eq!(
+        preview::preview(&rig, &t.paths).unwrap().restarts,
+        ["m17-gateway"]
+    );
+    let svc = Recorder::default();
+    let r = apply(&rig, &t.paths, &svc).unwrap();
+    assert_eq!(r.changed, ["m17-gateway.ini", "M17Hosts-own.txt"]);
+    assert_eq!(*svc.restarted.lock().unwrap(), ["m17-gateway"]);
+    let text = std::fs::read_to_string(&own).unwrap();
+    assert!(text.ends_with("\nM17-SEC 44.6.128.98 17000\n"), "{text}");
+    let key = format!("OverrideHostFile={}\n", own.display());
+    assert!(ini().contains(&key), "{}", ini());
+
+    // Another entry: only the list changes, and m17-gateway restarts once.
+    let two = with("\"M17-SEC 44.6.128.98 17000\", \"M17-ABC m17.example.org 17001\"");
+    let svc = Recorder::default();
+    let r = apply(&two, &t.paths, &svc).unwrap();
+    assert_eq!(r.changed, ["M17Hosts-own.txt"]);
+    assert_eq!(*svc.restarted.lock().unwrap(), ["m17-gateway"]);
+
+    // Only a note and spacing change: the file is written from the parsed
+    // entries, so it stays the same and nothing restarts (docs/ux.md).
+    let notes = with(
+        "\"# my reflectors\", \"M17-SEC  44.6.128.98   17000\", \"M17-ABC m17.example.org 17001\"",
+    );
+    let none: [&str; 0] = [];
+    assert_eq!(preview::preview(&notes, &t.paths).unwrap().restarts, none);
+    let svc = Recorder::default();
+    let r = apply(&notes, &t.paths, &svc).unwrap();
+    assert!(r.changed.is_empty(), "{:?}", r.changed);
+    assert!(svc.restarted.lock().unwrap().is_empty());
+
+    // A bad line is refused with its number, and nothing is written.
+    match apply(
+        &with("\"# ok\", \"M17-SEC 44.6.128.98\""),
+        &t.paths,
+        &Recorder::default(),
+    ) {
+        Err(ApplyError::Invalid(errors)) => {
+            assert_eq!(errors[0].path, "hostfiles.own.m17");
+            assert!(errors[0].message.starts_with("line 2: "), "{errors:?}");
+            // What `PUT /api/v1/config` answers with: the line and the kind.
+            assert_eq!(
+                serde_json::to_value(&errors[0]).unwrap()["list_line"],
+                serde_json::json!({ "kind": "shape", "line": 2 })
+            );
+        }
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert!(std::fs::read_to_string(&own).unwrap().contains("M17-ABC"));
+
+    // Taken out again: the file goes, and so does the key that names it.
+    apply(sx1255, &t.paths, &Recorder::default()).unwrap();
+    assert!(!own.exists());
+    assert!(!ini().contains("OverrideHostFile"));
 }

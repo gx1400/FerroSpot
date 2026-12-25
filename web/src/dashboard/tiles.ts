@@ -6,6 +6,7 @@ import { isActive } from '../format.ts'
 import { t } from '../i18n/index.ts'
 import { dmrNetworkStatus, m17On, m17RowStatus, NETWORK_REASONS, networkState, SEE_NETWORKS, type Status, type Tone } from '../status.ts'
 import { exactMhz } from '../radioPills.ts'
+import { dstarRows, type DstarHelp } from '../dstarStatus.ts'
 import { direction, modeKey, type Direction } from '../statusBar.ts'
 
 // --- Modes -------------------------------------------------------------------
@@ -62,10 +63,13 @@ export function modeChips(s: Pick<Snapshot, 'modes' | 'mode'> | undefined): Mode
 // --- Networks ----------------------------------------------------------------
 
 export interface NetworkRow {
-  /** Stable id for tests and keys: `dmr-<name>`, `dmr` or `ysf`. */
+  /** Stable id for tests and keys: `dmr-<name>`, `dmr`, `ysf`, `m17`,
+   * `dstar` or `dstar-ref-…` (#634). */
   id: string
   label: string
   status: Status
+  /** A D-Star REF row's docs link (#634). */
+  help?: DstarHelp
 }
 
 /** A DMR network's row from its latest `link` report (#193). A BrandMeister
@@ -153,15 +157,16 @@ export const isBrandMeister = (address: unknown) => typeof address === 'string' 
 
 export type NetworksSnapshot = Pick<
   Snapshot,
-  'dmr_networks' | 'ysf_gateway' | 'ysf_link' | 'm17_gateway' | 'station' | 'modes' | 'services'
+  'dmr_networks' | 'ysf_gateway' | 'ysf_link' | 'm17_gateway' | 'dstar_links' | 'dstar_gateway' | 'station' | 'modes' | 'services'
 >
 
-/** One row per DMR network (configured ones in routing order, then any
+/** In `MODE_ORDER`: with D-Star on, its row and REF problem rows (#634),
+ * then one row per DMR network (configured ones in routing order, then any
  * other the gateway reports), one for the YSF reflector and, on an M17
  * hotspot, one for the M17 reflector. A mode that is off has no rows;
  * without the config's network list (no valid config, or an older server)
- * and no report, DMR is one summary row. */
-export function networkRows(s: NetworksSnapshot | undefined): NetworkRow[] {
+ * and no report, DMR is one summary row. `time`: the display clock. */
+export function networkRows(s: NetworksSnapshot | undefined, time?: (iso: string) => string): NetworkRow[] {
   if (!s) {
     return [
       { id: 'dmr', label: 'DMR', status: { tone: 'pending', text: 'Waiting' } },
@@ -175,7 +180,7 @@ export function networkRows(s: NetworksSnapshot | undefined): NetworkRow[] {
   // Without the config's modes (no valid config yet), both rows show.
   const dmrOn = s.modes?.DMR?.enabled ?? true
   const ysfOn = s.modes?.YSF?.enabled ?? true
-  const rows: NetworkRow[] = []
+  const rows: NetworkRow[] = dstarRows(s, time)
   if (dmrOn) {
     const names = [...configured.map((n) => n.name), ...Object.keys(reports)]
     const unique = [...new Set(names)]

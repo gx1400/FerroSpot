@@ -3,12 +3,14 @@ import { t } from '../i18n/index.ts'
 import { getLocale } from '../i18n/locale.ts'
 import type { Change } from './api.ts'
 import { LISTED_SETTINGS } from '../routes.ts'
-import { deepEqual, getIn, shownNumber, shownOn } from './model.ts'
+import { interrupted } from '../serviceModes.ts'
+import { changedPaths, deepEqual, getIn, shownNumber, shownOn } from './model.ts'
 import { loginOf, stationBase } from './dmr/loginId.ts'
 import { carriedSlots, slotChoice, type SlotChoice } from './dmr/talkgroups.ts'
-import { PAGES, pagePaths, type FieldSpec, type Key } from './pages.ts'
-import { parsePath, type Setting } from './schema.ts'
-import type { ApplyState, Editor } from './store.ts'
+import { HOSTFILE_ROWS } from './hostfiles/rows.ts'
+import { PAGE_WORDS, PAGES, pagePaths, type FieldSpec, type Key } from './pages.ts'
+import { parsePath, pathText, type Setting } from './schema.ts'
+import { changeCount, type ApplyState, type Editor } from './store.ts'
 import { isTable, type Doc } from './toml.ts'
 
 /** `DMRGateway and YSFGateway`: names joined as a sentence does, in the
@@ -173,6 +175,53 @@ export function loginRows(c: Change, saved: Doc, draft: Doc): { name: string; va
   ]
 }
 
+/** Most lines of a box the review lists; the rest are counted. */
+export const SHOWN_OWN_LINES = 10
+
+/** A line of a list's box of entries of your own that an apply adds or
+ * takes away. */
+export interface OwnLine {
+  kind: 'added' | 'removed'
+  text: string
+}
+
+/** The lines of `all` that `other` doesn't hold, a line as often as it is
+ * there more. */
+function without(all: readonly string[], other: readonly string[]): string[] {
+  const left = new Map<string, number>()
+  for (const l of other) left.set(l, (left.get(l) ?? 0) + 1)
+  return all.filter((l) => {
+    const n = left.get(l) ?? 0
+    if (n > 0) left.set(l, n - 1)
+    return n === 0
+  })
+}
+
+/** A change to a list's box of entries of your own (#740, UI criterion 14)
+ * as its lines: those added, then those removed, notes included, read from
+ * the two documents (the preview cuts a value short). Empty lines and the
+ * spaces at a line's ends don't count; `more` is how many lines are over
+ * `SHOWN_OWN_LINES`. `undefined` for any other change. */
+export function ownLines(c: { path: string }, saved: Doc, draft: Doc): { name: string; lines: OwnLine[]; more: number } | undefined {
+  const row = HOSTFILE_ROWS.find((r) => r.own?.path === c.path)
+  if (!row) return undefined
+  const at = (doc: Doc) => {
+    const v = getIn(doc, parsePath(c.path))
+    return Array.isArray(v) ? v.map((l) => String(l).trim()).filter(Boolean) : []
+  }
+  const before = at(saved)
+  const after = at(draft)
+  const lines: OwnLine[] = [
+    ...without(after, before).map((text) => ({ kind: 'added' as const, text })),
+    ...without(before, after).map((text) => ({ kind: 'removed' as const, text })),
+  ]
+  return {
+    name: t('settings.review.inList', { entry: t(row.name), setting: t('settings.hostfiles.own') }),
+    lines: lines.slice(0, SHOWN_OWN_LINES),
+    more: Math.max(0, lines.length - SHOWN_OWN_LINES),
+  }
+}
+
 /** The settings page that shows the setting at `path`, if any. */
 export function pageOf(path: string): string | undefined {
   return PAGES.find((p) => {
@@ -183,8 +232,8 @@ export function pageOf(path: string): string | undefined {
 
 /** The changes grouped by the page that shows them, in the Settings list's
  * order; those no page shows come last, under no page. */
-export function changesByPage(changes: readonly Change[]): { page?: string; changes: Change[] }[] {
-  const groups = new Map<string | undefined, Change[]>()
+export function changesByPage<C extends { path: string }>(changes: readonly C[]): { page?: string; changes: C[] }[] {
+  const groups = new Map<string | undefined, C[]>()
   for (const c of changes) {
     const page = pageOf(c.path)
     groups.set(page, [...(groups.get(page) ?? []), c])
@@ -196,29 +245,13 @@ export function changesByPage(changes: readonly Change[]): { page?: string; chan
   return [...groups].map(([page, list]) => ({ page, changes: list })).sort((a, b) => order(a.page) - order(b.page))
 }
 
-/** The modes and the gateway that carries each; MMDVM-Host carries them all
- * (`apply/idle.rs`). Protocol names, never translated. */
-const CARRIED: readonly { key: string; name: string; service: string }[] = [
-  { key: 'dmr', name: 'DMR', service: 'dmrgateway' },
-  { key: 'ysf', name: 'YSF', service: 'ysfgateway' },
-  { key: 'dstar', name: 'D-Star', service: 'dstargateway' },
-  { key: 'm17', name: 'M17', service: 'm17-gateway' },
-]
-
-/** Services that carry no mode: the screen, and the broker (the feed and
- * the remote commands, not the radio). */
-const CARRY_NONE: readonly string[] = ['mmdvm-display', 'mosquitto']
-
 /** The modes that go off the air while `restarts` restart: those that are
- * on in the running config and carried by one of them. A service this page
- * doesn't know is taken to carry every mode, as the hotspot takes it. */
+ * on in the running config and carried by one of them (serviceModes.ts). */
 export function offAir(restarts: readonly string[], saved: Doc): string[] {
-  const gateways = CARRIED.map((m) => m.service)
-  const all = restarts.some((s) => !gateways.includes(s) && !CARRY_NONE.includes(s))
-  return CARRIED.filter((m) => {
+  return interrupted(restarts, (m) => {
     const table = saved[m.key]
-    return isTable(table) && table.enabled === true && (all || restarts.includes(m.service))
-  }).map((m) => m.name)
+    return isTable(table) && table.enabled === true
+  })
 }
 
 /** A sentence that starts with a name said in words (*the message bus*). */
@@ -240,7 +273,12 @@ export function restartText(restarts: readonly string[], saved: Doc): string {
  * `full` from 600 px up; a phone gets the count alone, the effect is in
  * the sheet (#337). */
 export function summary(e: Editor, full = true): string {
-  const problems = e.errors.length + e.more + Object.keys(e.local).length
+  // A value the browser has checked whole counts its own findings, not the
+  // hotspot's on the same path as well (those are about an earlier draft).
+  const counted = e.localCount ?? {}
+  const theirs = e.errors.filter((d) => counted[pathText(parsePath(d.path))] === undefined).length
+  const ours = Object.keys(e.local).reduce((n, key) => n + (counted[key] ?? 1), 0)
+  const problems = theirs + e.more + ours
   if (problems > 0) return t('settings.review.problems', { count: problems })
   if (e.previewError) return e.previewError
   const p = e.preview
@@ -253,6 +291,25 @@ export function summary(e: Editor, full = true): string {
   return p.restarts.length
     ? t('settings.review.summaryRestarts', { count, services: list(p.restarts.map(serviceName)) })
     : t('settings.review.summary', { count })
+}
+
+/** How many unsaved changes each settings page has, in the list's order
+ * (#337): the hotspot's changes once it has checked this draft, the
+ * browser's own before (as `changeCount`). */
+export function unsavedByPage(e: Editor): { page?: string; count: number }[] {
+  return changesByPage(unsavedPaths(e).map((path) => ({ path }))).map(({ page, changes }) => ({ page, count: changes.length }))
+}
+
+/** The settings with unsaved changes, from the same source as
+ * `unsavedByPage`, so a page's markers agree with the list's. */
+export function unsavedPaths(e: Editor): string[] {
+  return e.preview && !e.checking ? e.preview.changes.map((c) => c.path) : changedPaths(e.saved, e.draft)
+}
+
+/** The leave dialog's line: how many changes, on which pages. */
+export function leaveText(e: Editor): string {
+  const pages = unsavedByPage(e).map(({ page }) => (page ? t(PAGE_WORDS[page]!.title) : t('settings.review.otherPage')))
+  return t('settings.leave.body', { count: changeCount(e), pages: list(pages) })
 }
 
 export const canApply = (e: Editor) =>

@@ -87,6 +87,16 @@ describe('applyEvent', () => {
     expect(applyEvent(s, 'link', { dstar_links: null })).toEqual(STATUS)
   })
 
+  it('takes DStarGateway\'s report from a link event, null removing it (#634)', () => {
+    const ro = { ref_hosts: 0, dplus_reply: 'OKRO' }
+    const s = applyEvent(STATUS, 'link', { dstar_gateway: ro })
+    expect(s).toEqual({ ...STATUS, dstar_gateway: ro })
+    const rw = { ref_hosts: 12, dplus_reply: 'OKRW' }
+    expect(applyEvent(s, 'link', { dstar_gateway: rw })).toEqual({ ...STATUS, dstar_gateway: rw })
+    expect(applyEvent(s, 'link', { dstar_gateway: null })).toEqual(STATUS)
+    expect(() => applyEvent(STATUS, 'link', { dstar_gateway: { ref_hosts: -1 } })).toThrow()
+  })
+
   it('takes the ignored D-Star header from a modem event, null clearing it (#633)', () => {
     const ignored = { kind: 'wrong_repeater', call: 'NZ0P', rpt1: 'NZ0P  B ', at: '2026-12-22T10:00:00Z' }
     const s = applyEvent(STATUS, 'modem', { dstar_ignored: ignored })

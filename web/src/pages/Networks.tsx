@@ -2,7 +2,8 @@
 // live stream, and the link control: what each mode is linked to for
 // everyone (#509), and for someone signed in link and unlink a YSF reflector
 // or FCS room, switch a DMR talkgroup. The parrot test shows to everyone.
-// M17 (#275) shows its reflector, read only, while the hotspot runs it.
+// M17 (#275) shows its reflector while the hotspot runs it, and signed in
+// links to another reflector module or unlinks (#704).
 // Only a mode that is on has a tile (#415); the ones that are off are one
 // quiet row of pills under the heading.
 import { useLayoutEffect, useRef } from 'react'
@@ -32,7 +33,8 @@ const tileOf = (r: NetworkRow): TileMode => (r.id.startsWith('dmr') ? 'dmr' : (r
 export default function Networks({ route }: { route: Route }) {
   const feed = useFeedSlice(NETWORKS)
   const s = feed.snapshot
-  const rows = networkRows(s)
+  // The D-Star rows are the dashboard's for now (#634); its tile comes later.
+  const rows = networkRows(s).filter((r) => !r.id.startsWith('dstar'))
   // networkRows has a row only for a mode that is on (both, Waiting, before
   // the config's modes are known), in MODE_ORDER: DMR, YSF, M17.
   const tiles = [...new Set(rows.map(tileOf))]
@@ -101,7 +103,7 @@ export default function Networks({ route }: { route: Route }) {
                 </div>
               ))}
           </dl>
-          {mode !== 'm17' && <LinkControl mode={mode} inTile />}
+          <LinkControl mode={mode} inTile />
         </section>
       ))}
     </section>

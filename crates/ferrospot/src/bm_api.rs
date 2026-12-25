@@ -192,6 +192,7 @@ pub async fn call(
             body: timeout * 2,
         },
         max_body: 0,
+        addresses: fetch::AddressPolicy::Any,
     };
     let call = Call {
         method,

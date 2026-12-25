@@ -7,9 +7,12 @@
 //! that, and answers 304 when nothing changed). At most three redirects,
 //! each checked like a configured URL.
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use ferrospot_config::outbound::{NonPublic, non_public};
+use ferrospot_config::source_policy::Reach;
 use ferrospot_config::source_url::HttpUrl;
 use http_body_util::{BodyExt as _, Full};
 use hyper::body::Bytes;
@@ -66,6 +69,52 @@ pub struct Request {
     pub timeouts: Timeouts,
     /// Largest body accepted.
     pub max_body: u64,
+    /// Which addresses the request, and every redirect of it, may go to.
+    pub addresses: AddressPolicy,
+}
+
+/// Which IP addresses a request may connect to (#741). It is applied to
+/// what the host name resolves to, for the first URL and for each redirect,
+/// and the connection goes to an address that passed, so a name can't
+/// resolve to one address for the check and another for the connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddressPolicy {
+    /// Any address: the sources and APIs whose URL may be on the operator's
+    /// own network.
+    Any,
+    /// Public addresses only: no loopback, private, link-local, cloud
+    /// metadata, carrier NAT or reserved address
+    /// (`ferrospot_config::outbound`).
+    PublicOnly,
+    /// [`Self::PublicOnly`] plus the operator's own network (private and
+    /// carrier NAT addresses): a source with `allow_local = true`.
+    OwnNetwork,
+    /// [`Self::PublicOnly`] plus loopback, where the test servers listen.
+    #[cfg(test)]
+    PublicOrLoopback,
+}
+
+impl AddressPolicy {
+    /// Whether a request may go to an address that is `class`.
+    fn admits(self, class: NonPublic) -> bool {
+        match self {
+            Self::Any => true,
+            Self::PublicOnly => false,
+            Self::OwnNetwork => class.own_network(),
+            #[cfg(test)]
+            Self::PublicOrLoopback => class == NonPublic::Loopback,
+        }
+    }
+}
+
+impl From<Reach> for AddressPolicy {
+    fn from(reach: Reach) -> Self {
+        match reach {
+            Reach::Any => Self::Any,
+            Reach::PublicOnly => Self::PublicOnly,
+            Reach::OwnNetwork => Self::OwnNetwork,
+        }
+    }
 }
 
 /// A response with a body, after the consumer has taken all of it.
@@ -107,6 +156,10 @@ pub enum FetchError {
     TooLarge(u64),
     #[error("timed out")]
     Timeout,
+    /// The [`AddressPolicy`] admits none of the host's addresses: refused
+    /// before connecting.
+    #[error("{host} is {what}, and this download doesn't go there")]
+    Address { host: String, what: &'static str },
     /// A keyed [`call`] to plain HTTP beyond this machine: refused before
     /// connecting.
     #[error("the API key is only sent over HTTPS")]
@@ -224,6 +277,34 @@ fn retry_after(headers: &HeaderMap) -> Option<Duration> {
 
 type Response = hyper::Response<hyper::body::Incoming>;
 
+/// The addresses of `found` (what `host` resolved to) that `policy` lets a
+/// request go to, in the resolver's order. With none left, the error names
+/// what the first refused address is.
+pub(super) fn admit(
+    policy: AddressPolicy,
+    host: &str,
+    found: Vec<SocketAddr>,
+) -> Result<Vec<SocketAddr>, FetchError> {
+    let mut refused = None;
+    let admitted: Vec<SocketAddr> = found
+        .into_iter()
+        .filter(|addr| match non_public(addr.ip()) {
+            Some(class) if !policy.admits(class) => {
+                refused.get_or_insert(class);
+                false
+            }
+            _ => true,
+        })
+        .collect();
+    match refused {
+        Some(class) if admitted.is_empty() => Err(FetchError::Address {
+            host: host.to_owned(),
+            what: class.describe(),
+        }),
+        _ => Ok(admitted),
+    }
+}
+
 /// Connect, send the request and wait for the response headers. The
 /// returned task drives the connection; abort it when done.
 async fn send(
@@ -242,13 +323,21 @@ async fn send(
     } else {
         None
     };
-    let tcp = tokio::time::timeout(
-        req.timeouts.connect,
-        TcpStream::connect((url.host.as_str(), url.port)),
-    )
-    .await
-    .map_err(|_| FetchError::Network(format!("connecting to {}: timed out", url.host)))? // coverage: ignore needs an address that drops SYNs, which a test machine can't promise
-    .map_err(|e| FetchError::Network(format!("connecting to {}: {e}", url.host)))?;
+    // Resolve here and connect to the addresses the policy admitted, never
+    // to the name again: a second lookup could answer differently.
+    let connect = async {
+        let found = tokio::net::lookup_host((url.host.as_str(), url.port))
+            .await
+            .map_err(|e| FetchError::Network(format!("connecting to {}: {e}", url.host)))?
+            .collect();
+        let addrs = admit(req.addresses, &url.host, found)?;
+        TcpStream::connect(&addrs[..])
+            .await
+            .map_err(|e| FetchError::Network(format!("connecting to {}: {e}", url.host)))
+    };
+    let tcp = tokio::time::timeout(req.timeouts.connect, connect)
+        .await
+        .map_err(|_| FetchError::Network(format!("connecting to {}: timed out", url.host)))??; // coverage: ignore needs an address that drops SYNs, which a test machine can't promise
     if let Some((config, name)) = tls {
         let tls = tokio::time::timeout(
             req.timeouts.connect,

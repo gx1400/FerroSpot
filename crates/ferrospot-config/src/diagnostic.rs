@@ -109,6 +109,10 @@ pub struct Diagnostic {
     /// One sentence on how to fix it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// A mistake in a list of your own (`hostfiles.own.<list>`, #740): the
+    /// line of the list and the kind, as [`ValidationError::list_line`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_line: Option<crate::own_hosts::LineDetail>,
 }
 
 impl Diagnostic {
@@ -218,6 +222,7 @@ impl ParseError {
                 src.excerpt(l.line, hide)
             }),
             hint: p.hint.clone(),
+            list_line: None,
         }
     }
 }
@@ -361,6 +366,7 @@ fn validation_diagnostic(
         column: location.map(|l| l.column),
         excerpt: location.and_then(|l| src.excerpt(l.line, Hide::Secrets)),
         hint: Some(hint),
+        list_line: err.list_line.clone(),
     }
 }
 
@@ -1387,6 +1393,7 @@ mod tests {
         assert_eq!(
             validation_hint(&ValidationError {
                 path: String::new(),
+                list_line: None,
                 message: "is odd".into()
             })
             .1,
@@ -1754,6 +1761,7 @@ mod tests {
         let one = vec![
             ValidationError {
                 path: "a".into(),
+                list_line: None,
                 message: "b".into()
             };
             MAX_DIAGNOSTICS + 1

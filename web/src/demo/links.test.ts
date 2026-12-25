@@ -42,7 +42,7 @@ describe('demo link control', () => {
   it('switches DMR slot 2 and lists the providers', async () => {
     expect((await post('dmr', { action: 'link', target: '91' }).json()).sent).toEqual(['DynTG 2 91'])
     const list = await demoLinksResponse('GET', '/api/v1/links', quiet)!.json()
-    expect(list.providers.map((p: { mode: string }) => p.mode)).toEqual(['ysf', 'dmr'])
+    expect(list.providers.map((p: { mode: string }) => p.mode)).toEqual(['ysf', 'dmr', 'dstar'])
     // The demo's BrandMeister network has no API key yet (#508).
     expect(list.providers[1].capabilities.targets.api_key).toEqual({ network: 'BM', status: 'not_set', checked_at: null })
     expect(list.providers[1].state.selected).toEqual({ 2: 91 })

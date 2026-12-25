@@ -71,5 +71,14 @@ export function linkedTo(link: M17GatewayLink | undefined, reflector: string, mo
   )
 }
 
+/** The stream reports the link to this reflector and module as failed, after
+ * the report that stood when it was asked for (`before`, its `since`). A
+ * failure of another link (the old one, reported while the request is out)
+ * isn't this one's result; a report naming no reflector goes by `since`. */
+export function failedFor(link: M17GatewayLink | undefined, reflector: string, module: string, before: string | undefined): boolean {
+  if (link?.action !== 'failed' || link.since === before) return false
+  return link.reflector === undefined || (norm(link.reflector) === norm(reflector) && norm(link.module ?? '') === norm(module))
+}
+
 /** The stream reports no link: no report at all, or `unlinked`. */
 export const notLinked = (link: M17GatewayLink | undefined) => link === undefined || link.action === 'unlinked'

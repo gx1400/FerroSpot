@@ -5,12 +5,14 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier as _, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher as _, PasswordVerifier as _};
 use argon2::{Algorithm, Argon2, Params, Version};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AuthError, Identity, IdentitySource, Role, check_new_credentials, hex, lock, random_bytes,
+    AuthError, Identity, IdentitySource, Role, check_new_credentials, check_new_password, hex,
+    lock, random_bytes,
 };
 
 /// Argon2id cost for new hashes. Verification uses the cost stored in each
@@ -129,11 +131,12 @@ impl LocalAccounts {
     }
 
     fn hash(&self, password: &str) -> Result<String, AuthError> {
-        let salt = SaltString::encode_b64(&random_bytes::<16>()?)
-            .map_err(|e| AuthError::Store(format!("salt: {e}")))?; // coverage: ignore 16 bytes always encode
+        // 16 bytes from the OS CSPRNG (`ring`); the PHC string stores them as
+        // unpadded base64, exactly as argon2 0.5 did.
+        let salt = random_bytes::<16>()?;
         self.params
             .hasher()?
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password_with_salt(password.as_bytes(), &salt)
             .map(|h| h.to_string())
             .map_err(|e| AuthError::Store(format!("hashing: {e}"))) // coverage: ignore valid parameters never fail
     }
@@ -225,6 +228,32 @@ impl IdentitySource for LocalAccounts {
             source: "local",
         })
     }
+
+    fn change_password(&self, username: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        check_new_password(new)?;
+        let found = lock(&self.accounts)
+            .iter()
+            .find(|a| a.username.eq_ignore_ascii_case(username))
+            .cloned();
+        let Some(old) = found.filter(|a| verify(&a.password_hash, current)) else {
+            return Ok(false);
+        };
+        let password_hash = self.hash(new)?;
+        let mut accounts = lock(&self.accounts);
+        let mut next = accounts.clone();
+        // The hash `current` was checked against must still be the stored
+        // one: another change may have finished while this one hashed.
+        let Some(account) = next
+            .iter_mut()
+            .find(|a| a.username == old.username && a.password_hash == old.password_hash)
+        else {
+            return Ok(false); // coverage: ignore needs two changes racing past the check
+        };
+        account.password_hash = password_hash;
+        self.save(&next)?;
+        *accounts = next;
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -288,6 +317,25 @@ mod tests {
         assert!(h.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"), "{h}");
         assert!(verify(&h, PW));
         assert!(!verify("not a phc string", PW));
+    }
+
+    /// Hashes stored before the argon2 0.6 upgrade keep working, so nobody
+    /// has to set up their account again (NFR-12). Made by argon2 0.5.3 with
+    /// `PasswordParams::DEFAULT` and the fixed salt `ferrospot-0.5.3!`.
+    #[test]
+    fn hashes_made_by_argon2_0_5_still_verify() {
+        const OLD: &str = "$argon2id$v=19$m=19456,t=2,p=1$ZmVycm9zcG90LTAuNS4zIQ$vx5pSmPS98490hMAt0VOmG+WLEV+IyUxW92+HPZRt2w";
+        assert!(verify(OLD, PW));
+        assert!(!verify(OLD, "wrong password!"));
+
+        // Same salt and cost through the new hasher: byte-identical output.
+        let again = PasswordParams::DEFAULT
+            .hasher()
+            .unwrap()
+            .hash_password_with_salt(PW.as_bytes(), b"ferrospot-0.5.3!")
+            .unwrap()
+            .to_string();
+        assert_eq!(again, OLD);
     }
 
     #[test]

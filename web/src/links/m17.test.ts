@@ -1,7 +1,7 @@
 // The M17 link control's rules (#704, UI criteria lines 5, 10, 11 and 19).
 import { describe, expect, it } from 'vitest'
 import type { M17GatewayLink } from '../feed.ts'
-import { alreadyLinked, checkTarget, isModule, linkedTo, listedReflector, matchReflectors, notLinked, splitTarget } from './m17.ts'
+import { alreadyLinked, checkTarget, failedFor, isModule, linkedTo, listedReflector, matchReflectors, notLinked, splitTarget } from './m17.ts'
 
 const LIST = ['M17-DEMO', 'M17-M17', 'M17-XOR', 'M17-USA', 'XLX-M17']
 
@@ -82,6 +82,23 @@ describe('what the stream says afterwards', () => {
     expect(linkedTo(link({ reflector: 'M17-M17' }), 'M17-XOR', 'A')).toBe(false)
     expect(linkedTo(link({ reflector: undefined, module: undefined }), 'M17-XOR', 'A')).toBe(false)
     expect(linkedTo(undefined, 'M17-XOR', 'A')).toBe(false)
+  })
+
+  it('failed only for this reflector and module, after the report from before', () => {
+    const before = '2026-12-23T19:00:00Z'
+    const failed = (over: Partial<M17GatewayLink>) => link({ action: 'failed', reason: 'rejected', ...over })
+    expect(failedFor(failed({}), 'm17-xor', 'a', before)).toBe(true)
+    // The same report as before the request: a resend to a failed link.
+    expect(failedFor(failed({ since: before }), 'M17-XOR', 'A', before)).toBe(false)
+    // The old link failing again meanwhile.
+    expect(failedFor(failed({ reflector: 'M17-DEMO', module: 'C' }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(failed({ module: 'C' }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(failed({ module: undefined }), 'M17-XOR', 'A', before)).toBe(false)
+    // No reflector named: only `since` tells.
+    expect(failedFor(failed({ reflector: undefined, module: undefined }), 'M17-XOR', 'A', before)).toBe(true)
+    expect(failedFor(failed({ reflector: undefined, since: before }), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(link({}), 'M17-XOR', 'A', before)).toBe(false)
+    expect(failedFor(undefined, 'M17-XOR', 'A', undefined)).toBe(false)
   })
 
   it('is not linked without a report or once unlinked', () => {

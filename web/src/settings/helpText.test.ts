@@ -3,6 +3,7 @@
 // and Modes follow UI criteria 12 and 13 exactly.
 import { describe, expect, it } from 'vitest'
 import { t } from '../i18n/index.ts'
+import { HOSTFILE_ROWS } from './hostfiles/rows.ts'
 import { PAGES, pageSpec, type FieldSpec, type Key, type PageSpec, type SectionSpec } from './pages.ts'
 
 /** Pages not converted yet: #571 (Network logins, MQTT, Host files)
@@ -143,8 +144,13 @@ describe('Radio (UI criteria 1 to 5, #570)', () => {
     }
   })
 
-  it('keeps the port help', () => {
-    expect(shown('radio', 'modem.port').help).toBe('For example /dev/ttyAMA0 for a hat, or /dev/serial/by-id/… for USB.')
+  it('names the GPIO hat port first and the stable USB name, with the UART note behind (i) (#738)', () => {
+    const port = shown('radio', 'modem.port')
+    expect(port.help).toBe('Usually /dev/ttyAMA0 for a GPIO hat, or /dev/serial/by-id/… for USB.')
+    expect(port.help).not.toMatch(/ttyUSB/)
+    expect(port.tip).toBe(
+      '/dev/serial0 is another name for /dev/ttyAMA0. On a Pi 3, Pi 4 or Zero 2 W, the hat answers only once Bluetooth is moved off that port: see Host preparation.',
+    )
   })
 
   it('has the duplex, region and band-check words of the criteria', () => {
@@ -184,5 +190,29 @@ describe('GPS (UI criterion 7, #570)', () => {
       tip: 'A sky plot of the satellites in view, the fix and the clock offset. Each browser can still move, fold or hide it on its dashboard, with Edit layout.',
     })
     expect(shown('gps', 'gps.location_precision').help).toBe('Signed-in users always see it exactly.')
+  })
+})
+
+describe('Host files → Talkgroup names (#615)', () => {
+  it('has exactly the line and tip of the criteria, within 100 and 240 characters', () => {
+    const tg = shown('hostfiles', 'hostfiles.talkgroups.enabled')
+    expect(tg).toEqual({
+      label: 'Download talkgroup names',
+      help: 'Shows talkgroups by name. From BrandMeister weekly, if DMR uses BrandMeister or a layout-3 Nextion.',
+      tip:
+        "Shown next to the talkgroup number where the number is BrandMeister's own; " +
+        'other networks keep the number alone. When off, the file already on the hotspot is still used.',
+    })
+    expect(tg.help!.length).toBeLessThanOrEqual(100)
+    expect(tg.tip!.length).toBeLessThanOrEqual(240)
+    // Unchanged: the heading (the list's row since #740) and the URL field (criterion 5).
+    expect(t(HOSTFILE_ROWS.find((r) => r.id === 'talkgroups')!.name)).toBe('Talkgroup names')
+    expect(shown('hostfiles', 'hostfiles.talkgroups.url')).toEqual({
+      label: 'Download the talkgroup names from',
+      help: null,
+      tip: null,
+    })
+    // The DMR ID line is still over 100 characters (criterion 11).
+    expect(NOT_CONVERTED).toContain('hostfiles')
   })
 })

@@ -2,9 +2,17 @@
 // Pi Zero 2 W that has run for a day, with one gateway restart, the DMR IDs
 // current and the talkgroup names' last download failed.
 
+import { demoRestarted, demoRestartWaits } from './restart.ts'
+
 const MIB = 1024 * 1024
 /** When the demo's hotspot started, so the uptime and CPU move on. */
 const STARTED_MS = Date.now() - 26 * 3600_000
+
+/** A service's row after the demo's restarts of it (restart.ts). */
+function withRestarts<S extends { name: string; for_secs: number; restarts: number }>(s: S, now: number) {
+  const r = demoRestarted(s.name, now)
+  return { ...s, for_secs: r.for_secs ?? s.for_secs, restarts: s.restarts + r.restarts, last_restart: r.last_restart }
+}
 
 export function demoSystem(now: number) {
   const up = Math.max(1, (now - STARTED_MS) / 1000)
@@ -16,7 +24,9 @@ export function demoSystem(now: number) {
       { name: 'dmrgateway', state: 'running', for_secs: 4_210, last_exit: { signal: 15 }, restarts: 1 },
       { name: 'ysfgateway', state: 'running', for_secs: 93_580, restarts: 0 },
       { name: 'mmdvm-display', state: 'off', for_secs: 93_600, restarts: 0 },
-    ],
+    ].map((s) => withRestarts(s, now)),
+    // The restarts waiting for a call (#126), as on the hotspot.
+    waiting: demoRestartWaits(now),
     resources: {
       // About 0.4 % of one core on average, as measured on a Zero 2 W (#195).
       cpu_seconds: up * 0.004,

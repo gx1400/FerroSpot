@@ -9,7 +9,7 @@ repository.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 # Password hashes (#10). No `rand` feature: salts come from `ring`.
-argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"] }
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "password-hash"] }
 axum = "0.8.9"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

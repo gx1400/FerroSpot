@@ -7,6 +7,7 @@
 // hotspot with one such rule would.
 import type { Snapshot } from '../feed.ts'
 import { demoKeyReport } from './config.ts'
+import { demoDstarChange, demoDstarLinks, demoDstarProvider, resetDemoDstarLinks } from './dstarLinks.ts'
 import { demoM17Change, demoM17Provider } from './m17Links.ts'
 import { demoReflectors } from './reflectors.ts'
 import { snapshotAt } from './scenario.ts'
@@ -28,12 +29,16 @@ const selected: Record<number, number> = {}
 export function resetDemoLinks(): void {
   ysf = undefined
   for (const k of Object.keys(selected)) delete selected[Number(k)]
+  resetDemoDstarLinks()
 }
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
 
-/** The scenario's snapshot with the links changed from the demo's controls. */
-export function withDemoLinks(s: Snapshot, now: number): Snapshot {
+/** The scenario's snapshot with the links changed from the demo's controls,
+ * and the simulated DStarGateway's links (#723). Nothing draws those until
+ * the scenario's `modes` turn D-Star on, with the panel. */
+export function withDemoLinks(snapshot: Snapshot, now: number): Snapshot {
+  const s: Snapshot = { ...snapshot, dstar_links: demoDstarLinks(now) }
   if (!ysf || now < ysf.at) return s
   const { ysf_link: _old, ...rest } = s
   if (ysf.link === null) {
@@ -87,6 +92,7 @@ function providers(now: number) {
         },
         state: { networks: s.dmr_networks ?? {}, selected: { ...selected } },
       },
+      demoDstarProvider(now),
     ],
   }
 }
@@ -158,10 +164,13 @@ const off = (mode: string, callMode: string) => ({
 
 /** The M17 hotspot (`?demo-m17`, #704): M17 only, changed through a restart. */
 function m17LinksResponse(method: string, mode: string | undefined, now: number, body?: string): Response | undefined {
-  if (method === 'GET' && !mode) return json({ providers: [off('ysf', 'YSF'), off('dmr', 'DMR'), demoM17Provider(now)] })
+  if (method === 'GET' && !mode) {
+    return json({ providers: [off('ysf', 'YSF'), off('dmr', 'DMR'), off('dstar', 'D-Star'), demoM17Provider(now)] })
+  }
   if (method !== 'POST' || !mode) return undefined
-  if (mode === 'ysf' || mode === 'dmr') {
-    return json({ error: `${mode.toUpperCase()} is off on this hotspot. Turn it on in Settings → Modes first.` }, 409)
+  if (mode === 'ysf' || mode === 'dmr' || mode === 'dstar') {
+    const callMode = mode === 'dstar' ? 'D-Star' : mode.toUpperCase()
+    return json({ error: `${callMode} is off on this hotspot. Turn it on in Settings → Modes first.` }, 409)
   }
   return mode === 'm17' ? demoM17Change(body, now) : undefined
 }
@@ -182,8 +191,9 @@ export function demoLinksResponse(
   }
   if (method === 'GET' && path === '/api/v1/links') return json(providers(now))
   if (method !== 'POST' || !mode) return undefined
+  if (mode === 'dstar') return demoDstarChange(body, now, onAir(now, 'D-Star'))
   if (mode !== 'ysf' && mode !== 'dmr') {
-    return json({ error: "This hotspot can't change links for that mode. Choose YSF or DMR." }, 404)
+    return json({ error: "This hotspot can't change links for that mode. Choose YSF, DMR or D-Star." }, 404)
   }
   let parsed: Body
   try {

@@ -373,6 +373,11 @@ expect "exits 0" status_is 0
 expect "passes args then the INI" has "$out" "prog-stub --flag $sb/data/rendered/Prog.ini"
 expect "does not sleep" lacks "$out" "sleep-stub"
 
+begin "dstargateway-log: after render-config, which needs /run/ferrospot empty (#634)"
+d6="$root/rootfs/etc/s6-overlay/s6-rc.d/dstargateway-log"
+expect "depends on render-config" test -f "$d6/dependencies.d/render-config"
+expect "consumes dstargateway" has "$d6/consumer-for" dstargateway
+
 begin "run-when-configured: service run scripts use it"
 for svc in dmrgateway mmdvm-host ysfgateway; do
 	expect "$svc run script" has "$root/rootfs/etc/s6-overlay/s6-rc.d/$svc/run" \

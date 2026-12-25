@@ -458,6 +458,11 @@ impl IdentitySource for Counting {
     fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
         self.inner.create_admin(username, password) // coverage: ignore the admin is made directly
     }
+    fn change_password(&self, name: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        self.hashes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.change_password(name, current, new)
+    }
 }
 
 fn counting_auth() -> (Arc<Auth>, Arc<std::sync::atomic::AtomicUsize>) {
@@ -670,6 +675,9 @@ impl IdentitySource for GatedSource {
     }
     fn create_admin(&self, username: &str, password: &str) -> Result<Identity, AuthError> {
         self.0.hash(|a| a.create_admin(username, password))
+    }
+    fn change_password(&self, name: &str, current: &str, new: &str) -> Result<bool, AuthError> {
+        self.0.hash(|a| a.change_password(name, current, new))
     }
 }
 
@@ -1116,6 +1124,9 @@ impl IdentitySource for Racing {
     fn create_admin(&self, _: &str, _: &str) -> Result<Identity, AuthError> {
         Err(AuthError::AdminExists)
     }
+    fn change_password(&self, _: &str, _: &str, _: &str) -> Result<bool, AuthError> {
+        Ok(false)
+    }
 }
 
 #[tokio::test]
@@ -1554,6 +1565,52 @@ async fn viewers_get_less_than_signed_in_users() {
     assert_eq!(r.body["valid"], true, "{}", r.body);
 }
 
+/// The HAT's ID EEPROM (#751): everyone gets the board, only signed-in
+/// users its UUID, in the status and in the stream's snapshot.
+#[tokio::test]
+async fn the_hat_uuid_is_for_signed_in_users() {
+    let t = with_example("policy-hat");
+    let auth = auth();
+    auth.ensure_setup_code();
+    let (_tx, rx) = tokio::sync::watch::channel(false);
+    let state = State::with_shutdown(
+        t.paths.clone(),
+        Arc::new(Recorder::default()),
+        rx,
+        Arc::clone(&auth),
+    );
+    state.feed.set_hat(Some(crate::hat::Hat {
+        product: Some("SX1255 HAT rev A".into()),
+        product_id: Some("0x1255".into()),
+        product_ver: Some("0x0001".into()),
+        vendor: Some("M17 Foundation".into()),
+        uuid: Some("00000000-0000-4000-8000-000000001255".into()),
+    }));
+    let app = router(state);
+    let cookie = cookie_of(&create_admin(&app, &auth).await);
+
+    let user = send(&app, with_cookie(get("/api/v1/status"), &cookie)).await;
+    assert_eq!(
+        user.body["hat"]["uuid"], "00000000-0000-4000-8000-000000001255",
+        "{}",
+        user.body
+    );
+    let viewer = send(&app, get("/api/v1/status")).await;
+    assert!(viewer.body["hat"].get("uuid").is_none(), "{}", viewer.body);
+    let mut without = user.body["hat"].clone();
+    without.as_object_mut().unwrap().remove("uuid");
+    assert_eq!(viewer.body["hat"], without, "the rest is the same");
+
+    let res = app.clone().oneshot(get("/api/v1/stream")).await.unwrap();
+    let mut body = res.into_body();
+    let snapshot = next_event(&mut body, "snapshot").await;
+    assert_eq!(snapshot["status"]["hat"]["product"], "SX1255 HAT rev A");
+    assert!(
+        snapshot["status"]["hat"].get("uuid").is_none(),
+        "{snapshot}"
+    );
+}
+
 /// The station's lookup default (`[web] lookup`, #304) is in the status
 /// for signed-in users and, while the anonymous view is on, for viewers;
 /// with it off a viewer gets nothing (decision 53).
@@ -1926,3 +1983,5 @@ async fn health_tells_under_voltage_to_who_sees_the_dashboard() {
     let viewer = send(&app, health("192.168.1.9:4000", None)).await;
     assert_eq!(viewer.body["under_voltage"], "seen");
 }
+
+mod password;
