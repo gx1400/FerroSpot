@@ -16,6 +16,7 @@ mod aprs_is;
 mod auth;
 mod bm_api;
 mod capabilities;
+mod clock;
 mod cw_id;
 mod dmrid;
 mod dstar;
@@ -348,8 +349,10 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// The tasks that follow parts of the config, each idle while its part is
-/// off.
+/// off, and the clock check.
 fn start_followers(state: &app::State) {
+    // Whether the host's clock is synchronised (#442).
+    clock::start(state);
     // Talkgroup names for a layout-3 Nextion (#219).
     let talkgroups = talkgroups::Updater::new(state.paths.hostfiles_dir.clone());
     tokio::spawn(talkgroups.run(state.talkgroups.subscribe()));

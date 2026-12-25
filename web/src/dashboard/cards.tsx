@@ -43,6 +43,7 @@ import {
   isDegraded,
   modemStatus,
   modeStatus,
+  clockRows,
   powerRows,
   summaryStatus,
   type Load,
@@ -1051,6 +1052,7 @@ export function HealthCard({
         ...(config ? [['Configuration', configStatus(config), 'config'] as [string, Status, string]] : []),
         ['Live feed', feedStatus(feed), 'feed'],
         ...powerRows(health),
+        ...clockRows(health),
         ...(gps ?? []),
         ...(station ?? []),
       ]}

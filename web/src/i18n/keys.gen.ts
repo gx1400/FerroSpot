@@ -1120,6 +1120,9 @@ export interface Messages {
   'simple.rssi': Record<never, never>
   'simple.to': Record<never, never>
   'simple.wasOnAir': Record<never, never>
+  'status.clock.advice': Record<never, never>
+  'status.clock.label': Record<never, never>
+  'status.clock.unsynced': Record<never, never>
   'status.config.invalidUnknown': { logs: string | number }
   'status.feed.lost': Record<never, never>
   'status.feed.lostDetail': Record<never, never>

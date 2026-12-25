@@ -255,6 +255,48 @@ fn under_voltage_is_a_health_event() {
     assert_eq!(data["health"]["under_voltage"], "seen");
 }
 
+/// The clock's state (#442) is a `health` event of its own, only when it
+/// changes, next to the supply's and the broker's.
+#[test]
+fn clock_sync_is_a_health_event() {
+    use crate::clock::Clock;
+    use crate::power::Power;
+    let hub = Hub::default();
+    let mut rx = hub.subscribe();
+    hub.set_clock(Clock::Unknown);
+    assert!(drain(&mut rx).is_empty(), "unknown is the start");
+    hub.set_clock(Clock::Unsynced);
+    hub.set_clock(Clock::Unsynced);
+    hub.set_power(Power::Ok);
+    hub.set_clock(Clock::Synced);
+    hub.set_clock(Clock::Unknown);
+    let events = drain(&mut rx);
+    let health: Vec<&Value> = events.iter().map(|(_, v)| v).collect();
+    assert_eq!(health.len(), 4, "{health:?}");
+    assert_eq!(health[0]["clock_synced"], false);
+    assert!(health[0].get("under_voltage").is_none());
+    // A supply change keeps it.
+    assert_eq!(health[1]["clock_synced"], false);
+    assert_eq!(health[1]["under_voltage"], "ok");
+    assert_eq!(health[2]["clock_synced"], true);
+    assert!(health[3].get("clock_synced").is_none(), "{}", health[3]);
+    assert_eq!(health[3]["under_voltage"], "ok");
+    assert_eq!(hub.clock(), Clock::Unknown);
+    // A broker change and the snapshot carry it.
+    hub.set_clock(Clock::Unsynced);
+    let connected = Snapshot {
+        connected: true,
+        ..Snapshot::default()
+    };
+    hub.changed(&Snapshot::default(), &connected);
+    let events = drain(&mut rx);
+    assert_eq!(events[1].1["clock_synced"], false);
+    assert_eq!(events[1].1["broker_connected"], true);
+    let (_, data) = hub.snapshot(&connected, Topics::parse(None).expect("default topics"));
+    let data: Value = serde_json::from_str(&data).expect("snapshot is JSON");
+    assert_eq!(data["health"]["clock_synced"], false);
+}
+
 #[test]
 fn rssi_and_ber_updates_are_limited_to_four_a_second_per_call() {
     let feed = Feed::default();

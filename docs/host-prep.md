@@ -345,6 +345,13 @@ has it: `grep -l rpi_volt /sys/class/hwmon/hwmon*/name`. Use the official
 5 V supply (2.5 A for the Zero 2 W and 3B+) with a short, thick cable, and
 power the modem hat from the Pi.
 
+Clock (#442): a Pi has no battery-backed clock, so after a power cut its
+time is wrong until the host's NTP client (`systemd-timesyncd` on Raspberry
+Pi OS) reaches a time server. Until then System health shows *Clock: Not
+synchronised yet*, with no setup. It follows the same rule as
+`timedatectl`'s *System clock synchronized* line, so check the host with
+`timedatectl`.
+
 ## Raspberry Pi 5 with a GPIO MMDVM hat
 
 > Status: **tested** on 2026-12-19 (#7): Pi 5 4 GB, 64-bit Raspberry Pi OS

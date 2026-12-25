@@ -1982,6 +1982,26 @@ async fn health_tells_under_voltage_to_who_sees_the_dashboard() {
     auth.set_anonymous_view(true);
     let viewer = send(&app, health("192.168.1.9:4000", None)).await;
     assert_eq!(viewer.body["under_voltage"], "seen");
+    assert!(viewer.body.get("clock_synced").is_none(), "{}", viewer.body);
+
+    // `clock_synced` (#442) goes to the same callers, with or without it.
+    feed.hub().set_clock(crate::clock::Clock::Unsynced);
+    let viewer = send(&app, health("192.168.1.9:4000", None)).await;
+    assert_eq!(viewer.body["clock_synced"], false);
+    assert_eq!(viewer.body["under_voltage"], "seen");
+    auth.set_anonymous_view(false);
+    let remote = send(&app, health("192.168.1.9:4000", None)).await;
+    assert!(remote.body.get("clock_synced").is_none(), "{}", remote.body);
+    assert!(
+        remote.body.get("under_voltage").is_none(),
+        "{}",
+        remote.body
+    );
+    feed.hub().set_power(crate::power::Power::Unknown);
+    feed.hub().set_clock(crate::clock::Clock::Synced);
+    let user = send(&app, health("192.168.1.9:4000", Some(&cookie))).await;
+    assert_eq!(user.body["clock_synced"], true);
+    assert!(user.body.get("under_voltage").is_none(), "{}", user.body);
 }
 
 mod password;
