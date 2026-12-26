@@ -783,23 +783,28 @@ A grid of **cards** the user can rearrange, hide and restore. The page has
 no visible title (the sidebar already says where you are) but keeps its
 `h1` for screen readers, visually hidden (#130, decision 54). "Edit layout"
 is an icon button (a pencil, not the Dashboard tab's grid; its name and
-tooltip are *Edit layout*, and it reads *Done* while editing) that
-toggles the edit bars (Move up/down and Hide on each card; the desktop
-grid's own move and resize handles come with the next parts of #426), and
+tooltip are *Edit layout*, and it reads *Done* while editing, with no
+pressed state: a toggle keeps one name, and with both a screen reader says
+"Done, selected") that
+toggles the edit bars (on the desktop grid a card's move handle, *Fit to
+content*, *Position and size* and Hide, with a resize handle in its corner:
+see [the desktop grid](#the-desktop-grid); on the narrow grid and the pager
+Move up/down and Hide), and
 "Reset layout" (shown while editing) restores the
 default. While editing, **Add card** lists the hidden cards to show again
 ("Show Radio"; a screen reader hears "Radio added to the dashboard"). *Show X*
 hands its keyboard focus on to the next chip, else the previous one, else
-X's *Hide* button, else *Done*; *Hide X* hands it on (#480) to the next
-card's *Hide* button, else the previous card's, else the new *Show X* chip,
-else *Done*. Neither goes to a phone page that isn't shown (inert), and a
+X's *Hide* button, else *Done*. *Hide X* hands it on: on the desktop grid to
+the card's new *Show X* chip, where Enter undoes the hide (#426); on the
+pager (#480) to the next card's *Hide* button, else the previous card's,
+else the new *Show X* chip, else *Done*. Neither goes to a phone page that isn't shown (inert), and a
 polite status line says what happened (*X hidden. Show it again from Add
 card*), cleared when editing ends. In edit mode,
 *Unavailable on this hotspot* names each optional card the hotspot can't show
 now with what to turn on for it ("Satellites: turn on the Satellites card in
 Settings → GPS"). **Optional cards** (#296 part B, `web/src/dashboard/layout.ts`)
 declare what they need (today a hotspot feature; later a mode or radio kind).
-While it is missing, the card isn't drawn or loaded and Move up/down step over
+While it is missing, the card isn't drawn or loaded and moves step over
 it, but it **keeps its place** in the layout: when the hotspot offers it again,
 it comes back where it was. A layout saved before an optional card existed gets
 it last. The layout is kept separately per device class (the phone pages and
@@ -894,12 +899,49 @@ card's content grows.
   part of #426.) An older `{ order, hidden }` layout is laid out the same
   way, with no step for the user (NFR-12); nothing stored is the station
   default above.
-- **Editing, for now.** *Move up* puts a card one row higher, so the card
-  above goes under it; *Move down* puts it under the next card below. Both
-  are disabled where there is nothing to pass. They act on the wide layout
-  at either width. A card shown again from *Add card* goes to the first
-  free spot at its default size. Dragging, resizing, *Fit to content* and
-  *Position and size* come with the next parts of #426.
+- **Editing without dragging** (the wide grid; `dashboard/GridEdit.tsx`,
+  `dashboard/grid/edit.ts`). Each card's edit bar holds, in Tab order, a
+  **move handle** (*Move Activity*), *Fit Activity to content*, *Position
+  and size: Activity* and *Hide Activity*; a **resize handle** (*Resize
+  Activity*) is last in the card, at its end corner (the left one in RTL).
+  The handles are 44 and 24 px, and the only parts with `touch-action:
+  none`. Every control is an icon button whose name is its tooltip.
+  - **Keys.** On the move handle the arrow keys move the card one cell and
+    Shift with an arrow key resizes it by one; on the resize handle the
+    arrow keys resize. Left and Right are as seen, also in RTL. Both handles
+    are described by *Arrow keys move one cell. Shift and arrow keys change
+    the size.* Up puts a card one row higher, so the card above goes under
+    it; Down puts it under the next card below (cards float up, so one row
+    lower would change nothing). Cards in the way move down and free space
+    closes up, never sideways. A size stops at the card's `minW`, `minH` and
+    `maxW`, at the grid's edge and at 60 rows.
+  - **Position and size** opens a small box under the bar: *Column*, *Row*,
+    *Width* and *Height*, each with its value and a − and a + (*Width,
+    smaller*, *Width, larger*) that take the same step as the keys, so the
+    whole layout can be set by single clicks (WCAG 2.5.7). A button at its
+    limit is marked disabled (`aria-disabled`), keeps the focus, and says
+    the limit when used. Escape or *Done* closes the box and puts the focus
+    back on its button; one box is open at a time.
+  - **Fit to content** makes the card as tall as what it shows now, in
+    whole rows within its limits, once: it doesn't follow later changes. It
+    stays enabled when the card already fits, and is disabled for a folded
+    card, which shows nothing to fit to.
+  - **Said.** The toolbar's polite status line says every step: *Activity:
+    column 1, row 1, 6 wide, 10 tall*, with *; 2 cards moved down* when it
+    pushed others; *Activity is at its smallest size*, *at its largest size*
+    or *at the edge* at a limit; *Activity: 10 tall, fits its content*.
+    Columns and rows count from 1, from the inline start, and are the
+    card's stored cell: a card folded above it changes what is drawn, not
+    the numbers. The focus stays on the control that was used.
+  - While the edit bar shows it takes room from the card's cell, so a card
+    that fits while viewing can scroll inside while editing.
+  - A card shown again from *Add card* goes to the first free spot at its
+    default size.
+- **The narrow grid, for now.** Below 1200 px the grid is the wide layout
+  scaled, so its edit bars keep *Move up* and *Move down* (a step on the
+  wide layout, disabled where there is nothing to pass) and Hide, until the
+  narrow grid has a layout of its own. Dragging the handles comes with the
+  next part of #426.
 
 The cards, in the registry's order (`CARD_IDS` in `dashboard/layout.ts`),
 which the phone and tablet pager uses. It is not the desktop grid's order:

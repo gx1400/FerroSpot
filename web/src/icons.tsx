@@ -64,6 +64,10 @@ const ICONS = {
   sliders: ['M4 21v-7', 'M4 10V3', 'M12 21v-9', 'M12 8V3', 'M20 21v-5', 'M20 12V3', 'M2 14h4', 'M10 8h4', 'M18 16h4'],
   // grip-vertical
   grip: [c(9, 5, 1), c(9, 12, 1), c(9, 19, 1), c(15, 5, 1), c(15, 12, 1), c(15, 19, 1)],
+  // Dashboard edit mode (#426). Resize: two strokes across the end corner.
+  resize: ['M21 10 10 21', 'M21 16l-5 5'],
+  // Fit to content: a card's top and bottom edges closing on its content.
+  fit: ['M4 4h16', 'M4 20h16', 'm8 9 4-4 4 4', 'm8 15 4 4 4-4'],
   // chevron-up / chevron-down / chevron-right / chevron-left
   up: ['m18 15-6-6-6 6'],
   down: ['m6 9 6 6 6-6'],

@@ -9,11 +9,14 @@ import { focusAfterHide, focusAfterShow } from '../dashboard/editFocus.ts'
 import { COLUMNS } from '../dashboard/grid/breakpoints.ts'
 import { GRID_SPECS, hideCard, showCard, type GridLayout, type Specs } from '../dashboard/grid/store.ts'
 import { useGridBreakpoint } from '../dashboard/grid/useBreakpoint.ts'
-import { fitRows } from '../dashboard/grid/pointer.ts'
-import { cellStyle, drawnItems, FOLDED_LIMITS, moveCard, serializeStored, storedGrid } from '../dashboard/grid/view.ts'
+import { editCard, editSaid, type EditOp } from '../dashboard/grid/edit.ts'
+import { fitRows, type Metrics } from '../dashboard/grid/pointer.ts'
+import { cellStyle, drawnItems, FOLDED_LIMITS, serializeStored, storedGrid } from '../dashboard/grid/view.ts'
+import { GridEditBar, GridHandle, KEYS_HINT_ID, type CardEditing } from '../dashboard/GridEdit.tsx'
 import {
   applyTileBounds,
   clearTileBounds,
+  fitHeight,
   foldedHeight,
   markCellOverflow,
   measureSlot,
@@ -90,7 +93,8 @@ type Refocus = { hid: CardId; order: readonly CardId[] } | { shown: CardId; chip
 /** Hiding a card in edit mode takes its *Hide* button with it, and showing one
  * takes its *Show* chip: once the new layout is drawn, the keyboard focus it
  * had moves on (`focusAfterHide`, `focusAfterShow`), and the status line says
- * what happened, until edit mode ends. `toolbar` is the Toolbar's root. */
+ * what happened, until edit mode ends. The same line says each move and
+ * resize on the desktop grid (`tell`). `toolbar` is the Toolbar's root. */
 function useEditFocus(toolbar: RefObject<HTMLDivElement | null>, editing: boolean) {
   const [said, setSaid] = useState<Said>({ n: 0, text: '' })
   // Each edit session starts silent: the last one's message isn't new news.
@@ -111,8 +115,8 @@ function useEditFocus(toolbar: RefObject<HTMLDivElement | null>, editing: boolea
   })
   // Hides and adds are counted apart, so every other one of each kind gets
   // the no-break space: the same words twice are a change either way.
-  const counts = useRef({ hid: 0, shown: 0 })
-  const say = (kind: 'hid' | 'shown', text: string) => setSaid({ n: ++counts.current[kind], text })
+  const counts = useRef({ hid: 0, shown: 0, grid: 0 })
+  const say = (kind: 'hid' | 'shown' | 'grid', text: string) => setSaid({ n: ++counts.current[kind], text })
   /** `order`: the cards as drawn before `card` was hidden. */
   const hid = (card: CardId, order: readonly CardId[]) => {
     refocus.current = { hid: card, order }
@@ -124,7 +128,7 @@ function useEditFocus(toolbar: RefObject<HTMLDivElement | null>, editing: boolea
     refocus.current = { shown: card, chips: [chips[i + 1], chips[i - 1]].filter((c) => c !== undefined) }
     say('shown', t('dashboard.addCard.shown', { card: CARDS[card].title }))
   }
-  return { said, hid, shown }
+  return { said, hid, shown, tell: (text: string) => say('grid', text) }
 }
 
 /** Edit layout, Reset, and Add card: the hidden cards to restore, and the
@@ -188,21 +192,22 @@ function Toolbar({
         {editing && (
           <button type="button" className="button ghost" onClick={onReset}>
             <Icon name="reset" />
-            Reset layout
+            {t('dashboard.resetLayout')}
           </button>
         )}
-        {/* One button, so focus stays on it: an icon while browsing, Done while editing. */}
+        {/* One button, so focus stays on it: an icon while browsing, Done
+            while editing. Its name changes, so it carries no pressed state
+            (a toggle keeps one name; #426). */}
         <button
           type="button"
           className={editing ? 'button' : 'icon-button'}
-          aria-pressed={editing}
           aria-label={editing ? undefined : t('dashboard.editLayout')}
           title={editing ? undefined : t('dashboard.editLayout')}
           onClick={() => setEditing(!editing)}
           data-testid="edit-layout"
           data-done
         >
-          {editing ? 'Done' : <Icon name="edit" />}
+          {editing ? t('dashboard.editDone') : <Icon name="edit" />}
         </button>
       </div>
     </div>
@@ -213,6 +218,12 @@ function Toolbar({
 
 /** The cards the desktop grid can show, with their sizes and limits. */
 const DESKTOP_SPECS: Specs = Object.fromEntries(cardsFor('desktop').map((id) => [id, GRID_SPECS[id]!]))
+
+/** The grid's row height and gap as drawn, in px (the CSS tokens). */
+function rowMetrics(el: HTMLElement): Pick<Metrics, 'rowHeight' | 'gap'> {
+  const style = getComputedStyle(el)
+  return { rowHeight: Number.parseFloat(style.gridAutoRows) || 0, gap: Number.parseFloat(style.rowGap) || 0 }
+}
 
 const sameRows = (a: Readonly<Record<string, number>>, b: Readonly<Record<string, number>>) =>
   Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((id) => a[id] === b[id])
@@ -252,8 +263,7 @@ function useFolded(grid: RefObject<HTMLElement | null>, editing: boolean): Reado
       setFolded((prev) => (sameRows(prev, next) ? prev : next))
     }
     const measure = () => {
-      const style = getComputedStyle(el)
-      const metrics = { rowHeight: Number.parseFloat(style.gridAutoRows) || 0, gap: Number.parseFloat(style.rowGap) || 0 }
+      const metrics = rowMetrics(el)
       if (metrics.rowHeight <= 0) return
       for (const slot of slots()) {
         if (slot.querySelector('.tile[data-collapsed]')) measured.set(slot.dataset.card!, fitRows(foldedHeight(slot), metrics, FOLDED_LIMITS))
@@ -331,11 +341,22 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
     setRaw(readLayout(window.localStorage))
   }
   const [editing, setEditing] = useState(false)
+  // The card whose *Position and size* is open.
+  const [placing, setPlacing] = useState<CardId | null>(null)
   const grid = useRef<HTMLDivElement>(null)
   const toolbar = useRef<HTMLDivElement>(null)
-  const { said, hid, shown } = useEditFocus(toolbar, editing)
+  const { said, hid, shown, tell } = useEditFocus(toolbar, editing)
   const available = useAvailableCards()
   const breakpoint = useGridBreakpoint()
+  // The narrow grid is the wide one scaled: until it has a layout of its
+  // own (#426, a later part) it keeps the step up and down.
+  const gridEdit = editing && breakpoint === 'desktop'
+  // A step redraws the cards in their new reading order, which can take the
+  // focus from the control that made it: it gets it back.
+  const [kept, keep] = useState<{ el: Element | null }>({ el: null })
+  useLayoutEffect(() => {
+    if (kept.el instanceof HTMLElement && kept.el.isConnected && document.activeElement !== kept.el) kept.el.focus()
+  }, [kept])
   const folded = useFolded(grid, editing)
   useCellScroll(grid)
   const wide = useMemo(() => storedGrid(raw, DESKTOP_SPECS), [raw])
@@ -351,15 +372,38 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
     absent,
     folded,
   })
-  const drawn = items.map((i) => i.id as CardId)
   const showable = (wide.hidden as CardId[]).filter((id) => available.includes(id))
+  /** One edit of `id`, stored when it changes anything. */
+  const apply = (id: CardId, op: EditOp) => {
+    const edit = editCard(wide, id, op, absent, DESKTOP_SPECS)
+    if (edit.changed) {
+      keep({ el: document.activeElement })
+      setLayout(edit.layout)
+    }
+    return edit
+  }
+  /** *Fit to content*: as tall as what the card shows now, once. */
+  const fit = (id: CardId, button: HTMLElement) => {
+    const slot = button.closest<HTMLElement>('[data-card]')
+    if (!slot?.parentElement) return
+    const metrics = rowMetrics(slot.parentElement)
+    const height = fitHeight(slot)
+    if (height <= 0 || metrics.rowHeight <= 0) return
+    const { item } = apply(id, { rows: fitRows(height, metrics, DESKTOP_SPECS[id]!) })
+    tell(t('dashboard.grid.fitted', { title: CARDS[id].title, h: item.h }))
+  }
+  // The cards in their stored cells: a fold changes what is drawn, not these.
+  const cells = gridEdit ? drawnItems(wide, 'desktop', DESKTOP_SPECS, { absent }) : []
 
   return (
     <>
       <Toolbar
         root={toolbar}
         editing={editing}
-        setEditing={setEditing}
+        setEditing={(on) => {
+          setEditing(on)
+          setPlacing(null)
+        }}
         hidden={showable}
         unavailable={unavailableOn('desktop', available)}
         said={said}
@@ -370,6 +414,11 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
         onReset={() => setLayout(null)}
       />
       <FirstStart />
+      {gridEdit && (
+        <p id={KEYS_HINT_ID} hidden>
+          {t('dashboard.grid.keysHint')}
+        </p>
+      )}
       <div
         className="grid"
         ref={grid}
@@ -381,44 +430,60 @@ function DesktopGrid({ render, revision }: { render: RenderCard; revision: numbe
             (WCAG 1.3.2, 2.4.3). */}
         {items.map((item) => {
           const id = item.id as CardId
-          // Until the grid's own move and resize controls (#426, later
-          // parts): a step up or down on the wide layout.
-          const up = editing ? moveCard(wide, id, -1, absent, DESKTOP_SPECS) : null
-          const down = editing ? moveCard(wide, id, 1, absent, DESKTOP_SPECS) : null
+          const title = CARDS[id].title
+          const hide = (
+            <IconButton
+              icon="hide"
+              label={`Hide ${title}`}
+              hides={id}
+              onClick={() => {
+                setLayout(hideCard(wide, id))
+                setPlacing(null)
+                // To the card's new *Show* chip, which undoes it (#426).
+                hid(id, [])
+              }}
+            />
+          )
+          const cell = cells.find((c) => c.id === id)
+          const edit: CardEditing | null = cell
+            ? {
+                title,
+                item: cell,
+                step: (d) => tell(editSaid(title, apply(id, d))),
+                can: (d) => editCard(wide, id, d, absent, DESKTOP_SPECS).changed,
+              }
+            : null
+          const step = (dy: -1 | 1) => editCard(wide, id, { dy }, absent, DESKTOP_SPECS)
           return (
             <div
               key={id}
               className={`card-slot slot-${id}`}
               data-card={id}
+              data-placing={(edit && placing === id) || undefined}
               style={cellStyle(item)}
             >
-              {editing && (
+              {edit && (
+                <GridEditBar
+                  edit={edit}
+                  folded={folded[id] !== undefined}
+                  placing={placing === id}
+                  setPlacing={(open) => setPlacing(open ? id : null)}
+                  onFit={(button) => fit(id, button)}
+                >
+                  {hide}
+                </GridEditBar>
+              )}
+              {editing && !edit && (
                 <div className="edit-bar">
-                  <span className="edit-title">{CARDS[id].title}</span>
-                  <IconButton
-                    icon="up"
-                    label={`Move ${CARDS[id].title} up`}
-                    disabled={!up}
-                    onClick={() => setLayout(up)}
-                  />
-                  <IconButton
-                    icon="down"
-                    label={`Move ${CARDS[id].title} down`}
-                    disabled={!down}
-                    onClick={() => setLayout(down)}
-                  />
-                  <IconButton
-                    icon="hide"
-                    label={`Hide ${CARDS[id].title}`}
-                    hides={id}
-                    onClick={() => {
-                      setLayout(hideCard(wide, id))
-                      hid(id, drawn)
-                    }}
-                  />
+                  <span className="edit-title">{title}</span>
+                  <IconButton icon="up" label={`Move ${title} up`} disabled={!step(-1).changed} onClick={() => setLayout(step(-1).layout)} />
+                  <IconButton icon="down" label={`Move ${title} down`} disabled={!step(1).changed} onClick={() => setLayout(step(1).layout)} />
+                  {hide}
                 </div>
               )}
               {render(id, 'full')}
+              {/* Last in the card, at its end corner. */}
+              {edit && <GridHandle kind="resize" edit={edit} />}
             </div>
           )
         })}

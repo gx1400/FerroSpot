@@ -690,6 +690,11 @@ describe('per-tile error boundaries', () => {
 describe('desktop layout manager', () => {
   const titles = () => [...document.querySelectorAll('.card-slot h2')].map((h) => h.textContent)
   const edit = () => fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
+  /** An arrow key on a card's move or resize handle. */
+  const press = (name: string, key: string, shiftKey = false) => fireEvent.keyDown(screen.getByRole('button', { name }), { key, shiftKey })
+  const status = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
+  const stored = (id: string) =>
+    JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!).items.find((i: { id: string }) => i.id === id)
 
   it('has a hidden page title and Edit layout as an icon button (#130)', () => {
     render(<App />)
@@ -699,13 +704,15 @@ describe('desktop layout manager', () => {
     const button = screen.getByRole('button', { name: 'Edit layout' })
     expect(button).toHaveClass('icon-button')
     expect(button).toHaveAttribute('title', 'Edit layout')
-    expect(button).toHaveAttribute('aria-pressed', 'false')
+    // Its name changes while editing, so it has no pressed state (#426).
+    expect(button).not.toHaveAttribute('aria-pressed')
     expect(button).toHaveTextContent('')
     expect(button.querySelector('svg.icon')).not.toBeNull()
     // The same button says Done while editing, so focus stays on it.
     button.focus()
     fireEvent.click(button)
     expect(button).toHaveAccessibleName('Done')
+    expect(button).not.toHaveAttribute('aria-pressed')
     expect(button).not.toHaveAttribute('title')
     expect(button).toHaveFocus()
   })
@@ -713,17 +720,29 @@ describe('desktop layout manager', () => {
   it('moves, hides, restores and resets cards, saving per device', () => {
     render(<App />)
     feed()
-    expect(screen.queryByRole('button', { name: 'Move Now down' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Move Now' })).toBeNull()
     edit()
-    expect(screen.getByRole('button', { name: 'Done' })).toHaveAttribute('aria-pressed', 'true')
-    // Nothing to pass in the top row, or under the last card of a column.
-    for (const name of ['Move Activity up', 'Move Now up', 'Move System health down', 'Move Services down']) {
-      expect(screen.getByRole('button', { name })).toBeDisabled()
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Move Now down' }))
+    // The grid's own controls replace the step up and down.
+    expect(screen.queryByRole('button', { name: 'Move Now down' })).toBeNull()
+    const now = screen.getByRole('button', { name: 'Move Now' })
+    now.focus()
+    press('Move Now', 'ArrowDown')
     expect(titles().slice(0, 3)).toEqual(['Activity', 'Radio', 'Networks'])
-    fireEvent.click(screen.getByRole('button', { name: 'Move Now up' }))
+    expect(status()).toHaveTextContent('Now: column 7, row 19, 6 wide, 13 tall')
+    // The cards are drawn in their new order; the handle keeps the focus.
+    expect(now).toHaveFocus()
+    press('Move Now', 'ArrowUp')
     expect(titles().slice(0, 3)).toEqual(['Activity', 'Now', 'Radio'])
+    expect(status()).toHaveTextContent('Now: column 7, row 1, 6 wide, 13 tall; 1 card moved down')
+    // Nothing to pass in the top row: said, and said again as a change.
+    press('Move Now', 'ArrowUp')
+    expect(status()).toHaveTextContent('Now is at the edge')
+    const said = status().textContent
+    press('Move Now', 'ArrowUp')
+    expect(status()).toHaveTextContent('Now is at the edge')
+    expect(status().textContent).not.toBe(said)
+    // Any other key is the browser's.
+    expect(press('Move Now', 'Tab')).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
     expect(titles()).not.toContain('Radio')
     expect(JSON.parse(window.localStorage.getItem(layoutKey('desktop')) ?? '{}').hidden).toEqual(['radio'])
@@ -732,7 +751,7 @@ describe('desktop layout manager', () => {
     // Shown again, it takes the first free spot.
     const radio = JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!).items.find((i: { id: string }) => i.id === 'radio')
     expect(radio).toEqual({ id: 'radio', x: 6, y: 22, w: 6, h: 18 })
-    fireEvent.click(screen.getByRole('button', { name: 'Move Services up' }))
+    press('Move Services', 'ArrowUp')
     expect(titles().indexOf('Services')).toBeLessThan(titles().indexOf('Networks'))
     fireEvent.click(screen.getByRole('button', { name: 'Reset layout' }))
     expect(titles()).toEqual(['Activity', 'Now', 'Radio', 'Networks', 'Modes', 'Services', 'System health'])
@@ -768,7 +787,7 @@ describe('desktop layout manager', () => {
     )
   })
 
-  it('hands the focus of Hide on, next card, previous card, then its Show chip, and says where the card went (#480)', () => {
+  it('hands the focus of Hide to the new Show chip, which undoes it, and says where the card went (#426, #480)', () => {
     render(<App />)
     feed()
     edit()
@@ -777,23 +796,16 @@ describe('desktop layout manager', () => {
       button.focus()
       fireEvent.click(button)
     }
-    const status = () => within(document.querySelector<HTMLElement>('.dash-toolbar')!).getByRole('status')
     expect(status()).toHaveTextContent(/^$/)
-    // The next card's Hide button, as the grid reads.
     hide('Radio')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Networks' }))
+    const chip = screen.getByRole('button', { name: 'Show Radio' })
+    expect(chip).toHaveFocus()
     expect(status()).toHaveTextContent('Radio hidden. Show it again from Add card')
-    // The last card: the one before it.
-    hide('Services')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
-    expect(status()).toHaveTextContent('Services hidden. Show it again from Add card')
-    // The last card left: its new Show chip.
-    for (const name of ['Now', 'Activity', 'Networks', 'System health']) hide(name)
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Hide Modes' }))
+    // Enter on the chip puts the card back; its Hide button takes the focus.
+    fireEvent.click(chip)
+    expect(screen.getByRole('button', { name: 'Hide Radio' })).toHaveFocus()
     hide('Modes')
-    expect(document.activeElement).toBe(
-      within(screen.getByRole('group', { name: 'Add card' })).getByRole('button', { name: 'Show Modes' }),
-    )
+    expect(screen.getByRole('button', { name: 'Show Modes' })).toHaveFocus()
     expect(status()).toHaveTextContent('Modes hidden. Show it again from Add card')
     // Done empties the status line, and the next edit session starts silent.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
@@ -832,16 +844,143 @@ describe('desktop layout manager', () => {
     expect(cell('activity')).toEqual(['1 / span 6', '1 / span 17'])
     expect(cell('radio')).toEqual(['7 / span 6', '14 / span 18'])
     expect(cell('modes')).toEqual(['4 / span 3', '18 / span 8'])
-    // No drag handle until the grid's own (a later part of #426).
     edit()
-    expect(screen.queryByRole('button', { name: /^Drag/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Move Radio up' }))
+    press('Move Radio', 'ArrowUp')
     expect(cell('radio')).toEqual(['7 / span 6', '1 / span 18'])
     expect(cell('now')).toEqual(['7 / span 6', '19 / span 13'])
-    const stored = JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!)
-    expect(stored.version).toBe(2)
-    expect(stored.items[1]).toEqual({ id: 'radio', x: 6, y: 0, w: 6, h: 18 })
-    expect(stored.order.slice(0, 2)).toEqual(['activity', 'radio'])
+    const saved = JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!)
+    expect(saved.version).toBe(2)
+    expect(saved.items[1]).toEqual({ id: 'radio', x: 6, y: 0, w: 6, h: 18 })
+    expect(saved.order.slice(0, 2)).toEqual(['activity', 'radio'])
+  })
+
+  it('gives each card its edit bar and handles, and resizes from the keyboard within its limits (#426)', () => {
+    render(<App />)
+    feed()
+    edit()
+    const names = [...document.querySelectorAll('[data-card="networks"] button')].map((b) => b.getAttribute('aria-label'))
+    expect(names.slice(0, 4)).toEqual(['Move Networks', 'Fit Networks to content', 'Position and size: Networks', 'Hide Networks'])
+    expect(names.at(-1)).toBe('Resize Networks')
+    for (const name of ['Move Networks', 'Resize Networks']) {
+      expect(screen.getByRole('button', { name })).toHaveAccessibleDescription('Arrow keys move one cell. Shift and arrow keys change the size.')
+    }
+    // Shift and an arrow on the move handle, an arrow alone on the resize handle.
+    press('Move Networks', 'ArrowDown', true)
+    expect(stored('networks')).toEqual({ id: 'networks', x: 0, y: 17, w: 3, h: 9 })
+    expect(status()).toHaveTextContent('Networks: column 1, row 18, 3 wide, 9 tall; 1 card moved down')
+    press('Resize Networks', 'ArrowUp')
+    expect(stored('networks').h).toBe(8)
+    press('Resize Networks', 'ArrowLeft')
+    expect(status()).toHaveTextContent('Networks is at its smallest size')
+    press('Resize Now', 'ArrowRight')
+    expect(status()).toHaveTextContent('Now is at the edge')
+    press('Move Networks', 'ArrowRight')
+    expect(stored('networks')).toMatchObject({ x: 1, y: 17 })
+    // Modes was in its way: drawn under it.
+    expect(document.querySelector<HTMLElement>('[data-card="modes"]')!.style.gridRow).toBe('26 / span 8')
+    // A folded card (System health, while healthy) shows no content to fit to.
+    const fit = screen.getByRole('button', { name: 'Fit System health to content' })
+    expect(fit).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(fit)
+    expect(stored('health').h).toBe(9)
+  })
+
+  it('moves and resizes a card by clicks alone in Position and size (WCAG 2.5.7)', () => {
+    render(<App />)
+    feed()
+    edit()
+    const open = screen.getByRole('button', { name: 'Position and size: Activity' })
+    expect(open).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(open)
+    const box = screen.getByRole('dialog', { name: 'Position and size: Activity' })
+    const button = (name: string) => within(box).getByRole('button', { name })
+    const values = () => [...box.querySelectorAll('.grid-place-value')].map((v) => v.textContent)
+    expect(values()).toEqual(['1', '1', '6', '17'])
+    // In the first column and row: marked disabled, still focusable, and it says why.
+    expect(button('Column, smaller')).toHaveFocus()
+    expect(button('Column, smaller')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('Row, smaller')).toHaveAttribute('aria-disabled', 'true')
+    expect(button('Width, larger')).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(button('Column, smaller'))
+    expect(status()).toHaveTextContent('Activity is at the edge')
+    fireEvent.click(button('Width, smaller'))
+    fireEvent.click(button('Column, larger'))
+    fireEvent.click(button('Height, larger'))
+    expect(values()).toEqual(['2', '1', '5', '18'])
+    expect(stored('activity')).toEqual({ id: 'activity', x: 1, y: 0, w: 5, h: 18 })
+    expect(status()).toHaveTextContent('Activity: column 2, row 1, 5 wide, 18 tall; 3 cards moved down')
+    fireEvent.click(button('Row, larger'))
+    expect(stored('activity').y).toBeGreaterThan(0)
+    // One box at a time; Escape and Done close it, the focus back on its button.
+    fireEvent.click(screen.getByRole('button', { name: 'Position and size: Now' }))
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+    const now = screen.getByRole('dialog', { name: 'Position and size: Now' })
+    fireEvent.keyDown(now, { key: 'ArrowDown' })
+    expect(now).toBeInTheDocument()
+    fireEvent.keyDown(now, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Position and size: Now' })).toHaveFocus()
+    fireEvent.click(screen.getByRole('button', { name: 'Position and size: Now' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    // Hiding the card, or ending the edit, closes it too.
+    fireEvent.click(screen.getByRole('button', { name: 'Position and size: Now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Now' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Now' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Position and size: Now' }))
+    fireEvent.click(screen.getByTestId('edit-layout'))
+    edit()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('fits a card to its content once, in whole rows (#426)', () => {
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) =>
+      el.classList.contains('grid') ? ({ gridAutoRows: '24px', rowGap: '16px' } as CSSStyleDeclaration) : real(el, pseudo),
+    )
+    render(<App />)
+    feed()
+    edit()
+    const fit = screen.getByRole('button', { name: 'Fit Activity to content' })
+    // Nothing measured (no layout here): nothing changes.
+    fireEvent.click(fit)
+    expect(window.localStorage.getItem(layoutKey('desktop'))).toBeNull()
+    // A 400 px card whose 300 px body holds 260 px: 360 px, ten rows.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { top: 0, bottom: this.classList.contains('tile-body-inner') ? 300 : 260 } as DOMRect
+    })
+    fit.focus()
+    fireEvent.click(fit)
+    expect(stored('activity')).toEqual({ id: 'activity', x: 0, y: 0, w: 6, h: 10 })
+    expect(status()).toHaveTextContent('Activity: 10 tall, fits its content')
+    expect(fit).toHaveFocus()
+    // Already fitting: still enabled, and it says so again.
+    const said = status().textContent
+    fireEvent.click(fit)
+    expect(status()).toHaveTextContent('Activity: 10 tall, fits its content')
+    expect(status().textContent).not.toBe(said)
+  })
+
+  it('keeps the step up and down on the narrow grid, which is the wide layout scaled (#426)', () => {
+    mockViewport(1100)
+    render(<App />)
+    feed()
+    edit()
+    expect(screen.queryByRole('button', { name: 'Move Now' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Resize Now' })).toBeNull()
+    // Nothing to pass in the top row, or under the last card of a column.
+    for (const name of ['Move Activity up', 'Move Now up', 'Move System health down', 'Move Services down']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Move Now down' }))
+    expect(titles().slice(0, 3)).toEqual(['Activity', 'Radio', 'Networks'])
+    fireEvent.click(screen.getByRole('button', { name: 'Move Now up' }))
+    expect(titles().slice(0, 3)).toEqual(['Activity', 'Now', 'Radio'])
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Radio' }))
+    expect(screen.getByRole('button', { name: 'Show Radio' })).toHaveFocus()
   })
 
   it('draws the narrow grid below 1200 px: 8 columns, the wide layout scaled', () => {
@@ -976,7 +1115,7 @@ describe('optional cards and Add card (#296 part B)', () => {
     )
     expect(screen.queryByRole('button', { name: 'Show Satellites' })).toBeNull()
     // Moving past its slot keeps it in place.
-    fireEvent.click(screen.getByRole('button', { name: 'Move Activity up' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move Activity' }), { key: 'ArrowUp' })
     expect(JSON.parse(window.localStorage.getItem(layoutKey('desktop'))!).order.slice(0, 3)).toEqual([
       'activity',
       'satellites',
@@ -1389,7 +1528,7 @@ describe('layouts on the hotspot (#296)', () => {
     render(<App />)
     await act(async () => {})
     fireEvent.click(screen.getByRole('button', { name: 'Edit layout' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Move Radio up' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move Radio' }), { key: 'ArrowUp' })
     await act(() => vi.advanceTimersByTimeAsync(SAVE_DELAY_MS))
     const put = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')
     expect(JSON.parse(put![1]!.body as string).desktop.order.slice(0, 4)).toEqual(['activity', 'aprs', 'radio', 'modes'])

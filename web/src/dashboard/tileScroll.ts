@@ -196,6 +196,21 @@ export function foldedHeight(slot: HTMLElement): number {
   return edit + header.offsetHeight + chrome
 }
 
+/** The height a slot needs to show its card whole while viewing (#426,
+ * *Fit to content*): the card without its body, and the body's content to
+ * the foot of its last part. 0 when the card has no body to measure (folded,
+ * or not drawn yet). */
+export function fitHeight(slot: HTMLElement): number {
+  const card = slot.querySelector<HTMLElement>('.tile:not([data-collapsed])')
+  const body = bodyOf(slot)
+  const last = body?.lastElementChild
+  if (!card || !body || !last) return 0
+  const px = (v: string) => Number.parseFloat(v) || 0
+  const foot = last.getBoundingClientRect().bottom + px(getComputedStyle(last).marginBottom)
+  const content = foot - body.getBoundingClientRect().top + body.scrollTop + px(getComputedStyle(body).paddingBottom)
+  return card.offsetHeight - body.clientHeight + Math.ceil(content)
+}
+
 function clearBody(body: HTMLElement) {
   for (const a of ['data-overflow', 'data-more', 'role', 'aria-label', 'tabindex']) body.removeAttribute(a)
   body.style.removeProperty('--tile-room')

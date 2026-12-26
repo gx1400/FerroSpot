@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   applyTileBounds,
   clearTileBounds,
+  fitHeight,
   foldedHeight,
   markCellOverflow,
   measureSlot,
@@ -189,6 +190,40 @@ describe('the DOM side', () => {
     el.querySelector('.edit-bar')!.remove()
     expect(foldedHeight(el)).toBe(52 + 24 + 2)
     expect(foldedHeight(document.createElement('div'))).toBe(0)
+    el.remove()
+  })
+
+  it('measures what a card needs to show its content whole (#426, Fit to content)', () => {
+    const el = document.createElement('div')
+    el.innerHTML =
+      '<div class="edit-bar"></div><section class="card tile"><div class="tile-header"></div>' +
+      '<div class="tile-body"><div class="tile-body-inner"><p></p><ul></ul></div></div></section>'
+    document.body.append(el)
+    const body = el.querySelector<HTMLElement>('.tile-body-inner')!
+    body.style.paddingBottom = '4px'
+    el.querySelector('ul')!.style.marginBottom = '6px'
+    // A 300 px card, its body showing 200 px from 80 px down, scrolled by 50.
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300)
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200)
+    body.scrollTop = 50
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return { top: 80, bottom: this.tagName === 'UL' ? 420.2 : 280 } as DOMRect
+    })
+    // The last part ends 340.2 px under the body's top: 50 scrolled, 6 margin, 4 padding.
+    expect(fitHeight(el)).toBe(300 - 200 + Math.ceil(340.2 + 50 + 6 + 4))
+    // Shorter than its cell, it measures less than the card takes now.
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      return { top: 80, bottom: this.tagName === 'UL' ? 170 : 280 } as DOMRect
+    })
+    body.scrollTop = 0
+    expect(fitHeight(el)).toBe(100 + 90 + 6 + 4)
+    // Folded, empty or no card: nothing to measure.
+    el.querySelector('.tile')!.setAttribute('data-collapsed', '')
+    expect(fitHeight(el)).toBe(0)
+    el.querySelector('.tile')!.removeAttribute('data-collapsed')
+    body.replaceChildren()
+    expect(fitHeight(el)).toBe(0)
+    expect(fitHeight(document.createElement('div'))).toBe(0)
     el.remove()
   })
 

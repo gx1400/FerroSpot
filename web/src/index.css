@@ -299,6 +299,74 @@
   visibility: hidden;
 }
 
+/* --- Editing the grid without dragging (#426) -------------------------------
+ * The handles are the only parts that keep a touch from scrolling the page. */
+.grid-handle {
+  touch-action: none;
+}
+
+.grid[data-editing] .card-slot {
+  position: relative;
+}
+
+/* The resize handle: last in the card, at its end corner (the left one in
+ * RTL), 24 px square (WCAG 2.5.8). */
+.grid-resize {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-end: 0;
+  width: var(--grid-row);
+  height: var(--grid-row);
+  background: var(--surface);
+}
+
+[dir='rtl'] .grid-resize .icon {
+  transform: scaleX(-1);
+}
+
+.grid .edit-bar [aria-disabled='true'] {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+/* *Position and size* opens under its bar, over the cards below it. */
+.grid .edit-bar {
+  position: relative;
+}
+
+.card-slot[data-placing] {
+  z-index: var(--z-popover);
+}
+
+.grid-place {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  /* Over its own card too, whose header controls are positioned. */
+  z-index: var(--z-popover);
+  display: grid;
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  font-size: var(--text-sm);
+}
+
+.grid-place-row {
+  display: grid;
+  grid-template-columns: minmax(4rem, 1fr) auto 2rem auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.grid-place-value {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* --- Phone and tablet: pages that fit the viewport ------------------------ */
 
 .dashboard[data-device='phone'],

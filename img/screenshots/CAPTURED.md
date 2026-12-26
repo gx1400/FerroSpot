@@ -1,5 +1,18 @@
 Captured 2026-12-19T12:58Z from image `localhost/ferrospot:login` at commit `1826697`.
 
+Taken for #426 part B2 (editing the desktop grid without dragging) on
+2026-12-26 from `vite build --mode demo` of the branch, the same way as part
+B1's below (Playwright 1.66, Chromium, the pinned image, reduced motion, signed
+in, UTC, demo notice dismissed, 2× pixels). Refreshed, each as its own entry
+describes: `dashboard-edit-desktop` (1280×800, dark: each card's edit bar with
+the move handle, *Fit to content*, *Position and size* and Hide, and the resize
+handle in its end corner) and `dashboard-edit-add-card-desktop-{dark,light}`
+and `dashboard-edit-unavailable-desktop-{dark,light}` (the same bars). New:
+`dashboard-edit-place-desktop` (1440×900, light: *Position and size* open on
+Activity, which is in the first column and row, so *Column, smaller* and *Row,
+smaller* are disabled). axe (WCAG 2.x A/AA plus `target-size`) found nothing in
+any of them. The cell guides and the drag placeholder come with the next part.
+
 Taken for #426 part B1 (the desktop dashboard as a grid of placed cards,
 viewing; decision 132) on 2026-12-25 from `vite build --mode demo` of the
 branch on #768's head `172ebf9e`, Playwright 1.66 (Chromium, the pinned image,

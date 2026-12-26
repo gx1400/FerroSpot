@@ -3,7 +3,7 @@
 // back into storage. Nothing stored is the station default; an older
 // `{ order, hidden }` is laid out in that order (`parseGrid`'s migration).
 import { type Breakpoint, COLUMNS } from './breakpoints.ts'
-import { compactUp, type Item, readingOrder, restore, step } from './geometry.ts'
+import { compactUp, type Item, readingOrder } from './geometry.ts'
 import type { Limits } from './geometry.ts'
 import { defaultGrid, type GridLayout, parseGrid, scaleTo, type Specs } from './store.ts'
 
@@ -51,24 +51,6 @@ export function drawnItems(
 export function serializeStored(l: GridLayout): string {
   const items = readingOrder(l.items).map(({ id, x, y, w, h }) => ({ id, x, y, w, h }))
   return JSON.stringify({ version: 2, items, hidden: l.hidden, order: [...items.map((i) => i.id), ...l.hidden] })
-}
-
-/** `id` one step up or down among the cards that are drawn (`step`: up one
- * row, pushing the card above under it; down under the next card below).
- * Cards whose mode is off (`absent`) aren't in the way and keep their own
- * cells. `null` at the edge, where there is nothing to pass. */
-export function moveCard(
-  wide: GridLayout,
-  id: string,
-  dy: -1 | 1,
-  absent: readonly string[],
-  specs: Specs,
-): GridLayout | null {
-  const drawn = compactUp(wide.items.filter((i) => !absent.includes(i.id)))
-  const change = step(drawn, id, { dy }, specs[id]!, COLUMNS.desktop)
-  if (change.limit === 'edge') return null
-  const off = wide.items.filter((i) => absent.includes(i.id))
-  return { ...wide, items: off.reduce((items, item) => restore(items, item), change.items) }
 }
 
 /** Where a card goes in the CSS grid. Columns count from the inline start,

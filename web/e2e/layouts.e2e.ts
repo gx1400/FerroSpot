@@ -27,7 +27,7 @@ test('a layout saved in one browser shows in another for the same user', { annot
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/v1/me/layout') && r.request().method() === 'PUT' && r.status() === 204,
   )
-  await page.getByRole('button', { name: 'Move Now down' }).click()
+  await page.getByRole('button', { name: 'Move Now' }).press('ArrowDown')
   await page.getByRole('button', { name: 'Hide Services' }).click()
   await page.getByRole('button', { name: 'Done' }).click()
   await saved
@@ -81,7 +81,8 @@ test('an optional card the hotspot does not offer keeps its slot, and Add card w
   await page.getByRole('button', { name: 'Hide Radio' }).focus()
   await page.keyboard.press('Enter')
   const add = page.getByRole('group', { name: 'Add card' })
-  await add.getByRole('button', { name: 'Show Radio' }).focus()
+  // The focus went to the card's new chip (#426): Enter undoes the hide.
+  await expect(add.getByRole('button', { name: 'Show Radio' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.locator('.dash-toolbar [role="status"]')).toHaveText('Radio added to the dashboard')
   await expect(add).toHaveCount(0)
@@ -90,8 +91,8 @@ test('an optional card the hotspot does not offer keeps its slot, and Add card w
   const saved = page.waitForResponse(
     (r) => r.url().endsWith('/api/v1/me/layout') && r.request().method() === 'PUT' && r.status() === 204,
   )
-  await page.getByRole('button', { name: 'Move Activity up' }).focus()
-  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Move Activity' }).focus()
+  await page.keyboard.press('ArrowUp')
   const body = (await saved).request().postDataJSON() as { desktop: { order: string[] } }
   expect(body.desktop.order.slice(0, 3)).toEqual(['activity', 'satellites', 'now'])
 })

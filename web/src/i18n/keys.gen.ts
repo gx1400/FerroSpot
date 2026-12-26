@@ -103,6 +103,7 @@ export interface Messages {
   'dashboard.dstar.unreachableDetail': { reflector: string | number; time: string | number }
   'dashboard.dstar.wrongRpt1': Record<never, never>
   'dashboard.edit.hidden': { card: string | number }
+  'dashboard.editDone': Record<never, never>
   'dashboard.editLayout': Record<never, never>
   'dashboard.firstStart.chip': Record<never, never>
   'dashboard.firstStart.owner': Record<never, never>
@@ -110,6 +111,23 @@ export interface Messages {
   'dashboard.firstStart.title': Record<never, never>
   'dashboard.firstStart.viewer': Record<never, never>
   'dashboard.gatewayReports': { gateway: string | number; action: string | number }
+  'dashboard.grid.column': Record<never, never>
+  'dashboard.grid.edge': { title: string | number }
+  'dashboard.grid.fit': { title: string | number }
+  'dashboard.grid.fitted': { title: string | number; h: string | number }
+  'dashboard.grid.height': Record<never, never>
+  'dashboard.grid.keysHint': Record<never, never>
+  'dashboard.grid.less': { field: string | number }
+  'dashboard.grid.maxSize': { title: string | number }
+  'dashboard.grid.minSize': { title: string | number }
+  'dashboard.grid.more': { field: string | number }
+  'dashboard.grid.move': { title: string | number }
+  'dashboard.grid.place': { title: string | number }
+  'dashboard.grid.position': { title: string | number; x: string | number; y: string | number; w: string | number; h: string | number }
+  'dashboard.grid.pushed': { position: string | number; count: number }
+  'dashboard.grid.resize': { title: string | number }
+  'dashboard.grid.row': Record<never, never>
+  'dashboard.grid.width': Record<never, never>
   'dashboard.heartbeat.modeCount': { count: string | number; mode: string | number }
   'dashboard.heartbeat.partial': { summary: string | number }
   'dashboard.heartbeat.summary': { total: number; minutes: number; modes: string | number; short: number }
@@ -152,6 +170,7 @@ export interface Messages {
   'dashboard.radio.spiModem': Record<never, never>
   'dashboard.radio.txAbove': { mhz: string | number }
   'dashboard.radio.txBelow': { mhz: string | number }
+  'dashboard.resetLayout': Record<never, never>
   'dashboard.tileScroll': { title: string | number }
   'dashboard.title': Record<never, never>
   'dashboard.trx.fromNetwork': { mode: string | number }

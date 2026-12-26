@@ -275,7 +275,7 @@ const OPEN_STATES: { name: string; open: (p: Page) => Promise<unknown>; close: (
     name: 'edit layout',
     open: async (p) => {
       await p.getByRole('button', { name: 'Edit layout' }).click()
-      await expect(p.getByRole('button', { name: /^Move .* down$/ }).first()).toBeVisible()
+      await expect(p.getByRole('button', { name: /^Move / }).first()).toBeVisible()
     },
     close: (p) => p.getByRole('button', { name: 'Done' }).click(),
   },
