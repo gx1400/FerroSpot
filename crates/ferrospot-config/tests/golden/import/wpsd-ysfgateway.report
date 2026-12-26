@@ -1,0 +1,47 @@
+"ysfgateway" [General] Callsign: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] Suffix: mapped to ysf.suffix
+"ysfgateway" [General] Id: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] RptAddress: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] RptPort: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] LocalAddress: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] LocalPort: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] WiresXMakeUpper: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] WiresXCommandPassthrough: mapped to ysf.wires_x_passthrough
+"ysfgateway" [General] Debug: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [General] Daemon: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] RXFrequency: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] TXFrequency: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Power: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Latitude: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Longitude: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Height: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Name: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Info] Description: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Log] DisplayLevel: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Log] FileLevel: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Log] FilePath: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Log] FileRoot: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [APRS] Enable: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [APRS] Address: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [APRS] Port: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [APRS] Description: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [APRS] Suffix: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Network] Startup: mapped to ysf.startup
+"ysfgateway" [Network] InactivityTimeout: mapped to ysf.inactivity_timeout_min
+"ysfgateway" [Network] Revert: mapped to ysf.revert
+"ysfgateway" [Network] Options: mapped to ysf.options
+"ysfgateway" [Network] Debug: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] Enable: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] Port: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] Hosts: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] ReloadTime: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] ParrotAddress: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [YSF Network] ParrotPort: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [FCS Network] Enable: ignored (fcs_always_on): FerroSpot keeps FCS on (decision 31)
+"ysfgateway" [FCS Network] Rooms: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [FCS Network] Port: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [GPSD] Enable: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [GPSD] Address: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [GPSD] Port: ignored (renders_own): FerroSpot renders its own
+"ysfgateway" [Mobile GPS] Enable: unknown
+secret fields filled: ysf.options

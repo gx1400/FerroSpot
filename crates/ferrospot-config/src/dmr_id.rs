@@ -44,6 +44,17 @@ const fn split(id: u32) -> Option<u32> {
     }
 }
 
+/// The hotspot suffix (`essid`) in `id`, if `id` is `station` plus a suffix
+/// from 01 to 99: the login ID decision 112 enters as the station ID and a
+/// suffix, not as an `id`.
+pub(crate) fn suffix_on(id: u32, station: u32) -> Option<u8> {
+    if split(id) == Some(station) {
+        u8::try_from(id % 100).ok()
+    } else {
+        None
+    }
+}
+
 /// What is wrong with `id` as the station's DMR ID, if anything. Names the
 /// value, so a restored or imported one says what it was.
 pub(crate) fn station_id_problem(id: u32) -> Option<String> {
@@ -113,7 +124,7 @@ pub(crate) fn station_problem(config: &Config) -> Option<String> {
 /// a 7-digit radio ID plus a suffix from 01 to 99. Other networks (TGIF,
 /// `FreeDMR`, DMR+) take any ID up to [`LOGIN_ID_MAX`], which
 /// [`crate::validate`] checks.
-fn login_id_problem(net: &DmrNetwork, station: u32) -> Option<&'static str> {
+pub(crate) fn login_id_problem(net: &DmrNetwork, station: u32) -> Option<&'static str> {
     let id = net.id?;
     if !net.is_brandmeister() || id == station || split(id).is_some() || id > LOGIN_ID_MAX {
         return None;

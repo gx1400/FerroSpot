@@ -1,0 +1,95 @@
+[dmr]
+enabled = true
+color_code = 1
+brandmeister_api = "https://api.brandmeister.network/v2"
+
+[[dmr.networks]]
+name = "BM"
+enabled = true
+address = "3102.master.brandmeister.network"
+port = 62031
+password = "********"
+essid = 1
+location = true
+pass_all_tg = [1, 2]
+pass_all_pc = [1, 2]
+tg_rewrite = [[2, 9, 2, 9, 1], [2, 8, 2, 8, 1], [1, 9990, 1, 9990, 1]]
+pc_rewrite = [[2, 94000, 2, 4000, 1001]]
+type_rewrite = [[1, 9990, 1, 9990, 1]]
+src_rewrite = [[2, 4000, 2, 9, 1001]]
+tg_dyn_rewrite = []
+id_rewrite = []
+
+[[dmr.networks]]
+name = "TGIF"
+enabled = false
+address = "tgif.network"
+port = 62031
+password = "********"
+id = 1234567
+options = "TS2_1=31665;TS2_2=91"
+location = false
+pass_all_tg = [2]
+pass_all_pc = [2]
+tg_rewrite = []
+pc_rewrite = []
+type_rewrite = []
+src_rewrite = []
+tg_dyn_rewrite = [[2, 1, 4000, 5000, 9, 9999999, 9990, 4000]]
+id_rewrite = []
+
+[[dmr.networks]]
+name = "FreeDMR US"
+enabled = true
+address = "freedmr.example.net"
+port = 55555
+password = "********"
+id = 987654321
+options = "TS1=91;TS2=3100;PASS=[hidden]"
+location = true
+pass_all_tg = [2]
+pass_all_pc = []
+tg_rewrite = []
+pc_rewrite = []
+type_rewrite = []
+src_rewrite = []
+tg_dyn_rewrite = []
+id_rewrite = [[1234567, 7654321]]
+
+[[dmr.networks]]
+name = "BM 2"
+enabled = false
+address = "2222.master.brandmeister.network"
+port = 62031
+password = "********"
+location = true
+pass_all_tg = [2]
+pass_all_pc = []
+tg_rewrite = []
+pc_rewrite = []
+type_rewrite = []
+src_rewrite = []
+tg_dyn_rewrite = []
+id_rewrite = []
+
+[[dmr.networks]]
+name = "DMR Network 5"
+enabled = false
+address = "dmr.example.org"
+port = 62031
+password = "********"
+essid = 1
+location = true
+pass_all_tg = []
+pass_all_pc = []
+tg_rewrite = []
+pc_rewrite = []
+type_rewrite = []
+src_rewrite = []
+tg_dyn_rewrite = []
+id_rewrite = []
+
+[dmr.beacons]
+mode = "off"
+interval_s = 60
+duration_s = 3

@@ -1,0 +1,65 @@
+# Synthetic WPSD-Classic-style ysfgateway (fake values only; #495), in the
+# current layout, with the start-up reflector under [Network].
+[General]
+Callsign=N0CALL
+Suffix=nd
+Id=1234567
+RptAddress=127.0.0.1
+RptPort=3200
+LocalAddress=127.0.0.1
+LocalPort=4200
+WiresXMakeUpper=1
+WiresXCommandPassthrough=1
+Debug=0
+Daemon=1
+
+[Info]
+RXFrequency=444100000
+TXFrequency=449100000
+Power=1
+Latitude=0.0
+Longitude=0.0
+Height=0
+Name=Nowhere
+Description=WPSD test
+
+[Log]
+DisplayLevel=0
+FileLevel=1
+FilePath=/var/log/pi-star
+FileRoot=YSFGateway
+
+[APRS]
+Enable=0
+Address=127.0.0.1
+Port=8673
+Description=APRS for YSFGateway
+Suffix=Y
+
+[Network]
+Startup=US-KCWide
+InactivityTimeout=20
+Revert=1
+Options=20;21;
+Debug=0
+
+[YSF Network]
+Enable=1
+Port=42000
+Hosts=/usr/local/etc/YSFHosts.txt
+ReloadTime=60
+ParrotAddress=127.0.0.1
+ParrotPort=42012
+
+[FCS Network]
+Enable=0
+Rooms=/usr/local/etc/FCSHosts.txt
+Port=42001
+
+[GPSD]
+Enable=0
+Address=127.0.0.1
+Port=2947
+
+[Mobile GPS]
+Enable=0

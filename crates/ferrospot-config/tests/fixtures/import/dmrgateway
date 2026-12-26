@@ -1,0 +1,127 @@
+# Synthetic Pi-Star-style dmrgateway (fake values only; #495).
+# Five networks: BrandMeister on the station ID plus a suffix, a disabled
+# TGIF, FreeDMR with a name FerroSpot refuses, an enabled second "BM" on a
+# login ID BrandMeister refuses, and a custom network with no name and missing keys.
+[General]
+Timeout=10
+RptAddress=127.0.0.1
+RptPort=62032
+LocalAddress=127.0.0.1
+LocalPort=62031
+RuleTrace=0
+Daemon=1
+Debug=0
+
+[Log]
+DisplayLevel=0
+FileLevel=1
+FilePath=/var/log/pi-star
+FileRoot=DMRGateway
+
+[Voice]
+Enabled=1
+Language=en_GB
+Directory=/usr/local/etc/DMR_Audio
+
+[Info]
+Latitude=0.0
+Longitude=0.0
+Height=0
+Location=Nowhere
+Description=Pi-Star test
+
+[XLX Network]
+Enabled=0
+File=/usr/local/etc/XLXHosts.txt
+Port=62030
+Password=SENTINEL-PASS-XLX
+ReloadTime=60
+Slot=2
+TG=6
+Base=64000
+Startup=950
+Relink=10
+Debug=0
+
+[DMR Network 1]
+Enabled=1
+Name=BM
+Address=3102.master.brandmeister.network
+Port=62031
+TGRewrite0=2,9,2,9,1
+TGRewrite1=2,8,2,8,1
+TGRewrite2=1,9990,1,9990,1
+PCRewrite0=2,94000,2,4000,1001
+TypeRewrite0=1,9990,1,9990
+SrcRewrite0=2,4000,2,9,1001
+PassAllPC1=1
+PassAllPC2=2
+PassAllTG1=1
+PassAllTG2=2
+Password="SENTINEL-PASS-BM1"
+Id=123456701
+Location=1
+Debug=0
+
+[DMR Network 2]
+Enabled=0
+Name=TGIF
+Address=tgif.network
+Port=62031
+TGDynRewrite0=2,1,4000,5000,9,9999999,9990,4000
+PassAllPC1=2
+PassAllTG1=2
+Password=SENTINEL-PASS-TGIF
+Options=TS2_1=31665;TS2_2=91
+Id=1234567
+Location=0
+
+[DMR Network 3]
+Enabled=1
+Name=FreeDMR (US)
+Address=freedmr.example.net
+Port=55555
+IdRewrite0=1234567,7654321
+PassAllTG1=2
+Password=SENTINEL-PASS-FREEDMR
+Options="TS1=91;TS2=3100;PASS=SENTINEL-OPT-FREEDMR"
+Id=987654321
+Location=1
+
+[DMR Network 4]
+Enabled=1
+Name=BM
+Address=2222.master.brandmeister.network
+Port=62031
+PassAllTG1=2
+Password=SENTINEL-PASS-BM2
+Id=31099901
+
+[DMR Network 5]
+Address=dmr.example.org
+TGRewrite0=2,9,x
+Local=62040
+Password=SENTINEL-PASS-CUSTOM
+
+[GPSD]
+Enable=0
+Address=127.0.0.1
+Port=2947
+
+[APRS]
+Enable=0
+Address=127.0.0.1
+Port=8673
+Description=APRS for DMRGateway
+Suffix=D
+
+[Dynamic TG Control]
+Enabled=1
+Port=3769
+
+[Remote Control]
+Enable=0
+Port=7643
+
+[Mystery]
+Shape=Round

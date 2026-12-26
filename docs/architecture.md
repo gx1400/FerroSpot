@@ -1088,6 +1088,51 @@ Planned: host-file and backup endpoints.
    table on disk. `ferrospot --lookup-dmr-id <ID|CALLSIGN|bench>` looks
    entries up and times them, for troubleshooting and for measuring a board.
 
+## Backup import
+
+A Pi-Star or WPSD Classic backup (FR-12a) is read file by file by the
+tolerant INI reader (`ferrospot-config/src/import/reader.rs`, #493), and each
+file's mapping fills a draft config and the report: every source key is
+mapped (with its config field), ignored (with a reason code and the reason)
+or unknown, and the report holds no values (NFR-4). `mmdvmhost` makes the
+draft (#494); the gateways add to it (#495):
+
+- **`dmrgateway`:** each `[DMR Network N]` becomes one `[[dmr.networks]]`
+  entry in file order, disabled ones included as `enabled = false`: `Name`,
+  `Enabled`, `Address`, `Port`, `Password`, `Options`, `Location`, `Id`, and
+  each `TGRewrite*`, `PCRewrite*`, `TypeRewrite*`, `SrcRewrite*`,
+  `TGDynRewrite*`, `IdRewrite*`, `PassAllTG*` and `PassAllPC*` key as one
+  entry of its list, in file order. A key the network lacks gets
+  DMRGateway's default where it differs from FerroSpot's (`Enabled` off,
+  `Location` on); flags are on only at `1`, as DMRGateway reads them; a rule
+  that can't be read is left out with `invalid_rule`. **Login ID**
+  (decision 39): the station ID plus a suffix from 01 to 99 becomes `essid`
+  (decision 112), a network without `Id` takes the `mmdvmhost` suffix, and
+  one #490's rules refuse (decision 97) is left out and its network is
+  imported disabled, so nothing logs in with an identity the backup didn't
+  have: the report gives `login_id_refused` on the network's `Id` and
+  `Enabled` rows, the import's notes name the field, the value and the
+  reason, and the user sets the ID and enables the network. **Names** FerroSpot refuses, or that an earlier network has,
+  get a proposed name (allowed characters kept, else the section name; a
+  number added to a duplicate), and the notes give the original and the
+  proposed one. `[XLX Network]` is ignored ("XLX not supported yet");
+  `[General]`, `[Info]`, `[Log]`, `[Voice]`, `[APRS]`, `[GPSD]`, `[MQTT]`,
+  `[Dynamic TG Control]`, `[Remote Control]` and `[Remote Commands]` are
+  ignored ("FerroSpot renders its own").
+- **`ysfgateway`:** `Startup`, `Options`, `InactivityTimeout` and `Revert`
+  come from `[Network]`, where `YSFGateway` reads them, or the pre-2018
+  `[YSF Network]` (a key in both is taken from `[Network]`, the other is
+  `superseded`), `Suffix` and
+  `WiresXCommandPassthrough` from `[General]`, into `[ysf]`. `Options` is
+  imported only as digits and `;`. The `[FCS Network]` enable is ignored
+  ("FerroSpot keeps FCS on", decision 31); its other keys, `[APRS]`,
+  `[GPSD]` and the rest are ignored ("FerroSpot renders its own").
+
+Passwords and options go into the draft only: the report lists the fields a
+secret filled, never a value. Golden files under
+`crates/ferrospot-config/tests/golden/import/` pin each mapping, from
+synthetic fixtures (fake values only).
+
 ## Radio id
 
 Each FerroSpot names its radio with a `radio_id` (#181, decision 32,

@@ -1,0 +1,8 @@
+[ysf]
+enabled = true
+startup = "US-KCWide"
+suffix = "ND"
+options = "20;21;"
+inactivity_timeout_min = 20
+revert = true
+wires_x_passthrough = true
