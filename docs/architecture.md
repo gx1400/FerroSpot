@@ -1259,8 +1259,10 @@ systemd starts at boot, and `compose.example.yaml`).
 - CI (`.github/workflows/ci.yml`): changed paths (docs-only fast path),
   rust, cargo-deny, web, diff-coverage, lint-misc, gitleaks, the amd64 image
   built once and its smoke test; on pull requests also the UX suite and the
-  amd64 size check on that image. `CI OK` is the single required check and
-  runs on `merge_group` too (#256, [methodology](methodology.md#docs-only-fast-path)).
+  amd64 size check on that image. `CI OK` is the single
+  required check, waits for the UX suite on pull requests that reach it
+  (`scripts/ci-ok.sh`) and runs on `merge_group` too (#256,
+  [methodology](methodology.md#the-ux-suite-is-required)).
 - Resources (`resources.yml`, decision 22): on pull requests that touch the
   image or the web UI, a native arm64 runner builds the image, checks memory,
   CPU and writes against `docs/resource-budgets.toml` and runs the smoke test

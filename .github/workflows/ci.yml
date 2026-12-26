@@ -330,8 +330,9 @@ jobs:
   # use the image above: performance budgets, smooth updates, page memory,
   # accessibility, keyboard use, key flows and the headless operator journey
   # (scripts/ux-test.sh, budgets in web/e2e/budgets.ts). Pull requests only,
-  # when its inputs change; not part of CI OK yet (#256). ux.yml keeps the
-  # weekly soak.
+  # when its inputs change, and then CI OK needs it (#256). One job: some
+  # tests rely on the traffic earlier ones waited through, so the suite can't
+  # be split across runners yet (#718). ux.yml keeps the weekly soak.
   ux:
     name: UX suite (Playwright, simulator)
     needs: [changes, image]
@@ -406,22 +407,32 @@ jobs:
   ci-ok:
     name: CI OK
     # Single required status check for branch protection and the merge queue.
-    # A job skipped by the docs-only fast path counts as passed; skipped for
-    # any other reason, it fails.
+    # scripts/ci-ok.sh holds the rule (tested in scripts/shell-tests.sh): every
+    # job below succeeded, or was skipped for its intended reason (the
+    # docs-only fast path; for the UX suite also unchanged inputs or an event
+    # other than a pull request). Any other skip fails. A job added to `needs`
+    # gets a result line below; a shell test checks that.
     if: always()
-    needs: [changes, rust, cargo-deny, web, diff-coverage, lint-misc, gitleaks, image, image-smoke]
+    needs: [changes, rust, cargo-deny, web, diff-coverage, lint-misc, gitleaks, image, image-smoke, ux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: All jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          EVENT: ${{ github.event_name }}
           CODE: ${{ needs.changes.outputs.code }}
-        run: |
-          echo "results: $RESULTS (code changed: ${CODE:-unknown})"
-          for r in $RESULTS; do
-            case "$r" in
-              success) ;;
-              skipped) [ "$CODE" = false ] || exit 1 ;;
-              *) exit 1 ;;
-            esac
-          done
+          UX: ${{ needs.changes.outputs.ux }}
+        run: >-
+          scripts/ci-ok.sh
+          changes=${{ needs.changes.result }}
+          rust=${{ needs.rust.result }}
+          cargo-deny=${{ needs.cargo-deny.result }}
+          web=${{ needs.web.result }}
+          diff-coverage=${{ needs.diff-coverage.result }}
+          lint-misc=${{ needs.lint-misc.result }}
+          gitleaks=${{ needs.gitleaks.result }}
+          image=${{ needs.image.result }}
+          image-smoke=${{ needs.image-smoke.result }}
+          ux=${{ needs.ux.result }}

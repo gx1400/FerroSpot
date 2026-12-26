@@ -4,8 +4,9 @@ name: UX
 # web/e2e against it with the simulator (scripts/ux-test.sh). Performance
 # budgets, smooth updates, page memory, accessibility, keyboard use, key flows
 # and the headless operator journey. Budgets: web/e2e/budgets.ts.
-# Pull requests run the suite in ci.yml (job ux) on the image that workflow
-# builds once (#256); this workflow keeps the weekly soak and manual runs.
+# Pull requests run the suite in ci.yml (job ux, needed by CI OK) on the
+# image that workflow builds once (#256); this workflow keeps the weekly soak
+# and manual runs.
 on:
   # Weekly 10-minute page-memory soak: a leak in a dashboard left open for
   # days only shows over a long run, which is too slow for every PR (PRs run
