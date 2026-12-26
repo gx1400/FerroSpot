@@ -339,7 +339,8 @@ impl<'a> Map<'a> {
 }
 
 /// A G4KLX flag: a number, on only when it is 1 (`atoi(value) == 1`).
-fn flag(value: &str) -> Option<bool> {
+/// The gateways read theirs the same way.
+pub(super) fn flag(value: &str) -> Option<bool> {
     value.parse::<i64>().ok().map(|n| n == 1)
 }
 

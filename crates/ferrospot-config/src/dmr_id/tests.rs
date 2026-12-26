@@ -80,6 +80,20 @@ fn brandmeister_login_ids() {
 }
 
 #[test]
+fn a_login_id_is_the_station_id_and_a_suffix_only_when_it_splits_into_it() {
+    assert_eq!(suffix_on(319_257_701, 3_192_577), Some(1));
+    assert_eq!(suffix_on(319_257_799, 3_192_577), Some(99));
+    for (id, station) in [
+        (319_257_700, 3_192_577), // 00 is no suffix
+        (312_345_601, 3_192_577), // another radio ID
+        (3_192_577, 3_192_577),   // the station ID itself
+        (31_234_501, 312_345),    // no suffix on a repeater ID
+    ] {
+        assert_eq!(suffix_on(id, station), None, "{id} on {station}");
+    }
+}
+
+#[test]
 fn other_networks_take_any_id_up_to_9_digits() {
     for id in [31_234_501, 319_257_700, 1, 999_999_999] {
         assert_eq!(

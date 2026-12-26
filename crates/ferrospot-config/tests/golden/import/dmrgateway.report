@@ -1,0 +1,100 @@
+"dmrgateway" [General] Timeout: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] RptAddress: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] RptPort: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] LocalAddress: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] LocalPort: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] RuleTrace: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] Daemon: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [General] Debug: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Log] DisplayLevel: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Log] FileLevel: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Log] FilePath: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Log] FileRoot: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Voice] Enabled: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Voice] Language: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Voice] Directory: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Info] Latitude: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Info] Longitude: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Info] Height: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Info] Location: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Info] Description: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [XLX Network] Enabled: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] File: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Port: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Password: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] ReloadTime: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Slot: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] TG: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Base: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Startup: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Relink: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [XLX Network] Debug: ignored (xlx_not_supported): XLX not supported yet
+"dmrgateway" [DMR Network 1] Enabled: mapped to dmr.networks[0].enabled
+"dmrgateway" [DMR Network 1] Name: mapped to dmr.networks[0].name
+"dmrgateway" [DMR Network 1] Address: mapped to dmr.networks[0].address
+"dmrgateway" [DMR Network 1] Port: mapped to dmr.networks[0].port
+"dmrgateway" [DMR Network 1] TGRewrite0: mapped to dmr.networks[0].tg_rewrite[0]
+"dmrgateway" [DMR Network 1] TGRewrite1: mapped to dmr.networks[0].tg_rewrite[1]
+"dmrgateway" [DMR Network 1] TGRewrite2: mapped to dmr.networks[0].tg_rewrite[2]
+"dmrgateway" [DMR Network 1] PCRewrite0: mapped to dmr.networks[0].pc_rewrite[0]
+"dmrgateway" [DMR Network 1] TypeRewrite0: mapped to dmr.networks[0].type_rewrite[0]
+"dmrgateway" [DMR Network 1] SrcRewrite0: mapped to dmr.networks[0].src_rewrite[0]
+"dmrgateway" [DMR Network 1] PassAllPC1: mapped to dmr.networks[0].pass_all_pc[0]
+"dmrgateway" [DMR Network 1] PassAllPC2: mapped to dmr.networks[0].pass_all_pc[1]
+"dmrgateway" [DMR Network 1] PassAllTG1: mapped to dmr.networks[0].pass_all_tg[0]
+"dmrgateway" [DMR Network 1] PassAllTG2: mapped to dmr.networks[0].pass_all_tg[1]
+"dmrgateway" [DMR Network 1] Password: mapped to dmr.networks[0].password
+"dmrgateway" [DMR Network 1] Id: mapped to dmr.networks[0].essid
+"dmrgateway" [DMR Network 1] Location: mapped to dmr.networks[0].location
+"dmrgateway" [DMR Network 1] Debug: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [DMR Network 2] Enabled: mapped to dmr.networks[1].enabled
+"dmrgateway" [DMR Network 2] Name: mapped to dmr.networks[1].name
+"dmrgateway" [DMR Network 2] Address: mapped to dmr.networks[1].address
+"dmrgateway" [DMR Network 2] Port: mapped to dmr.networks[1].port
+"dmrgateway" [DMR Network 2] TGDynRewrite0: mapped to dmr.networks[1].tg_dyn_rewrite[0]
+"dmrgateway" [DMR Network 2] PassAllPC1: mapped to dmr.networks[1].pass_all_pc[0]
+"dmrgateway" [DMR Network 2] PassAllTG1: mapped to dmr.networks[1].pass_all_tg[0]
+"dmrgateway" [DMR Network 2] Password: mapped to dmr.networks[1].password
+"dmrgateway" [DMR Network 2] Options: mapped to dmr.networks[1].options
+"dmrgateway" [DMR Network 2] Id: mapped to dmr.networks[1].id
+"dmrgateway" [DMR Network 2] Location: mapped to dmr.networks[1].location
+"dmrgateway" [DMR Network 3] Enabled: mapped to dmr.networks[2].enabled
+"dmrgateway" [DMR Network 3] Name: mapped to dmr.networks[2].name
+"dmrgateway" [DMR Network 3] Address: mapped to dmr.networks[2].address
+"dmrgateway" [DMR Network 3] Port: mapped to dmr.networks[2].port
+"dmrgateway" [DMR Network 3] IdRewrite0: mapped to dmr.networks[2].id_rewrite[0]
+"dmrgateway" [DMR Network 3] PassAllTG1: mapped to dmr.networks[2].pass_all_tg[0]
+"dmrgateway" [DMR Network 3] Password: mapped to dmr.networks[2].password
+"dmrgateway" [DMR Network 3] Options: mapped to dmr.networks[2].options
+"dmrgateway" [DMR Network 3] Id: mapped to dmr.networks[2].id
+"dmrgateway" [DMR Network 3] Location: mapped to dmr.networks[2].location
+"dmrgateway" [DMR Network 4] Enabled: ignored (login_id_refused): a login ID FerroSpot refuses, so the network is imported disabled
+"dmrgateway" [DMR Network 4] Name: mapped to dmr.networks[3].name
+"dmrgateway" [DMR Network 4] Address: mapped to dmr.networks[3].address
+"dmrgateway" [DMR Network 4] Port: mapped to dmr.networks[3].port
+"dmrgateway" [DMR Network 4] PassAllTG1: mapped to dmr.networks[3].pass_all_tg[0]
+"dmrgateway" [DMR Network 4] Password: mapped to dmr.networks[3].password
+"dmrgateway" [DMR Network 4] Id: ignored (login_id_refused): a login ID FerroSpot refuses, so the network is imported disabled
+"dmrgateway" [DMR Network 5] Address: mapped to dmr.networks[4].address
+"dmrgateway" [DMR Network 5] TGRewrite0: ignored (invalid_rule): not a rule FerroSpot can read, so it is left out
+"dmrgateway" [DMR Network 5] Local: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [DMR Network 5] Password: mapped to dmr.networks[4].password
+"dmrgateway" [GPSD] Enable: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [GPSD] Address: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [GPSD] Port: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [APRS] Enable: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [APRS] Address: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [APRS] Port: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [APRS] Description: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [APRS] Suffix: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Dynamic TG Control] Enabled: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Dynamic TG Control] Port: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Remote Control] Enable: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Remote Control] Port: ignored (renders_own): FerroSpot renders its own
+"dmrgateway" [Mystery] Shape: unknown
+secret fields filled: dmr.networks[0].password, dmr.networks[1].password, dmr.networks[1].options, dmr.networks[2].password, dmr.networks[2].options, dmr.networks[3].password, dmr.networks[4].password
+default used: dmr.networks[4].port
+renamed: dmr.networks[2].name: "FreeDMR (US)" isn't 1-32 characters of letters, digits, space, - _ + ., so it is renamed "FreeDMR US"
+renamed: dmr.networks[3].name: "BM" is the name of an earlier network, so it is renamed "BM 2"
+renamed: dmr.networks[4].name: "" is empty, so it is renamed "DMR Network 5"
+refused: dmr.networks[3].id: "31099901" can't be imported: must be the station's DMR ID, or a 7-digit DMR ID plus a suffix from 01 to 99: BrandMeister takes no suffix on a 6-digit repeater ID; the network is imported disabled
