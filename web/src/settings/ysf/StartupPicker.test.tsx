@@ -88,7 +88,7 @@ describe('StartupPicker', () => {
     expect(box).toHaveAttribute('aria-expanded', 'false')
     expect(box).toHaveAttribute('aria-autocomplete', 'list')
     expect(screen.getByText('YSF reflector 12345 · FerroSpot demo (made up)')).toBeInTheDocument()
-    expect(box).toHaveAccessibleDescription(/YSF reflector 12345 .* Type to search the host files .* list updated 2 d ago/)
+    expect(box).toHaveAccessibleDescription(/YSF reflector 12345 .* Search by name, ID or place, or type one that isn't listed\. .* list updated 2 d ago/)
     expect(screen.queryByText(/Not in the host file/)).not.toBeInTheDocument()
     expect(calls.filter((c) => c.url === REFLECTORS_PATH)).toHaveLength(1)
   })

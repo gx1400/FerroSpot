@@ -87,8 +87,8 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
   const help = spec.helpFor?.(entry) ?? spec.help
   const hint = help && `${id}-help`
   // Detailed: the tip's text is one more line of help; Brief: the (i).
-  // Neither on secret or slot fields, which have no label line.
-  const tipKey = kind === 'secret' || kind === 'slots' ? undefined : spec.tip
+  // Neither on slot fields, which have no label line.
+  const tipKey = kind === 'slots' ? undefined : spec.tipFor ? spec.tipFor(entry) : spec.tip
   const tipLine = tipKey && helpPref === 'detailed' ? `${id}-tip` : undefined
   const tip = tipKey && !tipLine ? <Toggletip label={label} text={t(tipKey)} /> : null
   const advice = spec.advice?.(value, entry) ?? []
@@ -106,7 +106,7 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
   if (kind === 'boolean') control = <Switch {...props} />
   else if (kind === 'choice') control = <Choice {...props} />
   else if (kind === 'integer' || kind === 'number') control = <NumberInput {...props} />
-  else if (kind === 'secret') control = <Secret {...props} label={label} />
+  else if (kind === 'secret') control = <Secret {...props} label={label} tip={tip} />
   else if (kind === 'slots') control = <Slots {...props} label={label} />
   else if (kind === 'string') control = <TextInput {...props} />
   else return null // coverage: ignore no page lists a value list without a control; such a setting is kept as it is
@@ -163,10 +163,12 @@ export function Field({ spec, path, editor, errors, entry, fresh }: FieldProps) 
           {dflt && (
             <span className="cfg-default">
               <span id={dflt}>{t('settings.field.default', { value: m.default! })}</span>
-              <button type="button" className="cfg-link" onClick={() => setValue(path, setting.default as Value)}>
-                {t('settings.field.reset')}{' '}
-                <span className="visually-hidden">{label}</span>
-              </button>
+              {!m.empty && (
+                <button type="button" className="cfg-link" onClick={() => setValue(path, (setting.default ?? undefined) as Value)}>
+                  {t('settings.field.reset')}{' '}
+                  <span className="visually-hidden">{label}</span>
+                </button>
+              )}
             </span>
           )}
         </span>
@@ -324,17 +326,27 @@ function TextInput(p: ControlProps) {
 /** Write-only (docs/ux.md "Forms"): a stored secret shows "Saved (hidden)"
  * and *Change*, never the value; the API keeps it while the placeholder is
  * sent back (decision 36). */
-function Secret(p: ControlProps & { label: string }) {
+function Secret(p: ControlProps & { label: string; tip: ReactNode }) {
   const stored = p.value === PLACEHOLDER
   const [editing, setEditing] = useState(false)
   const [visible, setVisible] = useState(false)
   const labelId = `${p.id}-label`
   if (stored && !editing) {
+    const name = (
+      <span className="cfg-label" id={labelId}>
+        {p.label}
+      </span>
+    )
     return (
       <>
-        <span className="cfg-label" id={labelId}>
-          {p.label}
-        </span>
+        {p.tip ? (
+          <span className="cfg-label-row">
+            {name}
+            {p.tip}
+          </span>
+        ) : (
+          name
+        )}
         <span className="cfg-secret">
           <span className="cfg-saved">
             <Icon name="lock" />
@@ -361,6 +373,7 @@ function Secret(p: ControlProps & { label: string }) {
     <>
       <span className="cfg-secret-head">
         <label htmlFor={p.id}>{p.label}</label>
+        {p.tip}
         <span className="cfg-secret-state" id={stateId}>
           {state}
         </span>
@@ -531,6 +544,7 @@ export function List({ list, editor, errors }: { list: ListSpec; editor: Editor;
             {list.fields.map((f) => (
               <Field key={f.path} spec={f} path={[...path, i, ...f.path.split('.')]} editor={editor} errors={errors} entry={entry} fresh={fresh} />
             ))}
+            {list.entryNote?.when(entry) && <p className="detail cfg-note">{t(list.entryNote.text)}</p>}
           </ListEntry>
         )
       })}

@@ -1,7 +1,7 @@
 // The picker's list (#353): decoding the server's reply, matching a value as
 // YSFGateway does, filtering and the cap.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ageDays, decodeReflectors, filterEntries, findEntry, loadReflectors, MAX_PER_GROUP, resetReflectors, targetKey, type Reflectors } from './reflectors.ts'
+import { ageDays, arrivedReflectors, decodeReflectors, filterEntries, findEntry, loadReflectors, MAX_PER_GROUP, resetReflectors, targetKey, type Reflectors } from './reflectors.ts'
 
 const REPLY = {
   ysf: {
@@ -146,5 +146,18 @@ describe('loadReflectors', () => {
     expect(fetchMock.mock.calls[1]![0]).toBe('/api/v1/hostfiles/ysf-reflectors')
     await loadReflectors(true)
     expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the list that arrived, and when, for a picker drawn later (#571)', async () => {
+    resetReflectors()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(REPLY), { headers: { 'Content-Type': 'application/json' } })))
+    expect(arrivedReflectors()).toBeUndefined()
+    const asked = loadReflectors()
+    // Asked for, not arrived yet.
+    expect(arrivedReflectors()).toBeUndefined()
+    const list = await asked
+    expect(arrivedReflectors()).toEqual({ list, at: expect.any(Number) })
+    resetReflectors()
+    expect(arrivedReflectors()).toBeUndefined()
   })
 })

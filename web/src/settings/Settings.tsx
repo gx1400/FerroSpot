@@ -25,6 +25,7 @@ import ReviewBar from './Review.tsx'
 import { useLoginFocus } from './networkLogin.ts'
 import { discard, editor, forgetDiscarded, isDirty, isWorking, loadEditor, type Editor } from './store.ts'
 import { settingName, unsavedByPage } from './words.ts'
+import { loadReflectors } from './ysf/reflectors.ts'
 import './settings.css'
 
 /** Whether `to` is a settings page (or the list): moving there keeps the
@@ -157,7 +158,6 @@ function Body({ e, spec }: { e: Editor; spec: PageSpec }) {
           <Link to="/settings/modes">{t('settings.mode.openModes')}</Link>
         </p>
       ))}
-      {spec.note && <p className="detail cfg-note">{t(spec.note)}</p>}
       <Elsewhere e={e} spec={spec} />
     </form>
   )
@@ -179,6 +179,13 @@ export default function Settings({ page }: { page?: string }) {
   useEffect(() => {
     void loadEditor(base)
   }, [base])
+  // Network logins asks for the YSF reflector list with the config, not
+  // once its form is drawn: the list's notice is otherwise the page's last
+  // big paint (#571, the low-end phone's LCP budget). A failure is asked
+  // for again by the picker.
+  useEffect(() => {
+    if (page === 'networks') loadReflectors().catch(() => {})
+  }, [page])
   // Leaving the page with unsaved changes asks first (docs/ux.md).
   useEffect(() => {
     if (!dirty) return

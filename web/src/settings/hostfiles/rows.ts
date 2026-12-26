@@ -39,8 +39,8 @@ export const HOSTFILE_ROWS: readonly HostfileRow[] = [
     name: 'system.hostfiles.name.dmrIds',
     file: 'dmr_ids',
     fields: [
-      { path: 'hostfiles.dmr_ids.enabled', label: 'settings.hostfiles.dmrIds', help: 'settings.hostfiles.dmrIdsHelp' },
-      { path: 'hostfiles.dmr_ids.url', label: 'settings.hostfiles.dmrIdsUrl', mono: true },
+      { path: 'hostfiles.dmr_ids.enabled', label: 'settings.hostfiles.dmrIds', help: 'settings.hostfiles.dmrIdsHelp', tip: 'settings.hostfiles.dmrIdsTip' },
+      { path: 'hostfiles.dmr_ids.url', label: 'settings.hostfiles.dmrIdsUrl', mono: true, emptyDefault: true },
     ],
   },
   {
@@ -54,7 +54,7 @@ export const HOSTFILE_ROWS: readonly HostfileRow[] = [
         help: 'settings.hostfiles.talkgroupsHelp',
         tip: 'settings.hostfiles.talkgroupsTip',
       },
-      { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true },
+      { path: 'hostfiles.talkgroups.url', label: 'settings.hostfiles.talkgroupsUrl', mono: true, emptyDefault: true },
     ],
   },
   { id: 'ysf', name: 'system.hostfiles.name.ysfHosts', file: 'ysf_hosts', fields: [] },

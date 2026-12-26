@@ -56,6 +56,26 @@ describe('what a field says under its help', () => {
     expect(meta(undefined, 5)).toEqual({ was: '5 min' })
   })
 
+  it('says the default of an empty box that means it (#571), with nothing to reset', () => {
+    const url: Setting = { kind: 'string', optional: true, secret: false, default: 'https://radioid.net/static/user.csv' }
+    const source: FieldSpec = { path: 'u', label: 'settings.hostfiles.dmrIdsUrl', emptyDefault: true }
+    const of = (value: unknown, s: Setting = url, f: FieldSpec = source) => fieldMeta({ spec: f, setting: s, kind: 'string', value, saved: value, fresh: false })
+    expect(of(undefined)).toEqual({ default: 'https://radioid.net/static/user.csv', empty: true })
+    expect(of('')).toEqual({ default: 'https://radioid.net/static/user.csv', empty: true })
+    // Filled in: as any field, with *Reset to default* while it differs.
+    expect(of('https://mirror.example/user.csv')).toEqual({ default: 'https://radioid.net/static/user.csv' })
+    expect(of('https://radioid.net/static/user.csv')).toEqual({})
+    // A schema without a default to say: nothing.
+    expect(of(undefined, { ...url, default: undefined })).toEqual({})
+    // The default in words where the schema has none (no MQTT topic prefix).
+    const prefix: FieldSpec = { path: 'p', label: 'settings.mqtt.topicPrefix', emptyDefault: 'settings.mqtt.topicPrefixNone' }
+    const none: Setting = { kind: 'string', optional: true, secret: false, default: null }
+    expect(of(undefined, none, prefix)).toEqual({ default: 'no prefix', empty: true })
+    expect(of('ferrospot/N0CALL', none, prefix)).toEqual({ default: 'no prefix' })
+    // Without it, an empty box says nothing (as before).
+    expect(of(undefined, url, { ...source, emptyDefault: undefined })).toEqual({})
+  })
+
   it('says neither for secrets or new entries, and no default where it means nothing', () => {
     expect(meta('x', 'y', { kind: 'secret' })).toEqual({})
     expect(meta(5, undefined, { fresh: true })).toEqual({ default: '10 min' })

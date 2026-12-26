@@ -45,6 +45,30 @@ export function passwordHelp(entry?: Doc): Key {
   }
 }
 
+/** The password's (i) for the network `entry` points at (#571): the rest
+ * of what BrandMeister and TGIF call it; none for other networks. */
+export function passwordTip(entry?: Doc): Key | undefined {
+  switch (networkKind(entry?.address)) {
+    case 'brandmeister':
+      return 'settings.networks.passwordTipBm'
+    case 'tgif':
+      return 'settings.networks.passwordTipTgif'
+    default:
+      return undefined
+  }
+}
+
+/** DMRGateway's rewrite rules, which the page doesn't edit (the per-slot
+ * talkgroup choice, `tg_dyn_rewrite`, it does). */
+const REWRITES = ['tg_rewrite', 'pc_rewrite', 'type_rewrite', 'src_rewrite', 'id_rewrite'] as const
+
+/** Whether a network has rewrite rules the page keeps as they are. */
+export const hasRewrites = (entry: Doc): boolean =>
+  REWRITES.some((k) => {
+    const rules = entry[k]
+    return Array.isArray(rules) && rules.length > 0
+  })
+
 /** Warnings for a network's password: `value` is what the draft holds (the
  * placeholder for a saved one, which can't be read), `entry` its network.
  * A missing password gets none: the server refuses an enabled network
@@ -82,8 +106,9 @@ export function useLoginFocus(e: Editor): void {
       const group = slot === undefined ? null : document.querySelector<HTMLElement>(`${at('tg_dyn_rewrite')} [data-slot="${slot}"]`)
       const field = group ?? document.querySelector<HTMLElement>(at('password'))
       field?.scrollIntoView?.({ block: 'center' })
-      // A radio group takes focus on its checked radio.
-      const target = field?.querySelector<HTMLElement>('input:checked') ?? field?.querySelector<HTMLElement>('input, button')
+      // A radio group takes focus on its checked radio; a password its box
+      // or *Change*, never the (i) beside its label (#571).
+      const target = field?.querySelector<HTMLElement>('input:checked') ?? field?.querySelector<HTMLElement>('input, button:not(.toggletip-button)')
       target?.focus({ preventScroll: true })
     })
     return () => clearTimeout(timer)

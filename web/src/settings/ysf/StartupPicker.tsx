@@ -18,7 +18,7 @@ import { deepEqual, diagnosticText, getIn } from '../model.ts'
 import { pathText } from '../schema.ts'
 import { setLocalError, setValue } from '../store.ts'
 import './picker.css'
-import { ageDays, filterEntries, findEntry, loadReflectors, STALE_DAYS, type Entry, type Reflectors } from './reflectors.ts'
+import { ageDays, arrivedReflectors, filterEntries, findEntry, loadReflectors, STALE_DAYS, type Entry, type Reflectors } from './reflectors.ts'
 
 const PATH = ['ysf', 'startup']
 const HOSTFILES = '/settings/hostfiles'
@@ -27,12 +27,15 @@ type Option = { kind: 'none' } | { kind: 'typed'; value: string } | { kind: 'ent
 
 /** The reflector list, loaded once for the page. */
 function useReflectors(): { list?: Reflectors; now: number; error?: string; retry: () => void } {
-  const [list, setList] = useState<Reflectors>()
+  // A list that has already arrived is drawn at once, not a frame later.
+  const [first] = useState(arrivedReflectors)
+  const [list, setList] = useState<Reflectors | undefined>(first?.list)
   // When it arrived: the list's age is told from then.
-  const [now, setNow] = useState(0)
+  const [now, setNow] = useState(first?.at ?? 0)
   const [error, setError] = useState<string>()
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (attempt === 0 && first) return
     let live = true
     loadReflectors(attempt > 0).then(
       (r) => live && (setList(r), setNow(Date.now()), setError(undefined)),
@@ -41,7 +44,7 @@ function useReflectors(): { list?: Reflectors; now: number; error?: string; retr
     return () => {
       live = false
     }
-  }, [attempt])
+  }, [attempt, first])
   return { list, now, error, retry: () => setAttempt((n) => n + 1) }
 }
 

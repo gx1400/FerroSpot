@@ -61,6 +61,8 @@ for (const scheme of ['light', 'dark'] as const) {
       await expect(credit).toContainText('Reflector data provided by DVRef')
       await expect(credit).toContainText('modified by FerroSpot')
       await expect(credit.getByRole('link', { name: /^DVRef/ })).toHaveAttribute('href', 'https://dvref.com/')
+      // DVRef's terms and the generator are behind the heading's (i) (#571).
+      await credit.getByRole('button', { name: 'About Where the reflector lists come from' }).click()
       await expect(credit.getByRole('link', { name: /^acceptable use policy/ })).toHaveAttribute('href', 'https://dvref.com/aup/')
       await expect(credit.getByRole('link', { name: /^dvHostFileGeneration/ })).toHaveAttribute(
         'href',

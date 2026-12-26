@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App.tsx'
 import { authState, resetAuth } from '../auth/session.ts'
 import { decodeSecurity, saveSecurity } from '../auth/settings.ts'
+import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
 import { clearQueries } from '../query.ts'
 import Security from './Security.tsx'
 
@@ -61,6 +62,29 @@ describe('Security settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText(/^Saved. Anyone who opens the dashboard/)).toBeInTheDocument()
     expect(stored).toBe(true)
+  })
+
+  it('says one line, with the rest behind the (i) (#571, criterion 8)', async () => {
+    render(<Security />)
+    const box = await screen.findByRole('checkbox', { name: 'Show the dashboard without signing in' })
+    expect(box).toHaveAccessibleDescription('Anyone who can reach this hotspot can view the dashboard, Activity and network status.')
+    const about = screen.getByRole('button', { name: 'About Show the dashboard without signing in' })
+    fireEvent.click(about)
+    expect(document.getElementById(about.getAttribute('aria-controls')!)).toHaveTextContent(
+      'On by default. Settings, logs and every change always need a sign-in. In ferrospot.toml this is anonymous_view under [auth].',
+    )
+  })
+
+  it('says the (i) under the line with Help text: Detailed', async () => {
+    displayPref.set({ ...DISPLAY_DEFAULTS, help: 'detailed' })
+    try {
+      render(<Security />)
+      const box = await screen.findByRole('checkbox')
+      expect(screen.queryByRole('button', { name: /^About/ })).toBeNull()
+      expect(box).toHaveAccessibleDescription(/network status\. On by default\. .* anonymous_view under \[auth\]\.$/)
+    } finally {
+      displayPref.set({ ...DISPLAY_DEFAULTS })
+    }
   })
 
   it('says why a save failed', async () => {

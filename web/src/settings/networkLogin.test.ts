@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { t } from '../i18n/index.ts'
 import { linkedNetwork, networkLoginPath } from './loginLink.ts'
 import { PLACEHOLDER } from './model.ts'
-import { BM_PASSWORD_MAX, networkKind, passwordAdvice, passwordHelp } from './networkLogin.ts'
+import { BM_PASSWORD_MAX, hasRewrites, networkKind, passwordAdvice, passwordHelp, passwordTip } from './networkLogin.ts'
 import type { Doc } from './toml.ts'
 
 const BM: Doc = { name: 'BM', address: '3104.master.brandmeister.network', enabled: true }
@@ -29,16 +29,34 @@ describe('password help', () => {
     expect(passwordHelp(TGIF)).toBe('settings.networks.passwordHelpTgif')
     expect(passwordHelp(OTHER)).toBe('settings.networks.passwordHelp')
     expect(passwordHelp(undefined)).toBe('settings.networks.passwordHelp')
-    expect(t('settings.networks.passwordHelpBm')).toMatch(/“Hotspot Security” password from BrandMeister SelfCare.*not your SelfCare login/)
+    expect(t('settings.networks.passwordHelpBm')).toMatch(/Hotspot Security password from BrandMeister SelfCare.*not your SelfCare login/)
+    expect(t('settings.networks.passwordHelpTgif')).toMatch(/not your account password\.$/)
+    expect(t('settings.networks.essidTip')).toMatch(/Two logins with the same ID knock each other off/)
+  })
+
+  it('puts the rest behind the (i), for BrandMeister and TGIF only (#571)', () => {
+    expect(passwordTip(BM)).toBe('settings.networks.passwordTipBm')
+    expect(passwordTip(TGIF)).toBe('settings.networks.passwordTipTgif')
+    expect(passwordTip(OTHER)).toBeUndefined()
+    expect(passwordTip(undefined)).toBeUndefined()
     // What BrandMeister does without Hotspot Security, not what an empty
     // field sends: the hotspot writes no Password= line for one (#455).
-    const accepts =
-      /Without “?Hotspot Security”?, BrandMeister accepts its public default password, which anyone can use with your ID/
-    expect(t('settings.networks.passwordHelpBm')).toMatch(accepts)
-    expect(t('settings.networks.passwordHelpBm')).toMatch(/set your own in SelfCare and enter it here\.$/)
-    expect(t('settings.networks.passwordHelpBm')).not.toMatch(/Leave it empty|logs in with/)
-    expect(t('settings.networks.passwordHelpTgif')).toMatch(/not your account password or the Static TG API token/)
-    expect(t('settings.networks.essidTip')).toMatch(/Two logins with the same ID knock each other off/)
+    const accepts = /Without Hotspot Security, BrandMeister accepts its public default password, which anyone can use with your ID/
+    expect(t('settings.networks.passwordTipBm')).toMatch(accepts)
+    expect(t('settings.networks.passwordTipBm')).toMatch(/^One per DMR ID, and case-sensitive\./)
+    expect(t('settings.networks.passwordTipBm')).toMatch(/set your own in SelfCare and enter it here\.$/)
+    expect(t('settings.networks.passwordTipBm')).not.toMatch(/Leave it empty|logs in with/)
+    expect(t('settings.networks.passwordTipTgif')).toMatch(/isn't the Static TG API token\. One key covers every hotspot on your DMR ID\.$/)
+  })
+})
+
+describe('rewrite rules', () => {
+  it('finds the rules the page keeps, and not the talkgroup choice it edits', () => {
+    expect(hasRewrites({})).toBe(false)
+    expect(hasRewrites({ tg_rewrite: [] })).toBe(false)
+    expect(hasRewrites({ tg_dyn_rewrite: [[2, 1, 4000, 5000, 9, 999_999]] })).toBe(false)
+    for (const k of ['tg_rewrite', 'pc_rewrite', 'type_rewrite', 'src_rewrite']) expect(hasRewrites({ [k]: [[2, 9, 2, 9, 1]] }), k).toBe(true)
+    expect(hasRewrites({ id_rewrite: [[1, 2]] })).toBe(true)
   })
 })
 
