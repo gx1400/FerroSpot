@@ -53,6 +53,7 @@ use crate::feed::{CommandError, Feed, Snapshot};
 mod dmr;
 mod dstar;
 mod m17;
+mod m17_probe;
 pub mod profile;
 mod ysf;
 
