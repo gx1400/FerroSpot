@@ -56,6 +56,7 @@ yet; see [requirements](requirements.md) for status and the
 | POST | `/api/v1/gps/test` | Settings → GPS's connection test: `{"host", "port", "device"}`; connects (3 s per step), reads gpsd's greeting, sends `?WATCH` and waits for the device list and a first `TPV`; answers `{"ok", "error", "message", "release", "devices", "fix"}`. Only gpsd's parsed fields come back, never what another server sent. Signed in, with the CSRF token |
 | GET | `/api/v1/links` | [Link control](#link-control) (#241): each link provider's `mode`, `call_mode`, `capabilities` (`how`: `live`, `restart` or `unavailable` with a `reason`; `actions`; mode-specific `targets`; `parrot`) and link `state`. Open to anonymous viewers while the anonymous view is on, with the same answer (#509, decision 98) except M17's `own` (your own reflectors with their addresses, #740), which is signed in only: a viewer gets `"own": []` |
 | POST | `/api/v1/links/{mode}` | Link or unlink now: `{"action": "link"\|"unlink", "target", "slot", "confirm"}` → `202` with the commands `sent`; the result comes as the stream's `link` event. `409` with `"confirm_required": true` while a call is on air on the mode (send `"confirm": true` to go ahead). Signed in, with the CSRF token; see [Link control](#link-control) |
+| POST | `/api/v1/links/m17/test` | M17 link test (#786): `{"address", "port", "module"}` → `{"result", "ms"?, "listed_as"?}` after one `CONN`/`ACKN`/`DISC` handshake; nothing on the radio or the gateway changes, and the reflector the hotspot is linked to now is never sent to (`linked`). One per 5 s per account (`429`, `too_soon`). Signed in, with the CSRF token; see [Link control](#link-control) |
 | GET | `/api/v1/modem/ports` | The first-run setup's modem step (#127 part A, [modem probe](#hardware-interfaces), decision 93): `{"ports": [{"path", "kind": "uart"\|"usb", "alias_of"?, "configured", "in_use", "reason"?}]}`, the allowlisted character devices in `/dev`. `alias_of`: the device a symlink resolves to; `configured`: the rendered `[Modem] UARTPort`; `in_use`: the busy rule refuses it, and `reason` says why with the probe's refusal code (`in_use`, `assigned`, `modem_port_unknown` or `config_unreadable`). Opens nothing. `500` `failed` if listing fails (#517). Signed in. |
 | POST | `/api/v1/modem/probe` | `{"port": "/dev/ttyACM0"}`, a path the list gives. `200` with `{"port", "outcome", ...}`: `found` (`speed`, `protocol` 1 or 2, `description`), `unknown_protocol` (`speed`, `protocol`, `message`), `no_answer` (`tried`, `message`) or `unavailable` (`reason`: `permission`, `missing`, `not_serial`, `in_use` or `io`; `message`). Refusals `{"code", "error"}`: `400` `unknown_port` or `bad_request`; `409` `in_use` (MMDVM-Host may hold it), `assigned` (the config gives it to the screen or GPS), `modem_port_unknown` (MMDVM-Host may be up, but its rendered port can't be read: every port is refused, #516), `config_unreadable` (`ferrospot.toml` can't be read or isn't TOML: every port is refused) or `busy` (another probe or an apply holds the serial lock); `500` `failed` if the probe's task fails (#517: logged with the route, never answered as an outcome). Signed in, with the CSRF token. |
 | GET, PUT, DELETE | `/api/v1/setup/draft` | The first-run setup's progress (#127 part B, `setup_draft.rs`), so a reload or a restart keeps it: `{"version": 1, "step", "config"}`, where `step` is the step the user is on (1 to 32 of `a-z`, `0-9` and `-`) and `config` the settings so far as a JSON object, checked as JSON only (it may still have mistakes; the setup's last step validates before it applies). Every `writeOnly` setting except the placeholder is taken out before it is stored, so no password is ever kept in it (decision 96). `GET` answers `null` while there is none, or when the file is damaged. `PUT` (JSON, max 64 KiB, CSRF token) answers `204`; `422` with a reason for another `version`, an unknown field, a missing one or a bad `step`, and, naming its path (`config.dmr.networks: must be a list.`), for a shape the secrets can't be taken out of: `dmr`, `mqtt` or a `dmr.networks` entry that isn't an object, `dmr.networks` that isn't a list, or an `options` anywhere that isn't a string (`null` counts as not set); `413` too big, `400`/`415` not JSON. `DELETE` (CSRF token) answers `204`, also when there was none. Any successful apply drops the draft too, whichever client made it (`PUT /api/v1/config`, a link, the GPS or security settings; `apply::apply` calls `setup_draft::forget_after_apply` once the config is applied), so an old draft can't come back as changes when setup opens by itself; a refused or failed apply keeps it. Saves, removals and that removal take one lock, so a save under way when an apply ends is dropped with it; a removal that fails is logged at warn and the apply still succeeds. The setup still sends its own `DELETE` after its apply, which is harmless and drops it at once. Signed in only: never a viewer (`401`) |
@@ -489,6 +490,38 @@ on `127.0.0.1:4242` with the password in `/data/secrets/dstar-remote.pass`
 (the image's build binds it to loopback), and works with an external broker
 too. A poller reads the links every 5 s into `dstar_links` (see
 [dstar.md](dstar.md#link-control)).
+
+**Testing an M17 reflector by address** (#786 part A, `links/m17_probe.rs`).
+`POST /api/v1/links/m17/test` with `{"address": "m17.example.org", "port":
+17000, "module": "C"}` makes the reflector protocol's own handshake (M17
+spec, Part II §3) from a UDP socket of its own, never m17-gateway's: `CONN`
+with the M17 callsign (`[m17] callsign`, else the station's) in base 40 and
+the module, then, after an `ACKN`, `DISC`, so the reflector keeps no client.
+Nothing is transmitted, the running link and m17-gateway are left alone.
+The input is checked first, with the Host files rules (`own_hosts::
+check_address`, port 1 to 65535, module `A` to `Z`): a mistake is `422`
+`{"error", "field"}` and sends nothing. The name is then resolved once, and
+each address held to #741's policy (`ferrospot_config::outbound`,
+`AddressPolicy::admits`): public only, plus private and carrier NAT
+addresses with `[links] allow_local = true`. Loopback, link-local, metadata
+and reserved addresses, and any address of this machine's own (one it can
+bind to), are refused whatever the setting. The datagrams go only to an
+address that passed, IPv4 first, and the whole test takes at most 5 s.
+**The running link is never disturbed:** the reflector m17-gateway is
+linked to (its latest `link` message's, unless it unlinked; before one, the
+configured `[m17] reflector`) is looked up in the same lists, and when its
+address as written, or one it resolves to, and its port are the address
+about to be tested, nothing is sent and the result is `linked`. The
+answer is `200` `{"result"}`, one of `ok` (with the round trip in `ms`),
+`refused` (`NACK`, which carries no reason), `timeout` (no answer, or no
+route), `closed` (ICMP port unreachable, seen as `ECONNREFUSED` on the
+connected socket), `wrong_protocol` (any other answer; a `PING` is skipped),
+`unresolved`, `private` (your own network, with `allow_local` off),
+`never_allowed` or `linked`. A second test within 5 s by the same account is `429`
+`{"result": "too_soon", "retry_after_s"}` with `Retry-After` (the auth
+crate's `Limiter`, in memory). `listed_as` names the reflector of your own
+entries or the downloaded `M17Hosts.txt` at that port and at the address as
+typed or one it resolved to. Each test is logged as `ferrospot::audit`.
 
 #### What each provider sends
 

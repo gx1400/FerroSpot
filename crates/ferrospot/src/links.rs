@@ -53,6 +53,7 @@ use crate::feed::{CommandError, Feed, Snapshot};
 mod dmr;
 mod dstar;
 mod m17;
+pub mod m17_probe;
 pub mod profile;
 mod ysf;
 
@@ -232,6 +233,7 @@ pub fn routes() -> Router<Arc<State>> {
     Router::new()
         .api_route(PATH, get(list))
         .api_route(MODE_PATH, post(change))
+        .api_route(m17_probe::PATH, post(m17_probe::test))
         .layer(axum::extract::DefaultBodyLimit::max(BODY_LIMIT))
 }
 

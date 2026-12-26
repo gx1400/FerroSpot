@@ -26,6 +26,12 @@ fn errors(c: &Config) -> Vec<String> {
     crate::validate(c).iter().map(ToString::to_string).collect()
 }
 
+/// A written config up to `[links]`, whose `allow_local` (#786) is not a
+/// download's.
+fn hostfiles(written: &str) -> &str {
+    written.split("\n[links]").next().unwrap_or_default()
+}
+
 #[test]
 fn a_config_without_the_key_keeps_any_address() {
     // Before #741: a mirror on the LAN, and nothing about addresses.
@@ -36,7 +42,7 @@ fn a_config_without_the_key_keeps_any_address() {
     // Written out again (`GET /api/v1/config`), it still has no key: the
     // only one is the reflector lists', which is never left out.
     let again = crate::secrets::to_toml(&c);
-    let keys: Vec<_> = again.match_indices("allow_local").collect();
+    let keys: Vec<_> = hostfiles(&again).match_indices("allow_local").collect();
     let reflectors = again.find("[hostfiles.reflectors]").unwrap();
     assert!(keys.len() == 1 && keys[0].0 > reflectors, "{again}");
     let c: Config = toml::from_str(&again).unwrap();
@@ -51,7 +57,7 @@ fn a_config_written_from_the_defaults_has_the_key_at_public_only() {
     assert_eq!(c.hostfiles.talkgroups.allow_local, Some(false));
     let written = crate::secrets::to_toml(&c);
     assert_eq!(
-        written.matches("allow_local = false").count(),
+        hostfiles(&written).matches("allow_local = false").count(),
         3,
         "{written}"
     );

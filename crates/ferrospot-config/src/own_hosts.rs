@@ -124,7 +124,7 @@ fn fault(kind: LineKind, message: impl Into<String>, value: Option<&str>) -> Fau
 
 /// Why `s` can't be a reflector's address: it must be an IPv4 or IPv6
 /// address, or a hostname (letters, digits and `-` in dot-separated labels).
-fn check_address(s: &str) -> Result<(), &'static str> {
+pub fn check_address(s: &str) -> Result<(), &'static str> {
     if let Ok(ip) = s.parse::<IpAddr>() {
         return if ip.is_unspecified() {
             Err("the address can't be all zeros")

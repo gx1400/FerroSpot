@@ -18,6 +18,8 @@ use crate::auth::{Auth, LocalAccounts, PasswordParams};
 use crate::feed::coverage_tests::{FakeBroker, Seen, wait_for};
 use crate::feed::{BrokerTarget, Feed};
 
+mod m17_probe;
+
 const PW: &str = "correct horse battery";
 
 const HOSTS: &str = r#"{"reflectors": [
@@ -50,6 +52,11 @@ impl Bed {
     /// A signed-in admin, `config` on disk, the host files in place, and the
     /// feed not connected.
     async fn new(tag: &str, config: &str) -> Self {
+        Self::with(tag, config, |_| {}).await
+    }
+
+    /// [`Self::new`], with `tweak` run on the router's state first.
+    async fn with(tag: &str, config: &str, tweak: impl FnOnce(&mut crate::app::State)) -> Self {
         // Never `BrandMeister`'s real API: a closed local port unless the
         // test serves one.
         let config = &if config.contains("brandmeister_api") {
@@ -72,12 +79,13 @@ impl Bed {
         ))));
         auth.ensure_setup_code();
         let (_tx, rx) = watch::channel(false);
-        let state = crate::app::State::with_shutdown(
+        let mut state = crate::app::State::with_shutdown(
             t.paths.clone(),
             Arc::new(Recorder::default()),
             rx,
             Arc::clone(&auth),
         );
+        tweak(&mut state);
         let feed = Arc::clone(&state.feed);
         let key_reports = state.bm_key.report.subscribe();
         if config.contains("api_key") {

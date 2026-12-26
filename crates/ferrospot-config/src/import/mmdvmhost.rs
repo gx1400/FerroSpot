@@ -26,8 +26,8 @@ use super::reader::{Entry, IniFile};
 use super::report::{Outcome, Report};
 use crate::model::{
     Aprs, AuthSettings, BandCheck, BeaconMode, Config, CwId, DEFAULT_CW_ID_INTERVAL_MIN, Display,
-    Dmr, Dstar, Gps, Hostfiles, M17, Metrics, Modem, Mqtt, OffsetMode, Rf, Station, Updates, Web,
-    Ysf,
+    Dmr, Dstar, Gps, Hostfiles, Links, M17, Metrics, Modem, Mqtt, OffsetMode, Rf, Station, Updates,
+    Web, Ysf,
 };
 
 /// The file's name in both backups.
@@ -167,6 +167,7 @@ pub fn map(file: &IniFile, report: &mut Report) -> Result<Draft, Refused> {
         gps: Gps::default(),
         metrics: Metrics::default(),
         aprs: Aprs::default(),
+        links: Links::default(),
     };
     let dmr = &mut config.dmr;
     dmr.enabled = m.take("DMR", &["Enable"], "dmr.enabled", flag);

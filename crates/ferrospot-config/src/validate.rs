@@ -1325,6 +1325,7 @@ mod tests {
             gps: crate::model::Gps::default(),
             metrics: crate::model::Metrics::default(),
             aprs: crate::model::Aprs::default(),
+            links: crate::model::Links::default(),
         }
     }
 

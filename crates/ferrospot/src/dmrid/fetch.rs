@@ -96,7 +96,7 @@ pub enum AddressPolicy {
 
 impl AddressPolicy {
     /// Whether a request may go to an address that is `class`.
-    fn admits(self, class: NonPublic) -> bool {
+    pub(crate) fn admits(self, class: NonPublic) -> bool {
         match self {
             Self::Any => true,
             Self::PublicOnly => false,

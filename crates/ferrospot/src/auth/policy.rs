@@ -125,6 +125,9 @@ pub const ROUTES: &[Rule] = &[
     // anonymous view, whatever `anonymous_view` says.
     rule("GET", "/api/v1/links", Access::Viewer),
     rule("POST", "/api/v1/links/{mode}", Access::SignedIn),
+    // The M17 link test (#786): one short handshake with an address the
+    // caller names, so like a link change.
+    rule("POST", "/api/v1/links/m17/test", Access::SignedIn),
     // The first-run setup's modem probe (#127, decision 93): which serial
     // ports exist, and what answers on one. Opens hardware, so never the
     // anonymous view or `Viewer`; with #183's scopes both need
