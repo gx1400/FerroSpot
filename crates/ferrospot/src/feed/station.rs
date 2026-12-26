@@ -204,6 +204,10 @@ pub struct DmrSettings {
     pub slots: Vec<u8>,
     /// The networks `DMRGateway` logs in to, in routing order.
     pub networks: Vec<DmrMaster>,
+    /// Whether `groups.txt` names these networks' talkgroups (#245,
+    /// `feed/names.rs` `applies`).
+    #[serde(skip)]
+    pub tg_names: bool,
     /// Where an RF private call to the parrot goes, per slot (#446,
     /// [`crate::links::parrot_routes`]): the web says so when nothing comes
     /// back from that network. Empty when no slot's route is known.
@@ -264,6 +268,7 @@ impl StationSettings {
                     id: Some(n.login_id(dmr_id)).filter(|&id| id != dmr_id),
                 })
                 .collect(),
+            tg_names: super::names::applies(config),
             parrot: crate::links::parrot_routes(config)
                 .into_iter()
                 .map(|(slot, network)| ParrotRoute {
@@ -733,6 +738,7 @@ mod tests {
                         port: 62031,
                         id: Some(313_713_601),
                     }],
+                    tg_names: true,
                     parrot: Vec::new(),
                 }),
                 dstar: None,
@@ -1381,6 +1387,7 @@ enabled = false
                             id: Some(u32::MAX),
                         })
                         .collect(),
+                    tg_names: true,
                     parrot: [1, 2]
                         .map(|slot| ParrotRoute {
                             slot,

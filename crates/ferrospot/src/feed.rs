@@ -23,6 +23,7 @@ use crate::dmrid::{Caller, Lookup};
 mod caller_tests;
 pub mod dstar_header;
 mod m17;
+pub mod names;
 pub mod position;
 mod station;
 pub(crate) mod tls;
@@ -30,6 +31,7 @@ pub(crate) mod tls;
 pub(crate) mod tls_tests;
 
 pub use m17::M17GatewayLink;
+pub use names::{HostNames, TargetNames};
 pub use position::Position;
 pub use station::{
     ModeState, ModemInfo, NetworkLink, Radio, StationConfig, StationSettings, YsfGatewayLink,
@@ -93,6 +95,9 @@ pub struct Call {
     /// Talkgroup (`TG 91`), private call target, or for YSF the linked
     /// reflector (network calls) or the DG-ID (`DG-ID 0`).
     pub to: String,
+    /// The talkgroup's name (#245, `feed/names.rs`); absent when unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to_name: Option<String>,
     pub started: String,
     /// `None` while the call is active.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -221,6 +226,10 @@ pub struct Snapshot {
     /// `DynTG`, only on a slot with a `TGDynRewrite` rule).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub dmr_selected_tg: BTreeMap<u8, u32>,
+    /// DMR slot → the name of the talkgroup selected there (#245), for the
+    /// slots whose talkgroup the host file names.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub dmr_selected_tg_names: BTreeMap<u8, String>,
     /// Frequencies and duplex, from the applied config.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub radio: Option<Radio>,
@@ -315,22 +324,42 @@ fn f64_of(v: &Value, key: &str) -> Option<f64> {
     v.get(key).and_then(Value::as_f64)
 }
 
+/// What names the IDs in a message: the DMR ID database for callers, the
+/// host files for talkgroups (`feed/names.rs`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sources<'a> {
+    pub ids: Option<&'a dyn Lookup>,
+    pub names: Option<&'a dyn TargetNames>,
+}
+
 impl Snapshot {
     /// Fold one `<service>/json` message into the snapshot. Returns whether
     /// anything changed.
     #[cfg(test)]
     pub fn apply(&mut self, service: &str, payload: &[u8], now: &str) -> bool {
-        self.apply_with(service, payload, now, None)
+        self.apply_with(service, payload, now, Sources::default())
     }
 
-    /// [`Snapshot::apply`], naming callers from the DMR ID database `ids`.
+    /// The name of talkgroup `tg`, where the list fits the networks in use
+    /// ([`names::applies`]).
+    fn talkgroup_name(&self, names: Option<&dyn TargetNames>, tg: u64) -> Option<String> {
+        let dmr = self.station.as_ref()?.dmr.as_ref()?;
+        if !dmr.tg_names {
+            return None;
+        }
+        names?.talkgroup(u32::try_from(tg).ok()?)
+    }
+
+    /// [`Snapshot::apply`], naming callers and talkgroups from
+    /// `src`.
     pub fn apply_with(
         &mut self,
         service: &str,
         payload: &[u8],
         now: &str,
-        ids: Option<&dyn Lookup>,
+        src: Sources<'_>,
     ) -> bool {
+        let ids = src.ids;
         if !KNOWN_SERVICES.contains(&service) {
             return false;
         }
@@ -373,7 +402,7 @@ impl Snapshot {
                     }
                 }
                 "DMR" if service == "mmdvm-host" => {
-                    if self.dmr(body, &ts, ids) {
+                    if self.dmr(body, &ts, src) {
                         changed = true;
                     }
                 }
@@ -480,7 +509,7 @@ impl Snapshot {
         true
     }
 
-    fn dmr(&mut self, body: &Value, ts: &str, ids: Option<&dyn Lookup>) -> bool {
+    fn dmr(&mut self, body: &Value, ts: &str, sources: Sources<'_>) -> bool {
         let slot = body
             .get("slot")
             .and_then(Value::as_u64)
@@ -497,6 +526,9 @@ impl Snapshot {
                     .and_then(Value::as_u64)
                     .unwrap_or_default();
                 let group = raw_str_of(body, "group") == Some("yes");
+                let to_name = group
+                    .then(|| self.talkgroup_name(sources.names, dst))
+                    .flatten();
                 self.start(
                     Call {
                         mode: "DMR".into(),
@@ -513,6 +545,7 @@ impl Snapshot {
                         } else {
                             dst.to_string()
                         },
+                        to_name,
                         started: ts.to_owned(),
                         duration_s: None,
                         ber_pct: None,
@@ -522,7 +555,7 @@ impl Snapshot {
                         late_entry: action == "late_entry",
                         position: None,
                     },
-                    ids,
+                    sources.ids,
                 );
                 true
             }
@@ -558,6 +591,7 @@ impl Snapshot {
                         location: None,
                         lookup: None,
                         to: reflector.unwrap_or_else(|| format!("DG-ID {dgid}")),
+                        to_name: None,
                         started: ts.to_owned(),
                         duration_s: None,
                         ber_pct: None,
@@ -613,6 +647,7 @@ impl Snapshot {
                         location: None,
                         lookup: None,
                         to,
+                        to_name: None,
                         started: ts.to_owned(),
                         duration_s: None,
                         ber_pct: None,
@@ -640,6 +675,8 @@ pub struct Feed {
     changes: broadcast::Sender<()>,
     /// The DMR ID database, once one is loaded (`dmrid.rs`).
     callers: RwLock<Option<Arc<dyn Lookup>>>,
+    /// Talkgroup names from the host files (`feed/names.rs`).
+    names: RwLock<Option<Arc<dyn TargetNames>>>,
     hub: crate::stream::Hub,
     /// When each mode last had a call on air (#179).
     activity: Mutex<crate::apply::idle::Activity>,
@@ -675,6 +712,7 @@ impl Default for Feed {
             snapshot: Mutex::new(Snapshot::default()),
             changes: broadcast::channel(64).0,
             callers: RwLock::new(None),
+            names: RwLock::new(None),
             hub: crate::stream::Hub::default(),
             activity: Mutex::default(),
             waits: crate::apply::idle::Waits::default(),
@@ -806,6 +844,18 @@ impl Feed {
         self.callers.read().ok().and_then(|ids| ids.clone())
     }
 
+    /// Name talkgroups from `names` from now on (#245):
+    /// calls that start and links that change after this.
+    pub fn set_names(&self, names: Option<Arc<dyn TargetNames>>) {
+        if let Ok(mut slot) = self.names.write() {
+            *slot = names;
+        } // coverage: ignore the else side needs a poisoned lock, and nothing panics while holding it
+    }
+
+    fn names(&self) -> Option<Arc<dyn TargetNames>> {
+        self.names.read().ok().and_then(|names| names.clone())
+    }
+
     pub fn hub(&self) -> &crate::stream::Hub {
         &self.hub
     }
@@ -889,13 +939,22 @@ impl Feed {
     /// cleared), so the `link` event shows it (#241). `DMRGateway` doesn't
     /// report its dynamic talkgroup itself.
     pub fn set_dmr_selected(&self, slot: u8, tg: Option<u32>) {
+        let names = self.names();
         self.update(|s| {
-            let before = s.dmr_selected_tg.get(&slot).copied();
+            let name = tg.and_then(|tg| s.talkgroup_name(names.as_deref(), tg.into()));
+            let before = (
+                s.dmr_selected_tg.get(&slot).copied(),
+                s.dmr_selected_tg_names.get(&slot).cloned(),
+            );
             match tg {
                 Some(tg) => s.dmr_selected_tg.insert(slot, tg),
                 None => s.dmr_selected_tg.remove(&slot),
             };
-            before != tg
+            match &name {
+                Some(name) => s.dmr_selected_tg_names.insert(slot, name.clone()),
+                None => s.dmr_selected_tg_names.remove(&slot),
+            };
+            before != (tg, name)
         });
     }
 
@@ -926,7 +985,14 @@ impl Feed {
     pub(crate) fn apply(&self, service: &str, payload: &[u8], now: &str) {
         crate::metrics::global().feed_message(service);
         let ids = self.callers();
-        self.update(|s| s.apply_with(service, payload, now, ids.as_deref()));
+        let names = self.names();
+        self.update(|s| {
+            let src = Sources {
+                ids: ids.as_deref(),
+                names: names.as_deref(),
+            };
+            s.apply_with(service, payload, now, src)
+        });
         if service != "mmdvm-host" {
             return;
         }

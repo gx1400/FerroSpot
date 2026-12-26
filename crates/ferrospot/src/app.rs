@@ -160,6 +160,9 @@ impl State {
         let bm_key = crate::bm_api::KeyCheck::new(apply::bm_key_settings(&paths));
         let feed = Arc::new(Feed::default());
         let gps = Arc::new(crate::gps::Tracker::new(Arc::clone(&feed)));
+        feed.set_names(Some(Arc::new(crate::feed::HostNames::new(
+            &paths.hostfiles_dir,
+        ))));
         feed.set_config(apply::station_config(&paths).as_ref());
         feed.set_host(crate::feed::host_name());
         feed.set_radio_id(&crate::radio::load(&paths.radio_id));
