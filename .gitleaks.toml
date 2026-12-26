@@ -1,0 +1,11 @@
+# Secret scan settings (CI's gitleaks job and the local gate read this file).
+# The default rules, plus FerroSpot's own API keys (#183, docs/auth.md).
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "ferrospot-api-key"
+description = "FerroSpot API key (fsp_<keyid>_<secret>)"
+regex = '''\bfsp_[0-9a-f]{8}_[A-Za-z0-9_-]{43}(?:[^A-Za-z0-9_-]|$)'''
+keywords = ["fsp_"]
