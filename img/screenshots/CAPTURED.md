@@ -171,7 +171,8 @@ N0CALL on RF), `simple-active-mobile-light` (390×844, the same call),
 `simple-network-1920x1080-dark` (12:03:24Z, K0DEMO from the network) and
 `simple-idle-800x480-light` (12:02:45Z, nobody on air). axe (WCAG 2.x A/AA
 plus best practice) found nothing on any of them, nor at 480×800, 320×740,
-1024×600 and 2560×1080.
+1024×600 and 2560×1080. Retaken the same way once the top strip (station,
+clock, connection pill) was added.
 
 Taken for #130 part 2 (the phone tab bar's marker and the pressed states,
 fs-ux's UI criteria lines 32 to 38) on 2026-12-23 from `vite build --mode demo`

@@ -1,7 +1,7 @@
-/* The simple view's page (#36, docs/ux.md "Simple view"): the hero (now.css)
- * and Recent, and nothing else. No cards: hairline dividers only. Landscape:
- * the hero beside Recent, about 60 / 40. Portrait: stacked. The page is the
- * container the --kiosk-* tokens scale with. */
+/* The simple view's page (#36, docs/ux.md "Simple view"): a top strip, the
+ * hero (now.css) and Recent, and nothing else. No cards: hairline dividers
+ * only. Landscape: the hero beside Recent, about 60 / 40. Portrait:
+ * stacked. The page is the container the --kiosk-* tokens scale with. */
 
 .simple {
   container-type: inline-size;
@@ -10,7 +10,7 @@
   width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   gap: var(--kiosk-space) var(--kiosk-space-lg);
   padding: var(--kiosk-space);
 }
@@ -22,6 +22,54 @@
 /* Nothing in Recent (or nothing heard yet): the hero has the whole width. */
 .simple > .simple-now:last-child {
   grid-column: 1 / -1;
+}
+
+/* --- Top strip: station, clock, connection ------------------------------ */
+
+.simple-strip {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--kiosk-space);
+  padding-block-end: var(--kiosk-space-sm);
+  border-block-end: 1px solid var(--border);
+  font-size: var(--kiosk-sm);
+  line-height: var(--leading-snug);
+  color: var(--muted);
+}
+
+.simple-station {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: var(--weight-strong);
+  color: var(--fg);
+}
+
+.simple-clock,
+.simple-row-age {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The status bar's pill is sized in rem: here it follows the strip's type. */
+.simple-strip .pill {
+  height: auto;
+  gap: var(--kiosk-space-sm);
+  padding: var(--space-0-5) var(--kiosk-space-sm);
+  font-size: var(--kiosk-xs);
+}
+
+.simple-strip .beat-dot {
+  width: 0.55em;
+  height: 0.55em;
+}
+
+.simple-strip .badge-icon {
+  width: 1em;
+  height: 1em;
 }
 
 /* --- Recent --------------------------------------------------------------- */
@@ -89,10 +137,6 @@
   line-height: var(--leading-snug);
 }
 
-.simple-row-age {
-  font-variant-numeric: tabular-nums;
-}
-
 .simple-row-age,
 .simple-row-meta {
   font-size: var(--kiosk-xs);
@@ -123,7 +167,7 @@
 @media (max-aspect-ratio: 99/100) {
   .simple {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
   }
 
   .simple > .simple-now {

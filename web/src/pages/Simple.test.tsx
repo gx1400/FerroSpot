@@ -1,4 +1,4 @@
-// `/simple` (#36): the hero's states, Recent, and the kiosk
+// `/simple` (#36): the hero's states, Recent, the top strip, and the kiosk
 // rules: nothing focusable, and call announcements only from the app's
 // CallAnnouncer.
 import { act, render, screen, within } from '@testing-library/react'
@@ -115,13 +115,28 @@ describe('simple view: Recent', () => {
   })
 })
 
-describe('simple view: kiosk rules', () => {
-  it("leads the hidden heading with the hotspot's name", () => {
+describe('simple view: strip and kiosk rules', () => {
+  it("names the hotspot in the strip and the hidden heading, with the clock in the display settings' style", () => {
     render(<Simple />)
     const snapshot: Snapshot = { connected: true, services: {}, last_heard: [], host: 'ferro-pi4' }
     FakeEventSource.last!.emit('snapshot', { status: snapshot })
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('ferro-pi4: simple view')
     expect(screen.getByRole('heading', { level: 1 })).toHaveClass('visually-hidden')
+    expect(document.querySelector('.simple-station')).toHaveTextContent('ferro-pi4')
+    act(() => displayPref.set({ ...DISPLAY_DEFAULTS, zone: 'utc' }))
+    expect(document.querySelector('.simple-clock')).toHaveTextContent('10:00:00')
+    act(() => displayPref.set({ ...DISPLAY_DEFAULTS, zone: 'utc', clock: '12h' }))
+    expect(document.querySelector('.simple-clock')).toHaveTextContent(/^10:00:00\sAM$/)
+  })
+
+  it('shows the connection in the status bar\'s words, as a pill that is not a button', () => {
+    render(<Simple />)
+    const pill = () => screen.getByTestId('live-badge')
+    expect(pill()).toHaveTextContent('Connecting')
+    FakeEventSource.last!.emit('open')
+    sendCalls([])
+    expect(pill()).toHaveTextContent('Live')
+    expect(pill().closest('button')).toBeNull()
   })
 
   it('has nothing to focus or tap, and no live region of its own', () => {

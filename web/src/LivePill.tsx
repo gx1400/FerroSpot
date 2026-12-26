@@ -4,13 +4,31 @@
 import { useCallback, useState } from 'react'
 import { retryNow, useConnectionLost, useLink, useStatusFeed } from './connection.ts'
 import { clock } from './format.ts'
-import { liveAnnouncement, liveLabel, liveState, liveStatus, skewText, agoText } from './live.ts'
+import { liveAnnouncement, liveLabel, liveState, liveStatus, skewText, agoText, type LiveState } from './live.ts'
 import Sheet from './Sheet.tsx'
+import type { Status } from './status.ts'
 import { useNow } from './ticker.ts'
 import StatusChip from './tiles/StatusChip.tsx'
 import ToneIcon from './ToneIcon.tsx'
 
 const iso = (ms: number) => new Date(ms).toISOString()
+
+/** The pill itself: the state in words, with the heartbeat dot while live.
+ * The status bar wraps it in the button that opens the sheet; the simple
+ * view (#36) shows it alone, where nothing may be tappable. */
+export function LiveBadge({ state, status, beats }: { state: LiveState; status: Status; beats: number }) {
+  return (
+    <span className="pill live-pill" data-tone={status.tone} data-state={state} data-testid="live-badge">
+      {state === 'live' ? (
+        // Remounted on each heartbeat (`key`): its CSS pulse plays once.
+        <span key={beats} className="beat-dot" data-beat={beats > 0 || undefined} aria-hidden="true" />
+      ) : (
+        <ToneIcon tone={status.tone} />
+      )}
+      <span className="pill-text">{status.text}</span>
+    </span>
+  )
+}
 
 export default function LivePill() {
   const feed = useStatusFeed()
@@ -39,20 +57,7 @@ export default function LivePill() {
         aria-label={liveLabel(state, sinceEvent)}
         data-testid="sb-live"
       >
-        <span className="pill live-pill" data-tone={status.tone} data-state={state}>
-          {state === 'live' ? (
-            // Remounted on each heartbeat (`key`): its CSS pulse plays once.
-            <span
-              key={link.beats}
-              className="beat-dot"
-              data-beat={link.beats > 0 || undefined}
-              aria-hidden="true"
-            />
-          ) : (
-            <ToneIcon tone={status.tone} />
-          )}
-          <span className="pill-text">{status.text}</span>
-        </span>
+        <LiveBadge state={state} status={status} beats={link.beats} />
       </button>
       <span className="visually-hidden" role="status" data-testid="live-announcement">
         {shown.announcement}
