@@ -828,6 +828,27 @@ exits, and the run script removes a leftover file before it starts.
 MMDVM-Host, and with it local RF and DMR, doesn't depend on `ysfgateway`
 and never waits.
 
+Back-off for a program that keeps exiting (#742). Without a `finish` script
+s6 starts a service's `run` again a second after it exits, so a program that
+exits at start on a config error (m17-gateway with a reflector its host
+files don't list: 409 restarts in 15 min on a test rig, each one setting up
+the SX1255 again) loops for ever. The radio services (`mmdvm-host`,
+`dmrgateway`, `ysfgateway`, `dstargateway`, `mmdvm-display`,
+`m17-gateway`) have a one-line `finish` that execs the shared
+`backoff-finish`. After an exit s6 didn't ask for (any exit status, or a
+signal other than TERM, KILL, INT or HUP) it logs one line and writes
+`<exits in a row> <delay s> <next try, Unix s>` to `backoff` in the service
+directory: 2 s, doubling up to 5 min, starting from 2 s again once the
+program ran a minute. `run-when-configured` runs every program through
+`backoff-wait`, which sleeps until the next try (in the background, so a
+TERM ends it at once) and then execs it. A stop or restart from s6 (an
+apply, the System page's Restart, the container stopping) is a TERM:
+`backoff-finish` removes the file, so the next start is immediate.
+m17-gateway's run script also checks the reflector before it starts
+(part A): while it waits, `reflector-wait` in the service directory names
+the reflector, and `backoff-finish` removes a leftover one. `ferrospot`
+keeps its own `finish` (exit 78 keeps it down).
+
 Passphrases inside `options` (#134, NFR-4). DMRGateway doesn't parse a
 network's `Options`: it sends the string as it is to the network at login, so
 the format is the network's: `;`-separated `KEY=VALUE` items. Some items carry

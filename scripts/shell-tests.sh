@@ -362,16 +362,26 @@ expect "not the wrapper" lacks "$out" "wrapper"
 expect "idles with sleep infinity" has "$out" "sleep-stub infinity"
 expect "does not start the program" lacks "$out" "prog-stub"
 
-begin "run-when-configured: starts with the INI"
+begin "run-when-configured: starts with the INI, through backoff-wait"
 s=$(sandbox "$root/rootfs/usr/local/lib/ferrospot/run-when-configured")
+cp "$root/rootfs/usr/local/lib/ferrospot/backoff-wait" "$sb/lib/"
 stub sleep 'echo "sleep-stub $*"'
 stub Prog 'echo "prog-stub $*"'
-mkdir -p "$sb/data/rendered"
+mkdir -p "$sb/data/rendered" "$sb/svc"
 : >"$sb/data/rendered/Prog.ini"
-run "$s" "$sb/data/rendered/Prog.ini" Prog --flag
+rc=0
+(cd "$sb/svc" && PATH="$sb/bin:$PATH" FSP_LIB_DIR="$sb/lib" "$s" "$sb/data/rendered/Prog.ini" Prog --flag) >"$out" 2>&1 || rc=$?
 expect "exits 0" status_is 0
 expect "passes args then the INI" has "$out" "prog-stub --flag $sb/data/rendered/Prog.ini"
 expect "does not sleep" lacks "$out" "sleep-stub"
+# A back-off recorded by backoff-finish is waited out first (#742).
+stub date 'echo 1000'
+echo "3 8 1006" >"$sb/svc/backoff"
+rc=0
+(cd "$sb/svc" && PATH="$sb/bin:$PATH" FSP_LIB_DIR="$sb/lib" "$s" "$sb/data/rendered/Prog.ini" Prog) >"$out" 2>&1 || rc=$?
+expect "waits the back-off out" has "$out" "Prog: stopped 3 times in a row; trying again in 6 s"
+expect "sleeps the rest" has "$out" "sleep-stub 6"
+expect "then starts it" has "$out" "prog-stub $sb/data/rendered/Prog.ini"
 
 begin "dstargateway-log: after render-config, which needs /run/ferrospot empty (#634)"
 d6="$root/rootfs/etc/s6-overlay/s6-rc.d/dstargateway-log"
@@ -508,7 +518,12 @@ m17_linked() {
 	fi
 	printf '# M17-SEC 192.0.2.9 17000\nM17-TWO 192.0.2.8\nM17-M17 192.0.2.10 17000\n' >"$sb/hosts"
 }
-m17_go() { run env -u FSP_RENDERED_DIR FSP_DEV_DIR="$sb/dev" "$s"; }
+# In the service directory, where the run script keeps reflector-wait.
+m17_go() {
+	mkdir -p "$sb/svc"
+	rc=0
+	(cd "$sb/svc" && PATH="$sb/bin:$PATH" env -u FSP_RENDERED_DIR FSP_DEV_DIR="$sb/dev" "$s") >"$out" 2>&1 </dev/null || rc=$?
+}
 
 begin "m17-gateway run script: a listed reflector starts"
 s=$(m17_run)
@@ -523,12 +538,17 @@ begin "m17-gateway run script: an unlisted reflector waits, not restarts"
 s=$(m17_run)
 m17_linked M17-SEC
 # The third look finds it, as after a list refresh.
-stub sleep 'echo "sleep-stub $*"
+stub sleep 'echo "sleep-stub $* marker=$(cat reflector-wait)"
 n=$(dirname "$0")/naps
 echo x >>"$n"
 [ "$(wc -l <"$n")" -lt 2 ] || echo "M17-SEC 192.0.2.9 17000" >>"$(dirname "$0")/../hosts"'
+# A stale marker from an earlier wait is replaced.
+mkdir -p "$sb/svc"
+echo M17-OLD >"$sb/svc/reflector-wait"
 m17_go
 expect "exits 0" status_is 0
+expect "names the reflector while it waits" count_is "$out" "marker=M17-SEC$" 2
+expect "clears it before starting" [ ! -e "$sb/svc/reflector-wait" ]
 expect "says why once" count_is "$out" "reflector M17-SEC isn't in the M17 reflector list $sb/hosts, so M17 stays off" 1
 expect "a comment or a short line doesn't list it" [ "$(wc -l <"$sb/bin/naps")" -eq 2 ]
 expect "looks every minute" count_is "$out" "sleep-stub 60" 2
@@ -658,6 +678,120 @@ expect "exits 0" status_is 0
 expect "chains wait-for-dns with the state file" has "$out" \
 	"rwc-stub $sb/run/rendered/YSFGateway.ini $sb/lib/wait-for-dns $sb/svc/dns-wait YSFGateway"
 expect "removes the stale state file" [ ! -e "$sb/svc/dns-wait" ]
+
+# --- backoff-finish and backoff-wait (#742) -------------------------------
+
+# finish <exit code> <signal>: run backoff-finish in $sb/svc at Unix time
+# $sb/bin/now.
+finish() {
+	rc=0
+	(cd "$sb/svc" && PATH="$sb/bin:$PATH" "$root/rootfs/usr/local/lib/ferrospot/backoff-finish" "$@") >"$out" 2>&1 || rc=$?
+}
+at() {
+	echo "$1" >"$sb/bin/now"
+}
+backoff_is() { [ "$(cat "$sb/svc/backoff")" = "$1" ]; }
+backoff_sb() {
+	mkdir -p "$sb/svc"
+	stub date 'cat "$(dirname "$0")/now"'
+	at 1000
+}
+
+begin "backoff-finish: a program that keeps exiting backs off, doubling to 5 min"
+backoff_sb
+finish 1 0
+expect "exits 0" status_is 0
+expect "first wait 2 s" backoff_is "1 2 1002"
+expect "says it" has "$out" "svc: stopped (exit status 1); starting again in 2 s"
+# Each exit comes a moment after the last wait ended, as m17-gateway's
+# "reflector not found" does.
+t=1002
+for want in "2 4" "3 8" "4 16" "5 32" "6 64" "7 128" "8 256" "9 300" "10 300"; do
+	t=$((t + 1))
+	at "$t"
+	finish 1 0
+	d=${want#* }
+	expect "then ${want% *} exits: $d s" backoff_is "$want $((t + d))"
+	t=$((t + d))
+done
+expect "one line per exit" count_is "$out" "starting again" 1
+
+begin "backoff-finish: a crash by signal backs off too"
+backoff_sb
+finish 256 11
+expect "records it" backoff_is "1 2 1002"
+expect "names the signal" has "$out" "killed by signal 11"
+
+begin "backoff-finish: a minute of running starts from 2 s again"
+backoff_sb
+echo "6 64 1000" >"$sb/svc/backoff"
+at 1059
+finish 1 0
+expect "59 s isn't enough" backoff_is "7 128 1187"
+echo "6 64 1000" >"$sb/svc/backoff"
+at 1060
+finish 1 0
+expect "60 s resets it" backoff_is "1 2 1062"
+
+begin "backoff-finish: a stop or restart from s6 clears it"
+for how in "256 15" "256 9" "143 0" "130 0" "129 0"; do
+	backoff_sb
+	echo "6 64 1000" >"$sb/svc/backoff"
+	echo M17-SEC >"$sb/svc/reflector-wait"
+	# shellcheck disable=SC2086 # two words on purpose
+	finish $how
+	expect "$how: exits 0" status_is 0
+	expect "$how: no back-off" [ ! -e "$sb/svc/backoff" ]
+	expect "$how: no reflector wait" [ ! -e "$sb/svc/reflector-wait" ]
+	expect "$how: says nothing" [ ! -s "$out" ]
+done
+
+begin "backoff-finish: a damaged state file starts afresh"
+backoff_sb
+echo "x 64 y" >"$sb/svc/backoff"
+finish 1 0
+expect "first wait again" backoff_is "1 2 1002"
+
+begin "backoff-wait: nothing recorded starts at once"
+mkdir -p "$sb/svc"
+stub sleep 'echo "sleep-stub $*"'
+stub Prog 'echo "prog-stub $*"'
+bw() {
+	rc=0
+	(cd "$sb/svc" && PATH="$sb/bin:$PATH" "$root/rootfs/usr/local/lib/ferrospot/backoff-wait" Prog Prog -x) >"$out" 2>&1 || rc=$?
+}
+bw
+expect "starts it" has "$out" "prog-stub -x"
+expect "does not sleep" lacks "$out" "sleep-stub"
+stub date 'echo 2000'
+echo "4 16 1990" >"$sb/svc/backoff"
+bw
+expect "a back-off that's over starts at once" lacks "$out" "sleep-stub"
+echo "9 300 999999" >"$sb/svc/backoff"
+bw
+expect "never waits more than 5 min" has "$out" "sleep-stub 300"
+echo "9 300 x" >"$sb/svc/backoff"
+bw
+expect "a damaged file doesn't wait" lacks "$out" "sleep-stub"
+
+begin "backoff-wait: a stop from s6 ends the wait"
+mkdir -p "$sb/svc"
+stub date 'echo 1000'
+stub sleep 'kill -TERM "$PPID"
+exec /bin/sleep 5'
+stub Prog 'echo "prog-stub $*"'
+echo "5 32 1032" >"$sb/svc/backoff"
+rc=0
+(cd "$sb/svc" && PATH="$sb/bin:$PATH" "$root/rootfs/usr/local/lib/ferrospot/backoff-wait" Prog Prog) >"$out" 2>&1 || rc=$?
+expect "exits 143" status_is 143
+expect "does not start the program" lacks "$out" "prog-stub"
+
+begin "finish scripts: every radio service backs off"
+for svc in dmrgateway dstargateway ysfgateway mmdvm-host mmdvm-display m17-gateway; do
+	f="$root/rootfs/etc/s6-overlay/s6-rc.d/$svc/finish"
+	expect "$svc has a finish script" [ -x "$f" ]
+	expect "$svc uses backoff-finish" has "$f" 'exec /usr/local/lib/ferrospot/backoff-finish "$@"'
+done
 
 # --- mosquitto run script -----------------------------------------------
 

@@ -44,11 +44,17 @@ if [ -f "$ini" ]; then
 		done
 		return 1
 	}
+	# While it waits, ./reflector-wait (in the service directory) names the
+	# reflector, so the dashboard shows "Waiting for a reflector"
+	# (supervise.rs); backoff-finish removes it if the wait is stopped.
+	rm -f -- reflector-wait
 	if [ -n "$reflector" ] && ! listed; then
 		echo "m17-gateway: reflector $reflector isn't in the M17 reflector list $(ini_key Reflector HostFile), so M17 stays off: choose a reflector from the list (checking the list again every minute)" >&2
+		printf '%s\n' "$reflector" >reflector-wait
 		until listed; do
 			sleep 60 || exit 1
 		done
+		rm -f -- reflector-wait
 		echo "m17-gateway: reflector $reflector is in the list now; starting" >&2
 	fi
 fi

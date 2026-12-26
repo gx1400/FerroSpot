@@ -39,7 +39,7 @@ stubs() {
 
 run() {
 	rc=0
-	PATH="$work/bin:$PATH" sh "$script" "$@" >"$work/out" 2>&1 </dev/null || rc=$?
+	(cd "$work" && PATH="$work/bin:$PATH" FSP_LIB_DIR="$root/rootfs/usr/local/lib/ferrospot" sh "$script" "$@") >"$work/out" 2>&1 </dev/null || rc=$?
 }
 
 ini() {
