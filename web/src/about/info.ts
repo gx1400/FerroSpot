@@ -14,9 +14,23 @@ export function imageName(build: Build): string | undefined {
 
 export const shortCommit = (sha: string) => sha.slice(0, 7)
 
+/** The version first, without its build metadata (the commit follows in
+ * brackets), then the short commit (#420, decision 86):
+ * `0.1.0-dev.42+gfbe8c29` → "0.1.0-dev.42 (fbe8c29)"; the version alone
+ * when the build didn't say its commit. */
+export function versionWithCommit(version: string, commit?: string): string {
+  const shown = version.split('+')[0] || version
+  return commit ? t('version.withCommit', { version: shown, commit: shortCommit(commit) }) : shown
+}
+
+/** "FerroSpot 0.1.0-dev.42 (fbe8c29)": what the About page, the status
+ * sheets and the health row show. */
+export const versionLabel = (version: string, commit?: string) =>
+  t('version.named', { version: versionWithCommit(version, commit) })
+
 /** Everything a bug report needs, as plain text (the Copy button). */
 export function versionText(build: Build, firmware?: string): string {
-  const lines = [`FerroSpot ${build.version}`]
+  const lines = [versionLabel(build.version, build.commit)]
   if (build.commit) lines.push(`Commit: ${build.commit}${build.ref ? ` (${build.ref})` : ''}`)
   else if (build.ref) lines.push(`Ref: ${build.ref}`)
   if (build.built) lines.push(`Built: ${build.built}`)

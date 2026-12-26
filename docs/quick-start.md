@@ -639,6 +639,29 @@ Raspberry Pi OS turns the memory cgroup off; add `cgroup_enable=memory` to
 
 ## 8. Updates, backups and going back
 
+**Versions.** FerroSpot follows semantic versions (decision 86). No release
+is tagged yet: until `v0.1.0` every image is a development build from `main`,
+and it says so. *About*, the status sheet and `GET /api/v1/about` show the
+version first and the commit after it, for example *FerroSpot 0.1.0-dev.42
+(fbe8c29)*: build 42 after the last release tag (or after the first commit,
+while there is none) of the coming 0.1.0. A release candidate reads
+*0.1.0-rc.1*, a release *0.1.0*.
+
+Which image tag to follow:
+
+| Tag | What it gets you |
+|---|---|
+| `:main` | Every merge, as it lands: development builds. What the test beds run, and today the only choice. |
+| `:0.1` or `:latest` | Releases only, once they exist: `:0.1` the newest 0.1.x (fixes only), `:latest` the newest release. |
+| `:0.1.0`, `:0.1.0-rc.1` | Exactly that release or candidate; never changes. |
+| `:sha-<commit>` | Exactly that build of `main`; never changes. |
+
+To pin a version, or to roll back to one, see *Going back to an earlier
+image* below: put the tag in `90-pin.conf`, for example
+`Image=ghcr.io/gx1400/ferrospot:0.1.0` once that release exists. A 0.x MINOR
+step (0.1 to 0.2) may need you to change your config, and its release notes
+say how; a PATCH step never does.
+
 **Updates.** With steps 4.3 and 4.4 the hotspot checks hourly for a new
 `ghcr.io/gx1400/ferrospot:main` and restarts with it. The few updates that
 change how an existing install behaves are listed in the

@@ -1137,7 +1137,6 @@ export interface Messages {
   'status.power.seen': Record<never, never>
   'status.problems': { count: number }
   'status.reports': { status: string | number; logs: string | number }
-  'status.version': { version: string | number }
   'status.ysfLinked': { reflector: string | number }
   'statusBar.allNormal': Record<never, never>
   'statusBar.feed.stale': Record<never, never>
@@ -1223,4 +1222,6 @@ export interface Messages {
   'system.versions.image': Record<never, never>
   'system.versions.title': Record<never, never>
   'system.versions.unknown': Record<never, never>
+  'version.named': { version: string | number }
+  'version.withCommit': { version: string | number; commit: string | number }
 }

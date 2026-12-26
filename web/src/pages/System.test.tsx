@@ -84,7 +84,7 @@ describe('System page', () => {
   it('shows the versions from the About API', async () => {
     render(<System />)
     const versions = card('Versions')
-    expect(await within(versions).findByText('0.1.0 (0123456)')).toBeInTheDocument()
+    expect(await within(versions).findByText('0.1.0-dev.42 (0123456)')).toBeInTheDocument()
     expect(versions).toHaveTextContent('main · arm64')
     expect(versions).toHaveTextContent('2026')
     expect(versions).toHaveTextContent('MMDVM-Host0123456')

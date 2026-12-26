@@ -306,6 +306,10 @@ ENTRYPOINT ["/init"]
 
 # What this build is, for the About page (#259): passed in by CI
 # (scripts/upstream-refs.sh). Last, so a new commit changes no earlier layer.
+# FERROSPOT_VERSION (#420) is read at run time like the rest, not compiled
+# in, so a new version rebuilds no Rust or web layer; without it the binary
+# reports its Cargo.toml version as `X.Y.Z-dev+unknown`.
+ARG FERROSPOT_VERSION=unknown
 ARG FERROSPOT_COMMIT=unknown
 ARG FERROSPOT_REFNAME=unknown
 ARG FERROSPOT_BUILD_DATE=unknown
@@ -315,7 +319,8 @@ ARG YSFCLIENTS_REF=unknown
 ARG MMDVM_DISPLAY_REF=unknown
 ARG DSTARGATEWAY_REF=unknown
 ARG M17_REF=unknown
-ENV FSP_BUILD_COMMIT=${FERROSPOT_COMMIT} \
+ENV FSP_BUILD_VERSION=${FERROSPOT_VERSION} \
+    FSP_BUILD_COMMIT=${FERROSPOT_COMMIT} \
     FSP_BUILD_REF=${FERROSPOT_REFNAME} \
     FSP_BUILD_DATE=${FERROSPOT_BUILD_DATE} \
     FSP_BUILD_MMDVMHOST=${MMDVMHOST_REF} \

@@ -3,14 +3,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkForUpdates, decodeAbout, decodeCheck, decodeNotices, getAbout, getNotices, type Build, type Check } from './api.ts'
 import { COMPONENTS } from './components.ts'
-import { checkSummary, imageName, issueUrl, REPO_URL, versionText, when } from './info.ts'
+import { checkSummary, imageName, issueUrl, REPO_URL, versionLabel, versionText, versionWithCommit, when } from './info.ts'
 import { resetAuth } from '../auth/session.ts'
 
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const NEWER = 'fedcba9876543210fedcba9876543210fedcba98'
 
 export const BUILD: Build = {
-  version: '0.1.0',
+  version: '0.1.0-dev.42+g0123456',
+  channel: 'dev',
   commit: SHA,
   ref: 'main',
   built: '2026-12-19T18:00:00Z',
@@ -38,7 +39,7 @@ describe('version text', () => {
   it('has everything a bug report needs', () => {
     expect(versionText(BUILD, 'MMDVM_HS_Hat-v1.6.1')).toBe(
       [
-        'FerroSpot 0.1.0',
+        'FerroSpot 0.1.0-dev.42 (0123456)',
         `Commit: ${SHA} (main)`,
         'Built: 2026-12-19T18:00:00Z',
         'Image: ghcr.io/gx1400/ferrospot:main',
@@ -51,12 +52,22 @@ describe('version text', () => {
   })
 
   it('says what is missing', () => {
-    const bare: Build = { version: '0.1.0', arch: 'amd64', upstream: [], ref: 'feature' }
+    const bare: Build = { version: '0.1.0', channel: 'release', arch: 'amd64', upstream: [], ref: 'feature' }
     expect(versionText(bare)).toBe(
       'FerroSpot 0.1.0\nRef: feature\nArchitecture: amd64\nModem firmware: not reported yet',
     )
     expect(versionText({ ...bare, ref: undefined, commit: SHA })).toContain(`Commit: ${SHA}\n`)
     expect(imageName(bare)).toBeUndefined()
+  })
+
+  it('shows the version first, then the short commit (#420)', () => {
+    expect(versionWithCommit('0.1.0-dev.42+gfbe8c29', 'fbe8c29d0a1b')).toBe('0.1.0-dev.42 (fbe8c29)')
+    expect(versionLabel('0.1.0-dev.42+gfbe8c29', 'fbe8c29d0a1b')).toBe('FerroSpot 0.1.0-dev.42 (fbe8c29)')
+    expect(versionLabel('0.1.0-rc.1', SHA)).toBe('FerroSpot 0.1.0-rc.1 (0123456)')
+    // Without a commit: the version alone, the build metadata still dropped.
+    expect(versionLabel('0.1.0-dev+unknown')).toBe('FerroSpot 0.1.0-dev')
+    expect(versionWithCommit('0.1.0')).toBe('0.1.0')
+    expect(versionWithCommit('+odd')).toBe('+odd')
   })
 
   it('opens a new issue with the version filled in', () => {

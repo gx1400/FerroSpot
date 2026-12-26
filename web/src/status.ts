@@ -1,6 +1,7 @@
 // Map API results to display status: a tone (colour + symbol) and text, so
 // status never relies on colour alone.
 import type { ConfigStatus, Health } from './api.ts'
+import { versionLabel } from './about/info.ts'
 import { describeConfigErrors } from './configErrors.ts'
 import type { FeedOf, M17GatewayLink, NetworkLink, Snapshot } from './feed.ts'
 import { t } from './i18n/index.ts'
@@ -51,7 +52,7 @@ export function healthStatus(health: Load<Health>): Status {
         ? {
             tone: 'ok',
             text: 'Online',
-            detail: t('status.version', { version: health.data.version }),
+            detail: versionLabel(health.data.version, health.data.revision),
           }
         : {
             tone: 'warn',

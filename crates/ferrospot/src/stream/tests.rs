@@ -212,7 +212,12 @@ fn broker_connection_is_a_health_event() {
     assert_eq!(events[0].0, Kind::Health);
     assert_eq!(
         events[0].1,
-        json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION"), "broker_connected": true })
+        json!({
+            "status": "ok",
+            "version": format!("{}-dev+unknown", env!("CARGO_PKG_VERSION")),
+            "revision": null,
+            "broker_connected": true,
+        })
     );
 }
 

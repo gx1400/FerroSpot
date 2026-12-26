@@ -193,7 +193,7 @@ impl State {
             stream_check: crate::stream::CHECK_INTERVAL,
             https,
             about: Arc::new(crate::about::Checker::new(
-                crate::about::Build::from_env(),
+                crate::about::current().clone(),
                 paths_config,
             )),
             idle: apply::idle::Policy::default(),
@@ -506,6 +506,11 @@ async fn require_toml_content_type(req: Request, next: Next) -> Response {
 /// hotspot itself (loopback), or to anyone while the dashboard is open to
 /// anonymous viewers, who see the calls anyway (decision 53).
 ///
+/// The build's full version and its commit (#420, decision 86) go to the
+/// same callers and to a signed-in one; anyone else on the network gets the
+/// bare `Cargo.toml` version, as before, so this open route tells a scanner
+/// no more than it did.
+///
 /// `under_voltage` (#443, as in the stream's `health`): to the same callers
 /// and to a signed-in user, whose System health card falls back to this
 /// answer while the live stream is down.
@@ -514,10 +519,15 @@ async fn health(
     client: crate::auth::http::Client,
     headers: axum::http::HeaderMap,
 ) -> Json<serde_json::Value> {
+    let trusted = client.addr.is_some_and(|a| a.is_loopback()) || state.auth.anonymous_reads();
     let mut answer = json!({ "status": "ok", "version": env!("CARGO_PKG_VERSION") });
-    let local_or_open =
-        client.addr.is_some_and(|a| a.is_loopback()) || state.auth.anonymous_reads();
-    if local_or_open {
+    let shown = trusted || crate::auth::http::current_session(&state.auth, &headers).is_some();
+    if shown {
+        let build = crate::about::current();
+        answer["version"] = json!(build.version);
+        answer["revision"] = json!(build.commit);
+    }
+    if trusted {
         answer["busy"] = json!(state.feed.busy_modes(state.idle.hang));
         // For the container's health check (#190): `null` until MMDVM-Host
         // reports the modem, and only with a serial modem configured and the
@@ -540,9 +550,8 @@ async fn health(
             answer["modem_open"] = json!(snapshot.modem_open);
         }
     }
-    let power = state.feed.hub().power().wire();
-    if let Some(p) = power
-        && (local_or_open || crate::auth::http::current_session(&state.auth, &headers).is_some())
+    if let Some(p) = state.feed.hub().power().wire()
+        && shown
     {
         answer["under_voltage"] = json!(p);
     }
@@ -1021,7 +1030,8 @@ pub(crate) fn heartbeat_data(interval: std::time::Duration) -> String {
     json!({
         "interval_ms": u64::try_from(interval.as_millis()).unwrap_or(u64::MAX),
         "server_ms": server_ms,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::about::current().version,
+        "revision": crate::about::current().commit,
     })
     .to_string()
 }
@@ -1618,7 +1628,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("not a heartbeat: {text}"));
             let beat: serde_json::Value = serde_json::from_str(data.trim_end()).unwrap();
             assert_eq!(beat["interval_ms"], 50);
-            assert_eq!(beat["version"], env!("CARGO_PKG_VERSION"));
+            assert_eq!(beat["version"], crate::about::current().version);
             let server_ms = u128::from(beat["server_ms"].as_u64().unwrap());
             assert!(server_ms + 1000 >= before, "{server_ms} vs {before}");
         }

@@ -285,6 +285,14 @@ async fn health_reports_busy_modes_to_loopback_or_while_the_view_is_open() {
     let remote = health_from(&rig, [192, 168, 1, 9]).await;
     assert!(remote.get("busy").is_none(), "{remote}");
     assert_eq!(remote["status"], "ok");
+    // The build's full version and commit (#420) likewise: the network gets
+    // the bare Cargo.toml version, as before, and no revision.
+    assert_eq!(remote["version"], env!("CARGO_PKG_VERSION"));
+    assert!(remote.get("revision").is_none(), "{remote}");
+    let local = health_from(&rig, [127, 0, 0, 1]).await;
+    let full = format!("{}-dev+unknown", env!("CARGO_PKG_VERSION"));
+    assert_eq!(local["version"], full.as_str());
+    assert_eq!(local["revision"], serde_json::Value::Null);
 }
 
 /// `ferrospot --wait-idle` against the real server over TCP.

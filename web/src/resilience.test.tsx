@@ -240,7 +240,7 @@ describe('REST refresh', () => {
     const health = (version: string) =>
       new Response(JSON.stringify({ status: 'ok', version }), { status: 200 })
     await act(async () => replies[0]?.(health('new')))
-    expect(await within(screen.getByTestId('health')).findByText('Version new')).toBeVisible()
+    expect(await within(screen.getByTestId('health')).findByText('FerroSpot new')).toBeVisible()
     // Once it has answered, a focus asks again.
     fireEvent.focus(window)
     await waitFor(() => expect(replies).toHaveLength(2))

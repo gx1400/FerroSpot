@@ -136,6 +136,44 @@ loop:
     frontier-class model. Low-effort runs only do mechanical changes. A
     reviewer may decline a PR whose claimed model doesn't fit the work.
 
+## Versions and releases
+
+The policy is decision 86 (#420): SemVer with 0.x rules, the workspace
+`Cargo.toml` version as the one source, and the version derived by
+`scripts/upstream-refs.sh`, never typed into a build: `0.1.0` from tag
+`v0.1.0`, `0.1.0-rc.1` from tag `v0.1.0-rc.1` (a run started by a tag takes
+the version from that tag, since a release is tagged on its last candidate's
+commit and `git describe` would pick either), and
+`0.1.0-dev.<commits since the last v tag, or since the root commit while
+there is none>+g<short commit>` on `main` and other branches. A build without
+it, such as `cargo run`, reports `0.1.0-dev+unknown`. The API, `/metrics`, the
+About page and the status sheets all show the same string. A test fails when
+`web/package.json` (and its lock file) carry a different version from
+`Cargo.toml`. No release is tagged yet: the first, `v0.1.0`, comes when the
+milestone *v0.1: on the air* closes.
+
+**Release checklist** (the maintainer or the delegate; the release workflow
+that publishes the image and notes is part B of #420):
+
+1. The milestone is closed, or what's left is moved, and `main` is green
+   (every workflow, not only CI).
+2. `Cargo.toml`'s `[workspace.package] version` is the version to release,
+   and `web/package.json` and `web/package-lock.json` say the same (the sync
+   test checks it). If not, fix it in a PR first.
+3. For a candidate, tag `vX.Y.Z-rc.N` on the commit and let the test beds or
+   the soak run on that image; fix and tag `rc.N+1` until it holds.
+4. Tag the release on the same commit as the last candidate, signed and
+   annotated: `git tag -s vX.Y.Z -m "FerroSpot X.Y.Z"`, then push the tag.
+   The build stops if the tag doesn't match `Cargo.toml`.
+5. Check that the image reports it: `GET /api/v1/about` gives
+   `"version": "X.Y.Z"` and `"channel": "release"`; the About page says
+   *FerroSpot X.Y.Z (sha)*.
+6. Write the release notes: features, fixes and *action needed* (each MINOR
+   with its upgrade note and config migration).
+7. In the next PR to `main`, raise `Cargo.toml` and `web/package.json` to the
+   next version (the next PATCH or MINOR), so `main` builds read
+   `X.Y.(Z+1)-dev.N` rather than a pre-release of what was just released.
+
 ## Quality gates (before every push)
 
 - Rust: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.

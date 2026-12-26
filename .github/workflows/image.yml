@@ -67,6 +67,9 @@ jobs:
         with:
           submodules: true
           persist-credentials: false
+          # All history and tags: upstream-refs.sh derives the version with
+          # `git describe` (#420).
+          fetch-depth: 0
       # Prebuilt G4KLX artifact when the pin matches the inputs (after verifying
       # its attestation), else compile from source (#255, scripts/g4klx-pin.sh).
       - name: G4KLX artifact or source

@@ -1167,10 +1167,18 @@ sha2=89abcdef0123456789ABCDEF0123456789abcdef
 refs() {
 	# git stub: `git submodule status` prints $GIT_STATUS, `git rev-parse
 	# HEAD` $GIT_HEAD and `git rev-parse --abbrev-ref HEAD` $GIT_BRANCH.
+	# For the version: `--is-shallow-repository` $GIT_SHALLOW, `describe`
+	# $GIT_DESCRIBE (unset: no tag yet, exit 128) and `rev-list --count`
+	# $GIT_COUNT.
 	stub git 'case "$*" in
 "submodule status") printf "%s" "$GIT_STATUS" ;;
 "rev-parse HEAD") printf "%s\\n" "${GIT_HEAD-0123456789abcdef0123456789abcdef01234567}" ;;
 "rev-parse --abbrev-ref HEAD") printf "%s\\n" "${GIT_BRANCH-main}" ;;
+"rev-parse --is-shallow-repository") printf "%s\\n" "${GIT_SHALLOW-false}" ;;
+"describe --tags --long --match v[0-9]* HEAD")
+	[ -n "${GIT_DESCRIBE-}" ] || exit 128
+	printf "%s\\n" "$GIT_DESCRIBE" ;;
+"rev-list --count HEAD") printf "%s\\n" "${GIT_COUNT-958}" ;;
 *) exit 9 ;;
 esac'
 	echo "$root/scripts/upstream-refs.sh"
@@ -1250,6 +1258,60 @@ expect "a strange ref name is unknown" has "$out" "FERROSPOT_REFNAME=unknown"
 run env GIT_STATUS=" $sha1 upstream/MMDVMHost" GIT_HEAD=deadbeef "$s"
 expect "exits 1 on a bad HEAD" status_is 1
 expect "says why" has "$out" "invalid HEAD commit 'deadbeef'"
+
+begin "upstream-refs: FerroSpot's version (#420)"
+# A tag build is its own case (below); these are branch and PR builds.
+unset GITHUB_REF_TYPE
+s=$(refs)
+cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -n 1)
+base=" $sha1 upstream/MMDVMHost"
+run env GIT_STATUS="$base" "$s"
+expect "no tag yet: counted from the root commit" has "$out" "FERROSPOT_VERSION=$cargo-dev.958+g0123456"
+run env GIT_STATUS="$base" GIT_DESCRIBE="v$cargo-rc.1-42-g0123456" "$s"
+expect "main after a candidate: commits since its tag" has "$out" "FERROSPOT_VERSION=$cargo-dev.42+g0123456"
+run env GIT_STATUS="$base" GIT_HEAD=ABCDEF0123456789abcdef0123456789abcdef01 GIT_DESCRIBE="v0.0.9-3-gabcdef0" "$s"
+expect "the short commit in lower case" has "$out" "FERROSPOT_VERSION=$cargo-dev.3+gabcdef0"
+run env GIT_STATUS="$base" GIT_DESCRIBE="v$cargo-0-g0123456" "$s"
+expect "a release tag" grep -qx "FERROSPOT_VERSION=$cargo" "$out"
+expect "a release tag: exits 0" status_is 0
+run env GIT_STATUS="$base" GIT_DESCRIBE="v$cargo-rc.2-0-g0123456" "$s"
+expect "a release candidate's tag" has "$out" "FERROSPOT_VERSION=$cargo-rc.2"
+run env GIT_STATUS="$base" GIT_SHALLOW=true "$s"
+expect "a shallow clone can't count" has "$out" "FERROSPOT_VERSION=$cargo-dev+g0123456"
+run env GIT_STATUS="$base" GIT_DESCRIBE="v99.0.0-0-g0123456" "$s"
+expect "a tag of another version: exits 1" status_is 1
+expect "says why" has "$out" "tag 'v99.0.0' doesn't match Cargo.toml's version $cargo"
+run env GIT_STATUS="$base" GIT_DESCRIBE="v$cargo-beta-0-g0123456" "$s"
+expect "a tag of another shape: exits 1" status_is 1
+expect "says which" has "$out" "tag 'v$cargo-beta' is not vX.Y.Z or vX.Y.Z-rc.N"
+run env GIT_STATUS="$base" GIT_DESCRIBE="v$cargo-1-g0123456" GIT_COUNT=x "$s"
+expect "the describe count, not rev-list" status_is 0
+run env GIT_STATUS="$base" GIT_COUNT='1 X=1' "$s"
+expect "a strange count: exits 1" status_is 1
+expect "says why" has "$out" "invalid version"
+
+begin "upstream-refs: a tag build reports its own tag (#430 review)"
+s=$(refs)
+base=" $sha1 upstream/MMDVMHost"
+# A release is tagged on its last candidate's commit, so describe may name
+# the other tag of the two; the ref that started the run decides.
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$cargo" GIT_DESCRIBE="v$cargo-rc.2-0-g0123456" "$s"
+expect "the release, not its candidate" grep -qx "FERROSPOT_VERSION=$cargo" "$out"
+expect "the release: exits 0" status_is 0
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$cargo-rc.2" GIT_DESCRIBE="v$cargo-0-g0123456" "$s"
+expect "the candidate, re-run after the release" has "$out" "FERROSPOT_VERSION=$cargo-rc.2"
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$cargo-rc.2" GIT_SHALLOW=true "$s"
+expect "a shallow tag build still reports its tag" has "$out" "FERROSPOT_VERSION=$cargo-rc.2"
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v99.0.0 GIT_DESCRIBE="v$cargo-0-g0123456" "$s"
+expect "a tag of another version: exits 1" status_is 1
+expect "says why" has "$out" "tag 'v99.0.0' doesn't match Cargo.toml's version $cargo"
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=tag GITHUB_REF_NAME=nightly "$s"
+expect "a tag of another shape: exits 1" status_is 1
+expect "says which" has "$out" "tag 'nightly' is not vX.Y.Z or vX.Y.Z-rc.N"
+run env -u GITHUB_REF_NAME GIT_STATUS="$base" GITHUB_REF_TYPE=tag "$s"
+expect "a tag build without a ref name: exits 1" status_is 1
+run env GIT_STATUS="$base" GITHUB_REF_TYPE=branch GITHUB_REF_NAME="v$cargo" GIT_DESCRIBE="v$cargo-rc.2-0-g0123456" "$s"
+expect "a branch named like a tag still uses describe" has "$out" "FERROSPOT_VERSION=$cargo-rc.2"
 
 begin "upstream-refs: no submodules"
 s=$(refs)

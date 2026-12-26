@@ -25,9 +25,14 @@ export interface Upstream {
   commit?: string
 }
 
+/** What kind of build: `Channel` in about.rs (#420). */
+export type Channel = 'dev' | 'rc' | 'release'
+
 /** What this build is (`Build` in about.rs). */
 export interface Build {
+  /** SemVer: `0.1.0`, `0.1.0-rc.1` or `0.1.0-dev.42+gfbe8c29`. */
   version: string
+  channel: Channel
   commit?: string
   ref?: string
   built?: string
@@ -92,7 +97,8 @@ const commit: Decoder<string> = (v, path) => {
 const upstream = object<Upstream>({ name: text(), repo: webLink, commit: optional(commit) })
 
 const build = object<Build>({
-  version: text(40),
+  version: text(64),
+  channel: oneOf<Channel>(['dev', 'rc', 'release']),
   commit: optional(commit),
   ref: optional(text(100)),
   built: optional(text(40)),

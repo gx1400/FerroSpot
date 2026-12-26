@@ -2,6 +2,7 @@
 // bar"): Live / Stale / Offline / Reconnecting from the stream's heartbeat,
 // with a dot that pulses once per heartbeat and a sheet with the details.
 import { useCallback, useState } from 'react'
+import { versionLabel } from './about/info.ts'
 import { retryNow, useConnectionLost, useLink, useStatusFeed } from './connection.ts'
 import { clock } from './format.ts'
 import { liveAnnouncement, liveLabel, liveState, liveStatus, skewText, agoText } from './live.ts'
@@ -81,7 +82,7 @@ export default function LivePill() {
                 ],
                 ['Reconnects', String(link.reconnects)],
                 ['Clock', skewText(link.skewMs)],
-                ['Hotspot version', link.version ?? 'Not known yet'],
+                ['Hotspot version', link.version ? versionLabel(link.version, link.revision) : 'Not known yet'],
                 ['Heartbeat', `Every ${agoText(link.intervalMs)}`],
               ] as const
             ).map(([k, v]) => (

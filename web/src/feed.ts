@@ -314,6 +314,8 @@ export interface Heartbeat {
   server_ms: number
   /** FerroSpot version on the hotspot. */
   version: string
+  /** The commit it was built from, when the build said (#420). */
+  revision?: string
 }
 
 /** The server's per-minute counter (`history.minutes` of a snapshot, #146):

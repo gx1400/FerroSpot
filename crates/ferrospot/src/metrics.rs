@@ -589,7 +589,11 @@ impl Metrics {
 
         w.family(&BUILD_INFO);
         let revision = v.build.commit.as_deref().unwrap_or("unknown");
-        w.sample(&BUILD_INFO, &[v.build.version, revision, v.build.arch], 1.0);
+        w.sample(
+            &BUILD_INFO,
+            &[&v.build.version, revision, v.build.arch],
+            1.0,
+        );
         for (family, value) in [
             (&CPU, v.process.cpu_seconds),
             (&RSS, v.process.rss_bytes),

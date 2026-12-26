@@ -346,6 +346,12 @@ describe('REST decoders', () => {
       version: '0.1.0',
     })
     expect(() => decodeHealth({ status: 1, version: '0.1.0' })).toThrow('health.status')
+    // The commit (#420), left out when it doesn't look like one.
+    expect(decodeHealth({ status: 'ok', version: '0.1.0', revision: 'fbe8c29' }).revision).toBe('fbe8c29')
+    expect(decodeHealth({ status: 'ok', version: '0.1.0', revision: 'FBE8C29<' })).toEqual({ status: 'ok', version: '0.1.0' })
+    expect(decodeHeartbeat({ interval_ms: 1, server_ms: 1, version: '0.1.0', revision: 'fbe8c29' }).revision).toBe(
+      'fbe8c29',
+    )
     // Under-voltage (#443): a word this UI doesn't know says nothing.
     for (const under_voltage of ['ok', 'seen'] as const) {
       expect(decodeHealth({ status: 'ok', version: '0.1.0', under_voltage })).toEqual({

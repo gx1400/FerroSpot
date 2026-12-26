@@ -241,7 +241,7 @@ fn every_family_is_written_with_its_samples() {
         );
     }
     for want in [
-        "ferrospot_build_info{version=\"0.1.0\",revision=\"0123456789abcdef0123456789abcdef01234567\",arch=\"amd64\"} 1",
+        "ferrospot_build_info{version=\"0.1.0-dev+unknown\",revision=\"0123456789abcdef0123456789abcdef01234567\",arch=\"amd64\"} 1",
         "process_cpu_seconds_total 1.25",
         "process_resident_memory_bytes 9000000",
         "process_open_fds 12",

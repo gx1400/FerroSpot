@@ -561,7 +561,8 @@ describe('Live pill (#187)', () => {
       since: NOW - 60_000,
       reconnects: 2,
       skewMs: 2500,
-      version: '0.1.0',
+      version: '0.1.0-dev.42+gfbe8c29',
+      revision: 'fbe8c29d0a1b',
       stale: true,
     })
     fireEvent.click(screen.getByTestId('sb-live'))
@@ -572,7 +573,7 @@ describe('Live pill (#187)', () => {
     expect(row('Connected since')).not.toHaveTextContent('Not connected yet')
     expect(row('Reconnects')).toHaveTextContent('2')
     expect(row('Clock')).toHaveTextContent('Hotspot clock 2.5 s ahead of this device')
-    expect(row('Hotspot version')).toHaveTextContent('0.1.0')
+    expect(row('Hotspot version')).toHaveTextContent(/^FerroSpot 0\.1\.0-dev\.42 \(fbe8c29\)$/)
     expect(row('Heartbeat')).toHaveTextContent('Every 5 seconds')
     fireEvent.click(within(sheet).getByRole('button', { name: 'Retry now' }))
     expect(conn.retries).toBe(1)

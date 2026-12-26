@@ -10,6 +10,8 @@ import { noAnswer } from './httpError.ts'
 export interface Health {
   status: string
   version: string
+  /** The commit it was built from, when the build said (#420). */
+  revision?: string
   /** Under-voltage on a Raspberry Pi since FerroSpot started (#443); absent
    * where the hotspot can't tell (not a Pi) or doesn't say (no sign-in). */
   under_voltage?: 'ok' | 'seen'

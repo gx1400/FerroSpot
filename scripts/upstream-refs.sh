@@ -8,6 +8,7 @@
 #   FERROSPOT_COMMIT=<sha>
 #   FERROSPOT_REFNAME=<branch or tag>
 #   FERROSPOT_BUILD_DATE=<UTC, RFC 3339>
+#   FERROSPOT_VERSION=<SemVer, below>
 #   UPGRADE_EPOCH=<ISO year>-W<ISO week>
 #   EOF_<random>
 # UPGRADE_EPOCH is part of the upgrade step's cache key, so the build cache
@@ -15,6 +16,18 @@
 # With G4KLX_FROM (prebuilt|source) and G4KLX_INPUTS (the artifact's input
 # hash) set, as `scripts/g4klx-pin.sh select` prints them, those two are
 # passed on as build args too (#255).
+# FERROSPOT_VERSION (#420, decision 86) comes from the tag or `git describe`
+# and the workspace Cargo.toml, never by hand:
+#   - in a run started by a tag (GITHUB_REF_TYPE=tag), from that tag, which
+#     must be vX.Y.Z or vX.Y.Z-rc.N and name Cargo.toml's version, or the
+#     build stops. Not from describe: a release shares its last candidate's
+#     commit, and describe would pick either tag.
+#   - elsewhere on a tag vX.Y.Z or vX.Y.Z-rc.N: X.Y.Z or X.Y.Z-rc.N, checked
+#     the same way.
+#   - elsewhere: <Cargo version>-dev.<N>+g<short commit>, N = commits since
+#     the last v tag, or since the root commit while there is none.
+#   - in a shallow clone, which can't count them: <Cargo version>-dev+g<short>.
+#     The image workflow checks out the full history (fetch-depth: 0).
 # Run from the repo root.
 set -euf
 
@@ -76,9 +89,55 @@ refname=${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD)}
 if ! printf '%s\n' "$refname" | grep -Eq '^[A-Za-z0-9._/-]{1,100}$'; then
 	refname=unknown
 fi
+# The version (#420): see the top of this file.
+cargo=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$(dirname -- "$0")/../Cargo.toml" | head -n 1)
+if ! printf '%s\n' "$cargo" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+	echo "upstream-refs.sh: no X.Y.Z version in Cargo.toml's [workspace.package]: '$cargo'" >&2
+	exit 1
+fi
+short=$(printf '%s' "$head" | cut -c1-7 | tr 'A-F' 'a-f')
+# A release or candidate tag's version: vX.Y.Z or vX.Y.Z-rc.N, and the same
+# X.Y.Z as Cargo.toml, or the build stops.
+tag_version() {
+	if ! printf '%s\n' "$1" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'; then
+		echo "upstream-refs.sh: tag '$1' is not vX.Y.Z or vX.Y.Z-rc.N" >&2
+		exit 1
+	fi
+	version=${1#v}
+	if [ "${version%%-*}" != "$cargo" ]; then
+		echo "upstream-refs.sh: tag '$1' doesn't match Cargo.toml's version $cargo" >&2
+		exit 1
+	fi
+}
+if [ "${GITHUB_REF_TYPE-}" = tag ]; then
+	# A run started by a tag reports that tag. git describe can't be asked:
+	# a release is tagged on its last candidate's commit, and with two tags
+	# on one commit it picks one by tag type and date (#430 review).
+	tag_version "${GITHUB_REF_NAME-}"
+elif [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+	version="${cargo}-dev+g${short}"
+elif described=$(git describe --tags --long --match 'v[0-9]*' HEAD 2>/dev/null); then
+	# <tag>-<commits since>-g<sha>; the tag itself may contain '-' (rc).
+	rest=${described%-g*}
+	since=${rest##*-}
+	tag=${rest%-*}
+	if [ "$since" = 0 ]; then
+		tag_version "$tag"
+	else
+		version="${cargo}-dev.${since}+g${short}"
+	fi
+else
+	version="${cargo}-dev.$(git rev-list --count HEAD)+g${short}"
+fi
+if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?(\+[0-9A-Za-z.]+)?$'; then
+	echo "upstream-refs.sh: invalid version '$version'" >&2
+	exit 1
+fi
+
 out="${out}FERROSPOT_COMMIT=${head}
 FERROSPOT_REFNAME=${refname}
 FERROSPOT_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+FERROSPOT_VERSION=${version}
 "
 
 printf 'build_args<<%s\n' "$delim"

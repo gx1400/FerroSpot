@@ -113,7 +113,8 @@ describe('About page', () => {
     render(<About />)
     expect(screen.getByRole('heading', { level: 1, name: 'About' })).toBeInTheDocument()
     const facts = await screen.findByTestId('about-version')
-    expect(facts).toHaveTextContent('0.1.0')
+    // The version first, then the short commit (#420).
+    expect(facts).toHaveTextContent('FerroSpot0.1.0-dev.42 (0123456)')
     expect(facts).toHaveTextContent('ghcr.io/gx1400/ferrospot:main')
     expect(within(facts).getAllByRole('link', { name: /0123456/ })[0]).toHaveAttribute(
       'href',
@@ -129,7 +130,7 @@ describe('About page', () => {
       expect(link).toHaveAttribute('rel', 'noreferrer')
     }
     expect(screen.getByRole('link', { name: /Report a problem/ }).getAttribute('href')).toContain(
-      encodeURIComponent('FerroSpot 0.1.0'),
+      encodeURIComponent('FerroSpot 0.1.0-dev.42 (0123456)'),
     )
     expect(screen.getByRole('link', { name: 'Attributions' })).toHaveAttribute('href', '/about/attributions')
   })
@@ -156,7 +157,7 @@ describe('About page', () => {
   it('shows the last daily check and a build with little known', async () => {
     routes['GET /api/v1/about'] = () =>
       reply({
-        build: { version: '0.1.0', arch: 'amd64', upstream: [] },
+        build: { version: '0.1.0-dev+unknown', channel: 'dev', arch: 'amd64', upstream: [] },
         updates: {
           check_daily: true,
           url: 'https://api.github.com/repos/gx1400/FerroSpot',
@@ -168,6 +169,8 @@ describe('About page', () => {
     expect(screen.getByText(/by the daily check/)).toBeInTheDocument()
     expect(screen.getByText(/Daily check:/)).toHaveTextContent('Daily check: on')
     expect(screen.getByTestId('about-version')).toHaveTextContent('Not a published image')
+    // A build that didn't say its version: no build metadata shown.
+    expect(screen.getByTestId('about-version')).not.toHaveTextContent('+unknown')
     expect(screen.getByTestId('about-version')).toHaveTextContent('Not recorded')
   })
 
@@ -197,7 +200,7 @@ describe('About page', () => {
     render(<About />)
     fireEvent.click(await screen.findByTestId('copy-version'))
     await screen.findByText('Copied.')
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('FerroSpot 0.1.0\nCommit:'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('FerroSpot 0.1.0-dev.42 (0123456)\nCommit:'))
     expect(screen.getByText('Show as text')).toBeInTheDocument()
   })
 })

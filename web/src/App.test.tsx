@@ -102,12 +102,13 @@ describe('App', () => {
     render(<App />)
     FakeEventSource.last?.emit('snapshot', {
       status: SNAPSHOT,
-      health: { status: 'ok', version: '0.2.0', broker_connected: true },
+      health: { status: 'ok', version: '0.2.0-dev.3+gfbe8c29', revision: 'fbe8c29d0a1b', broker_connected: true },
       config: { present: true, valid: true },
     })
     const health = screen.getByTestId('health')
     expect(await within(health).findByText('Online')).toBeInTheDocument()
-    expect(within(health).getByText('Version 0.2.0')).toBeInTheDocument()
+    // The version first, then the short commit (#420).
+    expect(within(health).getByText('FerroSpot 0.2.0-dev.3 (fbe8c29)')).toBeInTheDocument()
     expect(within(screen.getByTestId('config')).getByText('Valid')).toBeInTheDocument()
     const rest = vi
       .mocked(fetch)
@@ -124,7 +125,7 @@ describe('App', () => {
     FakeEventSource.last?.emit('error')
     const health = screen.getByTestId('health')
     expect(await within(health).findByText('Online')).toBeInTheDocument()
-    expect(within(health).getByText('Version 0.1.0')).toBeInTheDocument()
+    expect(within(health).getByText('FerroSpot 0.1.0')).toBeInTheDocument()
     const config = screen.getByTestId('config')
     expect(await within(config).findByText('Valid')).toBeInTheDocument()
     expect(config.querySelector('.badge')).toHaveAttribute('data-tone', 'ok')

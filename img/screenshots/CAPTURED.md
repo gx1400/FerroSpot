@@ -528,6 +528,28 @@ above *Hotspot RX* / *Hotspot TX* (14,294 px against the first take, all
 inside the Radio card; 196,028 px against main's). The cards cut from the
 page don't include the Radio card, so they stand.
 
+Refreshed for #430 (#420: the version first, then the short commit) on
+2026-12-22 from `npm run build:demo` (the demo's build is
+`0.1.0-dev.42+g97ac45e`, commit `97ac45e`; its backend health says
+`demo`) with Playwright 1.66 (Chromium, the pinned
+`mcr.microsoft.com/playwright` image, `--disable-dev-shm-usage`), the demo
+served from a small static server in the same container, reduced motion,
+clock from 2026-12-19 12:00:20Z, in the sizes and schemes each had before:
+`about-desktop`, `about-dark-desktop` (1280×800) and `about-dark-wide`
+(1920×1080, sidebar expanded), all after *Check for updates*;
+`about-mobile` and `about-dark-mobile` (360×640 at 2×, touch);
+`system-desktop` (1280×1640 at 2×) and `system-mobile` (390 px at 2×, full
+page), dark; and `dashboard-health-gps-desktop` (1280×800 at 2×, dark,
+System health opened), whose Backend row now reads *FerroSpot demo*. About
+and System show *0.1.0-dev.42 (97ac45e)*. `about-mobile` is back to
+360×640 at 2× (an earlier refresh on this branch took it at another size).
+`system-mobile` is 18 px shorter than before: the Talkgroup names badge
+now reads *Download failed* (a change on `main`). The others are unchanged.
+`system-desktop` and `system-mobile` were taken once more on 2026-12-22
+after merging main's #575 (page leads, *Open the logs* at the foot of
+Services, no Logs card), same build, setup and clock; they show both
+changes.
+
 Refreshed for #569 part 1 (the (i) toggletip) on 2026-12-22 from
 `vite build --mode demo` with Playwright 1.66 (Chromium, the pinned image,
 `--disable-dev-shm-usage`), reduced motion, signed in, clock from 2026-12-19
@@ -1157,6 +1179,16 @@ build of this branch, Playwright 1.66 (Chromium, the pinned image,
 height: `system-desktop`, `system-mobile` (dark) and their `-light`. System
 now ends with the *Station setup* card (*Run setup again*); the demo banner
 is main's shorter one.
+
+Re-taken for #430 after merging main's #695 on 2026-12-23, as the #695
+entry above: demo build of the merged tree, Playwright 1.66 (Chromium, the
+pinned image, `--disable-dev-shm-usage`), reduced motion, signed in, times in
+UTC, 2×. `system-desktop`, `system-mobile` (dark) and their `-light`
+(1280×800 and 390×844 touch, clock 12:02:30Z, stretched to the page's
+height) show *0.1.0-dev.42 (97ac45e)* under Versions and end with the
+*Station setup* card; `dashboard-health-gps-desktop` (1280×800, dark, clock
+12:00:20Z, System health opened, scrolled to its GPS rows) is as in the #430
+entry, from the merged build.
 
 Re-taken for #738 part A on 2026-12-24: demo build of this branch,
 Playwright 1.66 (Chromium, the pinned image, `--disable-dev-shm-usage`),

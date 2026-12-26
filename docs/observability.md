@@ -67,7 +67,7 @@ in this repo (#305) are checked against it.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `ferrospot_build_info` | gauge | `version`, `revision`, `arch` | Always 1; the build |
+| `ferrospot_build_info` | gauge | `version`, `revision`, `arch` | Always 1; the build. `version` is the one the API reports (`0.1.0-dev.42+gfbe8c29`, decision 86) |
 | `process_cpu_seconds_total` | counter | | CPU time of the ferrospot server (user + system) |
 | `process_resident_memory_bytes` | gauge | | Its resident memory (`VmRSS`) |
 | `process_open_fds` | gauge | | Its open file descriptors |

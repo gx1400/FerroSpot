@@ -2029,8 +2029,6 @@
 
   "status.problems": "{count, plural, one {# problem} other {# problems}}",
   "@status.problems": { "description": "Summary chip for a group of checks: how many need a look." },
-  "status.version": "Version {version}",
-  "@status.version": { "description": "The FerroSpot version the backend reports, e.g. \"Version 0.1.0\"." },
   "status.reports": "The hotspot reports “{status}”. Wait a minute; if it stays, open {logs}.",
   "@status.reports": { "description": "System card, Backend row: the hotspot reports a health word other than ok. status is that raw word (not translated); logs is request.place.logs." },
   "status.power.label": "Power",
@@ -2102,6 +2100,11 @@
   "@statusBar.state.linked": { "description": "Status bar YSF pill state, after \"YSF · \": linked to a reflector or room (its name follows, never translated)." },
   "statusBar.state.unlinked": "Unlinked",
   "@statusBar.state.unlinked": { "description": "Status bar YSF pill state, after \"YSF · \": YSF is on but not linked to any reflector or room, so calls go nowhere. Shown as a warning." },
+
+  "version.named": "FerroSpot {version}",
+  "@version.named": { "description": "The product and its version, on the About page's copy text, the health row and the connection sheet (#420). version is version.withCommit or a bare version such as \"0.1.0-dev.42\"; FerroSpot is the product name (never translated)." },
+  "version.withCommit": "{version} ({commit})",
+  "@version.withCommit": { "description": "A FerroSpot version followed by the short git commit it was built from, e.g. \"0.1.0-dev.42 (fbe8c29)\". Keep the version first; both are codes (never translated)." },
 
   "setup.title": "Station setup",
   "@setup.title": { "description": "First-run setup page: its heading (h1) and title. Guides the owner through the station's settings." },

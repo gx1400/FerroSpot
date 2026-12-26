@@ -4,7 +4,7 @@
 // Signed in only (decision 53). Read-only for now; restart and refresh follow.
 import type { ReactNode } from 'react'
 import { getAbout } from '../about/api.ts'
-import { shortCommit, when } from '../about/info.ts'
+import { shortCommit, versionWithCommit, when } from '../about/info.ts'
 import { feedSlice, useFeedSlice } from '../connection.ts'
 import { age } from '../format.ts'
 import { t } from '../i18n/index.ts'
@@ -127,7 +127,7 @@ function Versions() {
         <>
           <Rows
             rows={[
-              ['FerroSpot', build.commit ? `${build.version} (${shortCommit(build.commit)})` : build.version],
+              ['FerroSpot', versionWithCommit(build.version, build.commit)],
               ...(build.image_tag ? [[t('system.versions.image'), `${build.image_tag} · ${build.arch}`] as [string, string]] : []),
               ...(build.built ? [[t('system.versions.built'), builtText(build.built)] as [string, string]] : []),
               ...build.upstream.map(

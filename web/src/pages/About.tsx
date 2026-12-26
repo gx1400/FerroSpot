@@ -27,7 +27,16 @@ import {
   type NoticeText,
   type UpdateSettings,
 } from '../about/api.ts'
-import { checkSummary, imageName, issueUrl, REPO_URL, shortCommit, versionText, when } from '../about/info.ts'
+import {
+  checkSummary,
+  imageName,
+  issueUrl,
+  REPO_URL,
+  shortCommit,
+  versionText,
+  versionWithCommit,
+  when,
+} from '../about/info.ts'
 import { COMPONENTS, type Component } from '../about/components.ts'
 import { copyText } from '../about/copy.ts'
 import './about.css'
@@ -115,7 +124,7 @@ function Version({ build, firmware }: { build: Build; firmware?: string }) {
         <CopyButton text={text} />
       </div>
       <dl className="about-facts" data-testid="about-version">
-        <Fact label="FerroSpot">{build.version}</Fact>
+        <Fact label="FerroSpot">{versionWithCommit(build.version, build.commit)}</Fact>
         <Fact label="Commit">
           <Commit repo={REPO_URL} sha={build.commit} />
           {build.ref && <span className="muted"> {build.ref}</span>}

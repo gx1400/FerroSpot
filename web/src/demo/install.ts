@@ -196,9 +196,15 @@ function json(body: unknown, status = 200): Response {
 
 /** The demo's build (#259): the pins of this checkout, as an image would say. */
 const DEMO_COMMIT = '97ac45e6b2a1f0c3d4e5f60718293a4b5c6d7e8f'
+/** A `main` build's version, as `git describe` makes it (#420). */
+const DEMO_VERSION = '0.1.0-dev.42+g97ac45e'
 export const demoAbout = {
+  version: DEMO_VERSION,
+  revision: DEMO_COMMIT,
+  channel: 'dev',
   build: {
-    version: '0.1.0',
+    version: DEMO_VERSION,
+    channel: 'dev',
     commit: DEMO_COMMIT,
     ref: 'main',
     built: '2026-12-19T18:00:00Z',
@@ -275,7 +281,7 @@ export function demoResponse(method: string, path: string, now = Date.now(), bod
       case '/api/v1/auth/session':
         return demoSession()
       case '/api/v1/about':
-        return json(demoAuth === 'signed-in' ? demoAbout : { build: demoAbout.build })
+        return json(demoAuth === 'signed-in' ? demoAbout : { ...demoAbout, updates: undefined })
       case '/api/v1/auth/settings':
         return json({ anonymous_view: demoAnonymous })
       case '/api/v1/me/layout':

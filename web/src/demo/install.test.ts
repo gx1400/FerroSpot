@@ -2,6 +2,7 @@
 // stream, and what installDemo changes in the page.
 import { waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { decodeAbout } from '../about/api.ts'
 import { STREAM_URL, type Call, type Snapshot } from '../feed.ts'
 import { PLACEHOLDER } from '../settings/model.ts'
 import { decodeSetupDraft } from '../setup/api.ts'
@@ -83,6 +84,9 @@ describe('demo About page (#259)', () => {
   it('answers the build facts and an up-to-date check', async () => {
     const about = await demoResponse('GET', '/api/v1/about').json()
     expect(about.build.ref).toBe('main')
+    // The version first, its commit and channel (#420), at the top as well.
+    expect(about).toMatchObject({ version: about.build.version, revision: about.build.commit, channel: 'dev' })
+    expect(decodeAbout(about).build).toMatchObject({ version: '0.1.0-dev.42+g97ac45e', channel: 'dev' })
     expect(about.build.upstream.map((u: { name: string }) => u.name)).toEqual([
       'MMDVM-Host',
       'DMRGateway',
@@ -183,7 +187,9 @@ describe('demo sign-in (#10)', () => {
     expect(seen.modem.connection).toBe(full.modem.connection)
     expect(seen.station.dmr.networks[0]).toEqual({ name: full.station.dmr.networks[0].name, enabled: true, id: full.station.dmr.networks[0].id })
     expect(seen.station.dmr_id).toBe(full.station.dmr_id)
-    expect((await demoResponse('GET', '/api/v1/about').json()).updates).toBeUndefined()
+    const viewerAbout = await demoResponse('GET', '/api/v1/about').json()
+    expect(viewerAbout.updates).toBeUndefined()
+    expect(viewerAbout.version).toBe(viewerAbout.build.version)
   })
 
   it('keeps Settings → Security in the tab', async () => {
