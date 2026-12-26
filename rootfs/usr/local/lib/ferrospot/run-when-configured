@@ -11,6 +11,8 @@
 # broker listens stays off MQTT until restarted, and the dashboard never hears
 # from it. That happens on every first apply, which restarts the broker and
 # the programs together, and can happen at boot.
+#
+# Before that, with a serial modem in the INI, wait until its port exists.
 # Usage: run-when-configured <ini-file> <program> [args...]
 set -eu
 ini=$1
@@ -30,6 +32,22 @@ ini_value() {
 		in_s && $1 == k { sub(/^[^=]*=/, ""); print; exit }
 	' "$ini"
 }
+
+# A serial modem ([Modem] Protocol=uart, MMDVM-Host only) whose port isn't in
+# the container: the device wasn't passed in, or a USB modem is unplugged.
+# MMDVM-Host would fail to open it and s6 would restart it every second, so
+# say why once and wait for the port to appear (#232). `-e` follows a by-id
+# link to its device.
+if [ "$(ini_value Modem Protocol)" = uart ]; then
+	modem_port=$(ini_value Modem UARTPort)
+	if [ -n "$modem_port" ] && [ ! -e "$modem_port" ]; then
+		echo "$name: modem port $modem_port doesn't exist in the container: pass the device in (AddDevice= or devices:) or plug the USB modem in, see docs/host-prep.md; waiting for it"
+		until [ -e "$modem_port" ]; do
+			sleep 2
+		done
+		echo "$name: modem port $modem_port appeared; starting"
+	fi
+fi
 
 wait_s=${FSP_BROKER_WAIT:-15}
 case "$wait_s" in

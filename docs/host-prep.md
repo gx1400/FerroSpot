@@ -426,15 +426,63 @@ A hat wired to its own USB-serial adapter needs one with **3.3 V** logic: a
    speed = 115200
    ```
    The MMDVM_HS hats answer at 115200; the first-run setup's probe reports
-   the speed it found. The shipped quadlet also passes `/dev/ttyAMA0`. A Pi
-   always has it; on a host without it Podman doesn't start the container
-   (untested), so remove that line from your copy of `ferrospot.container`
-   there, and again whenever you replace the file. Rootful Docker uses
-   `dialout`'s numeric group ID instead of `keep-groups` (step 6).
+   the speed it found. Some other boards and firmware builds use 460800
+   (untested). At the wrong speed the port opens but the modem doesn't
+   answer: the dashboard's Radio card shows the modem closed with "The
+   modem does not answer", and MMDVM-Host's log says it couldn't read the
+   firmware version. Run the first-run setup's modem search again, or try
+   the other speed in Settings → Radio.
+
+   The shipped quadlet also passes `/dev/ttyAMA0`. A Pi always has it; on a
+   host without it Podman doesn't start the container (untested), so
+   remove that line from your copy of `ferrospot.container` there, and
+   again whenever you replace the file. Rootful Docker uses `dialout`'s
+   numeric group ID instead of `keep-groups` (step 6).
 4. **Plug the modem in before the container starts.** The device is bound
    when the container starts. After unplugging and replugging it, restart
    the container (`restart ferrospot`, with `--machine`, step 4). FerroSpot
-   doesn't follow a replugged modem by itself yet (#232).
+   doesn't follow a replugged modem by itself yet (#232). When the
+   configured port doesn't exist inside the container, MMDVM-Host isn't
+   started: the container log says once
+   `MMDVM-Host: modem port /dev/ttyUSB0 doesn't exist in the container`,
+   and MMDVM-Host starts as soon as the port appears. Until then the
+   dashboard shows the modem's state as unknown.
+5. **The modem's Nextion header still works.** A Nextion screen on the
+   modem board's header talks through the same USB link, so
+   `display.port = "modem"` (Settings → Screen) works as it does on a hat
+   (untested over USB).
+6. **Flashing the modem's firmware** isn't something FerroSpot does over
+   USB. A hat behind a USB-serial adapter has no BOOT0 and reset lines
+   from the Pi's header; flash it with the adapter's DTR and RTS lines
+   wired to those pins, or on a Pi's header. Boards with native USB
+   (STM32 with a USB port) are flashed in DFU mode with the vendor's tool.
+   Stop FerroSpot first (`stop ferrospot`, with `--machine`, step 4), so
+   nothing else holds the port.
+
+#### Other hosts: virtual machines and Unraid
+
+These are untested; each passes the USB device to the system that runs
+FerroSpot, which then follows steps 1 to 4.
+
+- **Proxmox VE:** in the VM's *Hardware*, *Add → USB Device*, choose
+  *Use USB Vendor/Device ID* and the modem (`1a86:7523` for a CH340). By
+  ID, the VM keeps the modem whichever port it is in; by port, it keeps
+  that port. Two CH340s need *Use USB Port*.
+- **libvirt (virt-manager, `virsh`):** add a USB host device, for example
+  with `virsh attach-device <vm> modem.xml --persistent` and
+  ```xml
+  <hostdev mode="subsystem" type="usb" managed="yes">
+    <source><vendor id="0x1a86"/><product id="0x7523"/></source>
+  </hostdev>
+  ```
+- **Unraid (Docker):** in the container template, add a *Device* entry
+  with the host path `/dev/serial/by-id/<modem>` and the container path
+  `/dev/ttyUSB0` (Docker's `--device=<by-id>:/dev/ttyUSB0`). Unraid runs
+  Docker as root, so add the device's group as an extra parameter,
+  `--group-add=<gid>`, with the number `stat -c %g /dev/ttyUSB0` prints on
+  the Unraid console; without it the container's user can't open the port.
+  Unraid's kernel also needs a driver for the bridge: the modem is listed
+  in `ls /dev/serial/by-id/` when it has one.
 
 ### Two radios on one host
 

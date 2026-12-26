@@ -1,7 +1,8 @@
 #!/bin/sh
 # Unit tests for rootfs/usr/local/lib/ferrospot/run-when-configured: it idles
 # without an INI, waits for the MQTT broker named in the INI, gives up after
-# FSP_BROKER_WAIT seconds, and then starts the program with the INI.
+# FSP_BROKER_WAIT seconds, waits for a serial modem port that is missing,
+# and then starts the program with the INI.
 # `bash` (the TCP probe), `sleep` and the program are stubs on PATH; nothing
 # connects anywhere. Fold into scripts/shell-tests.sh once #99 lands.
 # Usage: scripts/run-when-configured-test.sh
@@ -136,6 +137,51 @@ if [ "$rc" -eq 0 ] && grep -q '^started' "$work/out"; then
 	:
 else
 	fail "bad FSP_BROKER_WAIT falls back"
+fi
+
+# modem_ini <port> [protocol]: an MMDVM-Host INI with a serial modem and no broker.
+modem_ini() {
+	printf '[General]\nCallsign=N0CALL\n\n[Modem]\nProtocol=%s\nUARTPort=%s\nUARTSpeed=115200\n' \
+		"${2:-uart}" "$1" >"$work/test.ini"
+}
+
+# The modem's port exists (a by-id link, followed): no wait, no message.
+stubs 1
+: >"$work/ttyUSB0"
+ln -s "$work/ttyUSB0" "$work/by-id-modem"
+modem_ini "$work/by-id-modem"
+run "$work/test.ini" Prog
+if [ "$rc" -eq 0 ] && grep -q '^started' "$work/out" && [ ! -s "$work/sleeps" ] &&
+		! grep -q 'modem port' "$work/out"; then
+	:
+else
+	fail "starts at once when the modem port exists"
+fi
+
+# The port is missing: says so once, waits (2 s steps), starts when it appears.
+stubs 1
+rm -f "$work/ttyUSB0"
+# This sleep stub makes the port appear on its third call.
+printf '#!/bin/sh\necho "sleep $*" >>"%s/sleeps"\n[ "$(wc -l <"%s/sleeps")" -lt 3 ] || : >"%s/ttyUSB0"\n' \
+	"$work" "$work" "$work" >"$work/bin/sleep"
+run "$work/test.ini" Prog
+if [ "$rc" -eq 0 ] && grep -q '^started' "$work/out" &&
+		[ "$(grep -c "modem port $work/by-id-modem doesn't exist" "$work/out")" -eq 1 ] &&
+		grep -q 'host-prep' "$work/out" && grep -q 'modem port .* appeared' "$work/out" &&
+		[ "$(grep -c '^sleep 2$' "$work/sleeps")" -eq 3 ]; then
+	:
+else
+	fail "waits for a missing modem port"
+fi
+
+# A null modem, or an INI without [Modem] (the gateways): no port check.
+stubs 1
+modem_ini "$work/nowhere" null
+run "$work/test.ini" Prog
+if grep -q '^started' "$work/out" && [ ! -s "$work/sleeps" ]; then
+	:
+else
+	fail "no port check without a serial modem"
 fi
 
 if [ "$failures" -ne 0 ]; then
