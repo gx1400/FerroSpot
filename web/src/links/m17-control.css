@@ -1,4 +1,5 @@
-/* The M17 panel of the link control (#704, docs/ux.md → Link control). */
+/* The M17 panel of the link control (#704, docs/ux.md → Link control), and
+ * the D-Star panel's form (#723), which is laid out the same way. */
 .m17-control {
   display: grid;
   gap: var(--space-3);
@@ -38,7 +39,8 @@
   min-width: 0;
 }
 
-.m17-field input {
+.m17-field input,
+.m17-field select {
   min-height: var(--target-touch);
   min-width: 0;
   max-width: 100%;
@@ -50,7 +52,8 @@
   font: inherit;
 }
 
-.m17-field input:disabled {
+.m17-field input:disabled,
+.m17-field select:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
@@ -90,6 +93,22 @@
 
 .link-result[aria-pressed='true'] .m17-address {
   color: inherit;
+}
+
+/* D-Star: a name the list doesn't have. A warning, not an error: the icon
+ * carries the tone, the words say it (WCAG 1.4.1). */
+.m17-control .link-warning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.m17-control .link-warning > .badge-icon {
+  flex: none;
+  align-self: center;
+  color: var(--warn-fg);
 }
 
 .m17-control .link-progress[data-phase='failed'] {
