@@ -508,7 +508,8 @@ async fn require_toml_content_type(req: Request, next: Next) -> Response {
 ///
 /// `under_voltage` (#443, as in the stream's `health`): to the same callers
 /// and to a signed-in user, whose System health card falls back to this
-/// answer while the live stream is down.
+/// answer while the live stream is down. `clock_synced` (#442) goes to the
+/// same callers.
 async fn health(
     AxState(state): AxState<Arc<State>>,
     client: crate::auth::http::Client,
@@ -541,10 +542,16 @@ async fn health(
         }
     }
     let power = state.feed.hub().power().wire();
-    if let Some(p) = power
+    let clock = state.feed.hub().clock().wire();
+    if (power.is_some() || clock.is_some())
         && (local_or_open || crate::auth::http::current_session(&state.auth, &headers).is_some())
     {
-        answer["under_voltage"] = json!(p);
+        if let Some(p) = power {
+            answer["under_voltage"] = json!(p);
+        }
+        if let Some(synced) = clock {
+            answer["clock_synced"] = json!(synced);
+        }
     }
     Json(answer)
 }

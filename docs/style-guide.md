@@ -61,7 +61,7 @@ These rules apply to every Markdown file, including `README.md`, `AGENTS.md`, an
 
 - **Formatting & toolchain:** Use the pinned toolchain in [`rust-toolchain.toml`](../rust-toolchain.toml) and default `cargo fmt --all` formatting (no custom overrides).
 - **Safety & lints:**
-  - `unsafe_code = "forbid"` workspace-wide — do not introduce `unsafe`.
+  - `unsafe_code = "deny"` workspace-wide — do not introduce `unsafe`. The one exception is the audited `adjtimex` reader in `crates/ferrospot/src/clock.rs` (decision 128); any other needs its own decision. `clippy::undocumented_unsafe_blocks` is denied, so an `unsafe` block without a `// SAFETY:` comment fails the build.
   - Pass `cargo clippy --workspace --all-targets -- -D warnings` (workspace enables `clippy::pedantic`, `unwrap_used = "warn"` and `expect_used = "warn"`).
   - Never call `.unwrap()` or `.expect()` in production/runtime paths; handle errors explicitly. Both are allowed only in `#[cfg(test)]` (see [`clippy.toml`](../clippy.toml)).
   - Prefer checked arithmetic (`checked_add`, `try_from`, `Duration::try_from_secs_f64`) on external/untrusted numbers and floats.

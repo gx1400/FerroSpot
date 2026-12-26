@@ -1,7 +1,7 @@
 // DMR network login state (#193): what the Networks card and the status bar say.
 import { describe, expect, it } from 'vitest'
 import type { Feed, NetworkLink, Snapshot } from './feed.ts'
-import { dmrNetworkStatus, networkState, powerRows } from './status.ts'
+import { clockRows, dmrNetworkStatus, networkState, powerRows } from './status.ts'
 
 const SNAP: Snapshot = { connected: true, services: {}, last_heard: [] }
 const feed = (over: Partial<Snapshot>): Feed => ({ stream: 'open', snapshot: { ...SNAP, ...over } })
@@ -52,6 +52,21 @@ describe('dmrNetworkStatus', () => {
     const odd = dmrNetworkStatus(nets({ BM: { action: 'x', state: 'unknown', reason: 'weird' } }))
     expect(odd).toEqual({ tone: 'warn', text: 'Not logged in', detail: 'BM: Check the network in Settings → Network logins.' })
     expect(dmrNetworkStatus(nets({ BM: { action: 'failed' } }), true)).toMatchObject({ text: 'Login failed' })
+  })
+})
+
+describe('clockRows (#442)', () => {
+  const health = (clock_synced?: boolean) =>
+    ({ state: 'ok', data: { status: 'ok', version: '0.1.0', clock_synced } }) as const
+  it('is a warning row only while the clock is not synchronised', () => {
+    expect(clockRows({ state: 'loading' })).toEqual([])
+    expect(clockRows({ state: 'error', message: 'x' })).toEqual([])
+    // Unreadable (left out) and synchronised: no row.
+    expect(clockRows(health())).toEqual([])
+    expect(clockRows(health(true))).toEqual([])
+    const rows = clockRows(health(false))
+    expect(rows).toEqual([['Clock', { tone: 'warn', text: 'Not synchronised yet', detail: expect.any(String) }, 'clock']])
+    expect(rows[0]?.[1].detail).toContain('This goes by itself once it has the time')
   })
 })
 

@@ -431,7 +431,15 @@ const snapshotDecoder = object<Snapshot>({
  * health answer. */
 const underVoltage: Decoder<Health['under_voltage']> = (v) => (v === 'ok' || v === 'seen' ? v : undefined)
 
-const healthDecoder = object<Health>({ status: text(), version: text(), under_voltage: underVoltage })
+/** Anything but a boolean says nothing, as for `under_voltage`. */
+const clockSynced: Decoder<Health['clock_synced']> = (v) => (typeof v === 'boolean' ? v : undefined)
+
+const healthDecoder = object<Health>({
+  status: text(),
+  version: text(),
+  under_voltage: underVoltage,
+  clock_synced: clockSynced,
+})
 
 const heartbeatDecoder = object<Heartbeat>({ interval_ms: count, server_ms: count, version: text() })
 

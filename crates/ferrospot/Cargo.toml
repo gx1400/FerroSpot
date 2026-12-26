@@ -41,6 +41,11 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pe
 # `termios` and `event` (`poll`): the modem probe's serial port (#127).
 rustix = { version = "1.1.6", default-features = false, features = ["event", "fs", "std", "termios"] }
 
+# The kernel's clock state (#442, decision 128): `adjtimex`, which rustix
+# doesn't offer. Already in the build through tokio and rustix.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.191"
+
 [lints]
 workspace = true
 

@@ -317,6 +317,31 @@ describe('radio and system split', () => {
     expect(within(screen.getByTestId('config')).getByText('Invalid')).toBeInTheDocument()
   })
 
+  it('shows a Clock row while the clock is not synchronised, and drops it by itself (#442)', async () => {
+    mockFetch({})
+    render(<App />)
+    const snapshot = full(SNAPSHOT)
+    const health = { status: 'ok', version: '0.1.0', broker_connected: true }
+    // Unsynced: the row, as a warning.
+    FakeEventSource.last?.emit('snapshot', { ...snapshot, health: { ...snapshot.health, clock_synced: false } })
+    const row = await screen.findByTestId('clock')
+    expect(within(row).getByText('Not synchronised yet')).toBeInTheDocument()
+    expect(row).toHaveTextContent('networks may refuse it')
+    expect(screen.getByText('Clock')).toBeInTheDocument()
+    expect(screen.getByTestId('system')).toHaveAttribute('data-degraded', 'true')
+    expect(screen.getByText('1 problem')).toBeInTheDocument()
+    // Synced: it clears by itself.
+    act(() => FakeEventSource.last?.emit('health', { ...health, clock_synced: true }))
+    await screen.findByText('All OK')
+    expect(screen.queryByTestId('clock')).toBeNull()
+    // Back, then unreadable (the field left out): no row either.
+    act(() => FakeEventSource.last?.emit('health', { ...health, clock_synced: false }))
+    await screen.findByTestId('clock')
+    act(() => FakeEventSource.last?.emit('health', health))
+    await screen.findByText('All OK')
+    expect(screen.queryByTestId('clock')).toBeNull()
+  })
+
   it('shows a Power row with supply advice once the Pi reported under-voltage (#443)', async () => {
     mockFetch({})
     render(<App />)

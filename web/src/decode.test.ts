@@ -358,6 +358,18 @@ describe('REST decoders', () => {
       status: 'ok',
       version: '0.1.0',
     })
+    // The clock (#442): only a boolean says anything.
+    for (const clock_synced of [true, false]) {
+      expect(decodeHealth({ status: 'ok', version: '0.1.0', clock_synced })).toEqual({
+        status: 'ok',
+        version: '0.1.0',
+        clock_synced,
+      })
+    }
+    expect(decodeHealth({ status: 'ok', version: '0.1.0', clock_synced: 'no' })).toEqual({
+      status: 'ok',
+      version: '0.1.0',
+    })
     expect(() => decodeHealth('ok')).toThrow(DecodeError)
     expect(
       decodeHeartbeat({ interval_ms: 5000, server_ms: 1797654634623, version: '0.1.0' }),
