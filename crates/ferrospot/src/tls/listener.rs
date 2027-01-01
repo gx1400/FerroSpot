@@ -436,7 +436,8 @@ pub(crate) mod tests {
         let (cert_b, key_b) = cert::tests::self_signed_pem(&["localhost"]);
         let resolver = Arc::new(Resolver::default());
         let server = Server::start(
-            "127.0.0.1:0".parse().unwrap(),
+            // Not port 0: the end of this test looks whether it is closed.
+            SocketAddr::from(([127, 0, 0, 1], crate::test_ports::free_port())),
             server_config(Arc::clone(&resolver)).unwrap(),
             router(),
         )

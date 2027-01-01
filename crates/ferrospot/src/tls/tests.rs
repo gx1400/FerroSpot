@@ -13,34 +13,9 @@ use tokio::sync::watch;
 use tower::ServiceExt as _;
 
 use super::*;
+use crate::test_ports::free_port;
 use crate::tls::cert::tests::{self_signed_pem, temp_dir};
 use crate::tls::listener::tests::{https_get, https_send};
-
-/// A loopback port nothing listens on, never the same one twice in this test
-/// process. The OS can hand a port that was just released out again, so a
-/// test that took one port for HTTPS and its harness another for HTTP (or a
-/// test running alongside) could get the same number, and the HTTPS bind
-/// then failed with the manager in `Error` (#287's CI run 50540980779).
-pub(crate) fn free_port() -> u16 {
-    static GIVEN: std::sync::Mutex<std::collections::BTreeSet<u16>> =
-        std::sync::Mutex::new(std::collections::BTreeSet::new());
-    loop {
-        let port = std::net::TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        if GIVEN.lock().unwrap().insert(port) {
-            return port;
-        }
-    }
-}
-
-#[test]
-fn free_ports_are_never_handed_out_twice() {
-    let ports: std::collections::BTreeSet<u16> = (0..200).map(|_| free_port()).collect();
-    assert_eq!(ports.len(), 200);
-}
 
 pub(crate) struct Harness {
     pub https: Https,

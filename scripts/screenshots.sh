@@ -39,7 +39,7 @@ if [ "$mqtt_port" -lt 1 ] || [ "$mqtt_port" -gt 65535 ]; then
 fi
 
 engine=${ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}
-playwright=mcr.microsoft.com/playwright:v1.66.0-noble@sha256:53d5d5e3cd8179ce4918b00797931f5bc2c4ea4963349bef423e6d43628308e9
+playwright=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e4815b5ff11cda4a541946976a4d75be8ad3aa034198628327e1e251067d79e
 root=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=/dev/null # lib/fsp-auth.sh, checked on its own
 . "$root/scripts/lib/fsp-auth.sh"
@@ -119,8 +119,8 @@ capture='
 		sleep 1
 	done
 	cd /tmp
-	curl -fsSLo pw.tgz https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.0.tgz
-	echo "56302d9afa08d04e6835879ab3b978b153726ebd90d1f5baed82d019d5d0818bc6e185760e2bed48345a2a756e26e45886a13a941b3f31babb0741442eea528c  pw.tgz" | sha512sum -c - >/dev/null
+	curl -fsSLo pw.tgz https://registry.npmjs.org/playwright-core/-/playwright-core-1.66.1.tgz
+	echo "94fe5e7c097e8185a29c0c58e7bc3d366af1f38286e714f1c0d90ca7ec328041555c72cb8d222856a46a5b40e02652dc4ddaf8a8e2a3ca2c8c6f7b4b1f124102  pw.tgz" | sha512sum -c - >/dev/null
 	tar -xzf pw.tgz
 	shot() { node package/cli.js screenshot --wait-for-timeout=1500 "$@" >/dev/null; }
 	both() {

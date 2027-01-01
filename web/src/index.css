@@ -313,6 +313,16 @@
   flex-direction: column;
 }
 
+/* Scroll anchoring keeps the page still when content above the view changes
+ * size, by holding one visible node in place. A card's live content (a new
+ * Activity row pushes the others down) must never be that node: the browser
+ * would scroll the page by a row each time it changed, and the whole
+ * dashboard would jump under the pointer (#888, #941). The slots are placed
+ * by the grid and don't move, so they anchor instead. */
+.card-slot > * {
+  overflow-anchor: none;
+}
+
 .grid[data-editing] .card-slot {
   outline: 1px dashed var(--border-strong);
   outline-offset: 4px;

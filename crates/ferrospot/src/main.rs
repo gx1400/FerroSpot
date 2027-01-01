@@ -44,6 +44,8 @@ mod stream;
 mod supervise;
 mod system;
 mod talkgroups;
+#[cfg(test)]
+mod test_ports;
 mod tls;
 mod waitidle;
 

@@ -163,6 +163,36 @@ export async function waitForRouteData(page: Page, route: Route) {
   else if (route.path === '/simple') await expect(page.locator('[data-testid="simple-now"]:not([data-state="loading"])')).toBeVisible()
 }
 
+/** Let the live data stand still from the call this returns on: later calls,
+ * links and states are dropped. Heartbeats still pass, so the page stays
+ * live. For a test that reads a page twice and has to find the same calls
+ * and card heights (#769). Call before `goto`, and hold once the data the
+ * test needs is there. */
+export async function holdableData(page: Page): Promise<() => Promise<void>> {
+  await page.addInitScript(() => {
+    type Listener = EventListenerOrEventListenerObject
+    type Add = (type: string, listener: Listener, opts?: boolean | AddEventListenerOptions) => void
+    const w = window as unknown as { __held?: boolean }
+    const add = EventSource.prototype.addEventListener as Add
+    EventSource.prototype.addEventListener = function (this: EventSource, type: string, listener: Listener, opts?: boolean | AddEventListenerOptions) {
+      if (['open', 'error', 'heartbeat'].includes(type)) return add.call(this, type, listener, opts)
+      const unlessHeld = (ev: Event) => {
+        if (w.__held) return
+        if (typeof listener === 'function') listener.call(this, ev)
+        else listener.handleEvent(ev)
+      }
+      add.call(this, type, unlessHeld, opts)
+    } as EventSource['addEventListener']
+  })
+  return () =>
+    page.evaluate(async () => {
+      ;(window as unknown as { __held?: boolean }).__held = true
+      // An event that just came is drawn about a frame later (BATCH_MS in
+      // src/stream.ts).
+      await new Promise((drawn) => setTimeout(drawn, 100))
+    })
+}
+
 /** Keep a signed-in tab on the dashboard of an instance with no config or
  * a broken one: the dashboard sends each tab to the setup once (#127,
  * setup.e2e.ts), and this marks the trip as made. Call before `goto`. */

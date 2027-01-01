@@ -23,7 +23,7 @@ engine=${ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podm
 # Same tag as scripts/screenshots.sh, pinned by its multi-arch index digest so
 # arm64 machines run it natively (emulated timings are meaningless). Must match
 # @playwright/test in web/package.json, whose version picks the browser build.
-playwright=mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+playwright=mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
 # The reverse proxy for the base-path run (#205 part B), by its multi-arch
 # index digest.
 caddy=docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0

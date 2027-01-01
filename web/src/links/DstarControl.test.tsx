@@ -366,7 +366,8 @@ describe('link, change and unlink', () => {
     ui()
     await send('DCS001 A')
     const group = await screen.findByRole('group', { name: ASK })
-    expect(within(group).getByText(ASK)).toHaveFocus()
+    // The question takes the focus in an effect after it is drawn (#939).
+    await waitFor(() => expect(within(group).getByText(ASK)).toHaveFocus())
     press(within(group).getByRole('button', { name: 'Wait' }))
     expect(screen.queryByRole('group', { name: ASK })).toBeNull()
     expect(linkButton()).not.toHaveAttribute('aria-disabled')
@@ -496,7 +497,8 @@ describe('where the link returns (#610)', () => {
     providers = [kept({ ...RECONNECT, startup: 'XRF012 A' })]
     await act(async () => answer(json({ applied: true, report: { restarted: ['dstargateway'], restart_errors: [] } })))
     await waitFor(() => expect(status()).toHaveTextContent('XRF012 A is now the default link.'))
-    expect(status()).toHaveFocus()
+    // The status line takes the focus in an effect after it is drawn (#939).
+    await waitFor(() => expect(status()).toHaveFocus())
     expect(screen.queryByTestId('link-returns-line-dstar')).not.toBeInTheDocument()
     expect(linkButton()).not.toHaveAttribute('aria-disabled')
   })

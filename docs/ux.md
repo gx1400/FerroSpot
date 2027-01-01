@@ -987,7 +987,10 @@ On desktop the dashboard is a **grid of placed cards** (#426, decision 132,
 layout, and the page draws it there with CSS `grid-column` and `grid-row`.
 Nothing is measured or repacked to draw the page, so the first frame is the
 final one, and no card moves when a call starts, data arrives or another
-card's content grows.
+card's content grows. The page doesn't scroll by itself either: the
+browser's scroll anchoring holds a card's slot still, never a row of its
+live content, so a new Activity row doesn't shift the whole page by a row
+under the pointer (`overflow-anchor: none` on the cards; #888, #941).
 
 - **Columns and rows.** 12 fluid columns from 1200 px wide, 8 on a narrow
   desktop (1024 to 1199 px, and the tall, wide tablet viewport). Rows are

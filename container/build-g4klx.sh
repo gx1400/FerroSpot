@@ -176,13 +176,14 @@ sed -i 's/tm->tm_sec, type,$/tm->tm_sec, type.c_str(),/' "$hl"
 # The remote-control port (link/unlink, decision 79) binds the gateway's
 # outgoing address, which must stay "any" for the reflectors; with host
 # networking that would open it to the LAN. Bind it to loopback, where
-# FerroSpot's link provider is the only client.
+# FerroSpot's link provider is the only client. Upstream also passes the
+# gateway's IPv6 address; an empty one opens no IPv6 socket at all.
 th=$dstar/DStarGateway/DStarGatewayThread.cpp
-grep -q 'new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress)' "$th" || {
+grep -q 'new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6)' "$th" || {
 	echo "build-g4klx.sh: DStarGatewayThread.cpp no longer creates the remote handler as expected; check upstream" >&2
 	exit 1
 }
-sed -i 's/new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress)/new CRemoteHandler(m_remotePassword, m_remotePort, "127.0.0.1")/' "$th"
+sed -i 's/new CRemoteHandler(m_remotePassword, m_remotePort, m_gatewayAddress, m_gatewayAddress6)/new CRemoteHandler(m_remotePassword, m_remotePort, "127.0.0.1", "")/' "$th"
 "$wrap_dir/xx-clang" -O2 -Wall -Wextra -Werror -c "$wrap_dir/curl-stub.c" -o "$wrap_dir/curl-stub.o"
 llvm-ar rcs "$wrap_dir/libcurl-stub.a" "$wrap_dir/curl-stub.o"
 make -C "$dstar" -j"$(nproc)" -o VersionInfo/GitVersion.h DStarGateway/dstargateway \

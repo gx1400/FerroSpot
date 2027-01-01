@@ -203,9 +203,7 @@ async fn every_other_answer_has_its_kind() {
 
 #[tokio::test]
 async fn a_closed_port_and_a_name_that_does_not_resolve() {
-    let closed = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
-    let port = closed.local_addr().unwrap().port();
-    drop(closed);
+    let port = crate::test_ports::free_port();
     let out = run("127.0.0.1", port, Duration::from_secs(2)).await;
     assert_eq!(out.kind, Kind::Closed);
     let out = run("nope.example.invalid", 17000, Duration::from_secs(5)).await;

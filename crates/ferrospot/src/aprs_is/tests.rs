@@ -244,9 +244,7 @@ async fn reconnects_without_a_login_reply_or_after_a_too_long_line() {
 
 #[tokio::test]
 async fn tries_again_after_a_refused_connect_or_a_reset() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    drop(listener);
+    let port = crate::test_ports::free_port();
     let (_config, config_rx) = watch::channel(Some(settings(port)));
     let (_packets, outbound) = mpsc::channel(1);
     tokio::spawn(run(config_rx, outbound, timing()));

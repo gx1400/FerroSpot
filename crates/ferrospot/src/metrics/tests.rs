@@ -186,10 +186,15 @@ fn view<'a>(build: &'a crate::about::Build, s: &'a Snapshot) -> View<'a> {
     }
 }
 
+/// A build with a known commit and architecture: the machine running the
+/// test may be any (an arm64 laptop reports `arm64`, #937).
 fn build() -> crate::about::Build {
-    crate::about::Build::from_lookup(|k| {
-        (k == "FSP_BUILD_COMMIT").then(|| "0123456789abcdef0123456789abcdef01234567".to_owned())
-    })
+    crate::about::Build {
+        arch: "amd64",
+        ..crate::about::Build::from_lookup(|k| {
+            (k == "FSP_BUILD_COMMIT").then(|| "0123456789abcdef0123456789abcdef01234567".to_owned())
+        })
+    }
 }
 
 /// Sample lines of `family` in `out`.

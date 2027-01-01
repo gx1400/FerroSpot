@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use ferrospot_config::model::Mqtt;
-use tokio::net::TcpListener;
 
 use super::*;
 use crate::feed::coverage_tests::{FakeBroker, Seen};
+use crate::test_ports::free_port;
 
 /// A fresh directory with `rendered/` and a fake `/` below it.
 fn sources(tag: &str) -> Sources {
@@ -207,19 +207,15 @@ async fn run_without_a_broker_waits_and_ends_with_the_sender() {
 
 #[tokio::test]
 async fn run_retries_an_unreachable_broker_until_the_target_changes() {
-    async fn closed_port() -> u16 {
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        l.local_addr().unwrap().port()
-    }
     let target = |port| BrokerTarget::from_config(&Mqtt::Embedded, port, None);
     // No broker yet; then one that refuses connections.
     let (tx, rx) = watch::channel(None);
     let task = tokio::spawn(run(rx, sources("retry")));
     tokio::time::sleep(Duration::from_millis(50)).await;
-    tx.send(Some(target(closed_port().await))).unwrap();
+    tx.send(Some(target(free_port()))).unwrap();
     // Past the first 1 s backoff, so a second error is logged quietly.
     tokio::time::sleep(Duration::from_millis(1300)).await;
-    tx.send(Some(target(closed_port().await))).unwrap();
+    tx.send(Some(target(free_port()))).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     drop(tx);
     tokio::time::timeout(Duration::from_secs(5), task)

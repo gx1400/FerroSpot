@@ -11,6 +11,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{mpsc, watch};
 
 use super::*;
+use crate::test_ports::free_port;
 
 const NOW: &str = "2026-12-17T00:00:00Z";
 
@@ -446,19 +447,15 @@ async fn run_connects_asks_for_modem_info_and_follows_events() {
 
 #[tokio::test]
 async fn run_keeps_retrying_an_unreachable_broker_until_the_target_changes() {
-    async fn closed_port() -> u16 {
-        let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        l.local_addr().unwrap().port()
-    }
     let feed = Arc::new(Feed::default());
     let target = |port| BrokerTarget::from_config(&Mqtt::Embedded, port, None);
-    let (tx, rx) = watch::channel(Some(target(closed_port().await)));
+    let (tx, rx) = watch::channel(Some(target(free_port())));
     let task = tokio::spawn(run(Arc::clone(&feed), rx));
     // Past the first 1 s backoff, so a second error is logged quietly.
     tokio::time::sleep(Duration::from_millis(1300)).await;
     assert!(!feed.snapshot().connected);
     // A new target while backing off switches to it at once.
-    tx.send(Some(target(closed_port().await))).unwrap();
+    tx.send(Some(target(free_port()))).unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     // Dropping the sender while backing off ends the loop.
     drop(tx);

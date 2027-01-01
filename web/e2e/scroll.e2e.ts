@@ -240,3 +240,53 @@ test.describe('desktop: the shell scrolls inside main', () => {
     expect(model).toEqual({ body: 'hidden', main: 'auto', long: false })
   })
 })
+
+test('the desktop dashboard holds still while a card’s live content changes', { annotation: [issue(888), issue(941)] }, async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${TARGETS.sim}/`)
+  await expect.poll(() => page.locator('[data-card="activity"] li').count(), { timeout: 60_000 }).toBeGreaterThanOrEqual(3)
+  // Activity's rows are the first thing in view: the node the browser would
+  // hold still when content above changes (scroll anchoring).
+  await page.locator('[data-card="activity"]').evaluate((card) => {
+    const main = document.querySelector('main')!
+    main.scrollTop += card.getBoundingClientRect().bottom - main.getBoundingClientRect().top - 150
+  })
+  // The scroll event of that move comes a frame later: let it pass.
+  await page.waitForTimeout(300)
+  // The scroll took: the card straddles <main>'s top, rows in view.
+  const at = await page.locator('[data-card="activity"]').evaluate((card) => {
+    const c = card.getBoundingClientRect()
+    const m = document.querySelector('main')!.getBoundingClientRect()
+    return { above: c.top < m.top, below: c.bottom > m.top }
+  })
+  expect(at).toEqual({ above: true, below: true })
+  const watched = await page.evaluate(
+    (ms) =>
+      new Promise<{ moves: number[]; rows: number }>((resolve) => {
+        const main = document.querySelector('main')!
+        const start = main.scrollTop
+        const moves: number[] = []
+        main.addEventListener('scroll', () => {
+          const moved = Math.round(main.scrollTop - start)
+          if (moved !== 0) moves.push(moved)
+        })
+        // Rows added or removed: what moves the others, not a text change.
+        let rows = 0
+        const isRow = (n: Node) => n.nodeName === 'LI'
+        const seen = new MutationObserver((records) => {
+          for (const r of records) rows += [...r.addedNodes, ...r.removedNodes].filter(isRow).length
+        })
+        seen.observe(document.querySelector('[data-card="activity"]')!, { childList: true, subtree: true })
+        setTimeout(() => {
+          seen.disconnect()
+          resolve({ moves, rows })
+        }, ms)
+      }),
+    15_000,
+  )
+  // Rows came and went in the card, and the page never moved.
+  expect(watched.rows).toBeGreaterThan(0)
+  expect(watched.moves).toEqual([])
+})

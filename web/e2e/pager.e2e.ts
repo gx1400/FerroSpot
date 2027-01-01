@@ -6,6 +6,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { WIRE } from '../src/gps/fixture.ts'
 import { resetLayout } from './auth.ts'
+import { holdableData } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 /** Runs in the page before the app: the stream's snapshot offers the
@@ -187,10 +188,14 @@ test.describe('phone 390x844: Satellites in the layout', () => {
   // #842 part A: a size change packs the edit preview as Done will, pulling
   // cards back onto earlier pages; the resized card keeps focus on its page.
   test('the edit preview after a size change shows the pages Done gives', { annotation: issue(842) }, async ({ page }) => {
+    const hold = await holdableData(page)
     await page.addInitScript(offerSky, WIRE)
     await page.goto(TARGETS.sim + '/')
     await expect(page.locator('.pager-page [data-card="satellites"] .card')).toHaveCount(1, { timeout: 30_000 })
     await expect(page.locator('.pager[data-packed]')).toHaveCount(1)
+    // The preview and Done measure the cards one after the other (#890): a
+    // call in between would change their heights.
+    await hold()
     const cards = () =>
       page.evaluate(() =>
         [...document.querySelectorAll('.pager-page')].map((p) =>

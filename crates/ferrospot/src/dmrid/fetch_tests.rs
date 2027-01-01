@@ -404,10 +404,7 @@ async fn reports_broken_and_slow_servers() {
     req.timeouts.body = Duration::from_millis(200);
     assert_eq!(error(&req).await, "timed out");
     // Nothing listening.
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
+    let port = crate::test_ports::free_port();
     let e = error(&request(&format!("http://127.0.0.1:{port}/"))).await;
     assert!(e.starts_with("connecting to 127.0.0.1: "), "{e}");
 }

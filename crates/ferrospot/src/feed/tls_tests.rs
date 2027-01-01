@@ -375,12 +375,7 @@ async fn reports_a_host_no_certificate_can_match() {
 
 #[tokio::test]
 async fn reports_a_closed_port() {
-    let port = TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = crate::test_ports::free_port();
     let file = CaFile::new(&Ca::new().pem);
     let error = failure(&target("127.0.0.1", port, file.0.clone())).await;
     assert!(error.starts_with("connecting: "), "{error}");

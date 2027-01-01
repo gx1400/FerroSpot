@@ -5,7 +5,7 @@
 // (#304, `[web] lookup`) is what a browser that hasn't picked one gets,
 // anonymous viewers included.
 import { expect, test, type Page } from '@playwright/test'
-import { ACTIVITY_ROWS, waitForActivity, waitForCalls } from './lib/browser.ts'
+import { ACTIVITY_ROWS, holdableData, waitForActivity, waitForCalls } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 const DISPLAY_KEY = 'ferrospot.display'
@@ -46,10 +46,13 @@ test.describe('callsign lookup links', { annotation: issue(297) }, () => {
 
   test('Latest per station: one link per station, reached with Tab from its row', async ({ page }) => {
     const requests = noLookupRequests(page)
+    const hold = await holdableData(page)
     await page.goto(`${TARGETS.sim}/activity?view=stations`)
     await waitForActivity(page, 2)
     const withLink = page.locator(ACTIVITY_ROWS).filter({ has: page.getByTestId('lookup-link') }).first()
     await expect(withLink).toBeVisible()
+    // A call would put another station's row first, or draw this one anew.
+    await hold()
     await withLink.getByRole('button').focus()
     await page.keyboard.press('Tab')
     await expect(withLink.getByRole('link', { name: LABEL })).toBeFocused()

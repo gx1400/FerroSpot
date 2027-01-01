@@ -6,6 +6,10 @@ use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+#[path = "../src/test_ports.rs"]
+mod test_ports;
+use test_ports::free_port;
+
 const ALLOW: &str = "FSP_ALLOW_UNAUTHENTICATED_NETWORK";
 /// Counts as a network address for the check, but only this machine can reach
 /// it, so the tests never open a port to the network.
@@ -194,15 +198,6 @@ fn without_an_admin_the_server_prints_a_setup_code() {
     let (started, _, output) = run_until(cmd, "Setup code: ");
     assert!(started, "{output}");
     assert!(output.contains("valid 30 minutes"), "{output}");
-}
-
-/// A free port on loopback, for the HTTPS listener.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 fn listens(port: u16) -> bool {

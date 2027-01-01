@@ -11,6 +11,7 @@ import { resetLayout } from './auth.ts'
 import { BUDGETS } from './budgets.ts'
 import { AXE_GAPS } from './gaps.ts'
 import { triage } from './lib/axe.ts'
+import { holdableData } from './lib/browser.ts'
 import { WIRE } from '../src/gps/fixture.ts'
 import { issue, TARGETS } from './targets.ts'
 
@@ -236,9 +237,12 @@ for (const d of PAGED) {
     })
 
     test('every card on screen shows all of itself or scrolls to it', { annotation: issue(459) }, async ({ page }) => {
+      const hold = await holdableData(page)
       await page.addInitScript(offerSky, SKY)
       await page.goto(TARGETS.sim + '/')
       await expect(page.locator('.pager-page [data-card="satellites"] .card')).toHaveCount(1, { timeout: 30_000 })
+      // The Now card grows when a call starts and shrinks when it ends (#678).
+      await hold()
       const cards = (await pagesOf(page)).flat()
       // Open every folded card (System health's "All OK" line on a tablet).
       for (const id of cards) {
