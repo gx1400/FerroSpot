@@ -1934,7 +1934,13 @@ the radio).
     your own, or one it lists none for) is refused by the hotspot before
     anything is sent (#819), in the server's sentence (*M17-BYG has no
     module B; it lists A. Nothing was changed: choose one of its
-    modules.*), so the current link stays. The reflector and module that are
+    modules.*), so the current link stays. A module it lists as encrypted
+    is refused too (#971: *M17-SEC's module E is encrypted, which the
+    hotspot can't use; it lists C, K. …*), and only the clear modules are
+    named; a reflector whose modules are all encrypted is refused as such
+    (*…'s modules are all encrypted, which the hotspot can't use. Nothing
+    was changed: choose another reflector.*), never taken for one with no
+    list. The reflector and module that are
     linked already (the config has them and m17-gateway reports the link)
     send nothing: *Already linked to M17-DEMO C.* A link that failed can be
     sent again.

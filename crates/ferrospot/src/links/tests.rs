@@ -1520,6 +1520,65 @@ async fn m17_refuses_a_module_the_reflector_does_not_list() {
     }
 }
 
+/// A module the list marks encrypted is refused in words of its own, and
+/// a reflector whose modules are all encrypted is refused, never read as
+/// one with no module list (#971). Only the clear modules are offered.
+#[tokio::test]
+async fn m17_refuses_encrypted_modules() {
+    let bed = Bed::new("links-m17-encrypted", &sx1255_linked()).await;
+    let dir = &bed.t.paths.hostfiles_dir;
+    std::fs::write(
+        dir.join("M17Hosts.txt"),
+        format!("{M17_HOSTS}M17-SEC 192.0.2.13 17000\nM17-ENC 192.0.2.14 17000\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("reflectors.json"),
+        r#"{"lists": {"m17": {"entries": [
+            {"designator": "SEC", "modules": [{"module": "C"}, {"module": "E", "encrypted": true}, {"module": "K", "encrypted": false}]},
+            {"designator": "ENC", "modules": [{"module": "A", "encrypted": true}, {"module": "B", "encrypted": true}]}]}}}"#,
+    )
+    .unwrap();
+    for (target, says) in [
+        (
+            "M17-SEC E",
+            "M17-SEC's module E is encrypted, which the hotspot can't use; it lists C, K. Nothing was changed: choose one of its modules.",
+        ),
+        (
+            "M17-SEC B",
+            "M17-SEC has no module B; it lists C, K. Nothing was changed: choose one of its modules.",
+        ),
+        (
+            "M17-ENC A",
+            "M17-ENC's modules are all encrypted, which the hotspot can't use. Nothing was changed: choose another reflector.",
+        ),
+        (
+            "M17-ENC Z",
+            "M17-ENC's modules are all encrypted, which the hotspot can't use. Nothing was changed: choose another reflector.",
+        ),
+    ] {
+        let (status, body) = bed
+            .post("m17", json!({"action": "link", "target": target}))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{target}: {body}");
+        assert_eq!(body["error"], says, "{target}");
+    }
+    let config =
+        ferrospot_config::load_toml(&std::fs::read_to_string(&bed.t.paths.config).unwrap())
+            .unwrap();
+    assert_eq!(
+        config.m17.reflector.as_deref(),
+        Some("M17-M17"),
+        "the link stays"
+    );
+    for target in ["M17-SEC C", "M17-SEC K"] {
+        let (status, body) = bed
+            .post("m17", json!({"action": "link", "target": target}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{target}: {body}");
+    }
+}
+
 /// The M17 feed's link (#275) is what M17 link control reports.
 #[test]
 fn m17_state_is_m17_gateways_link_from_the_feed() {

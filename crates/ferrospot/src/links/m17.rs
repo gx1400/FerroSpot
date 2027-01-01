@@ -251,35 +251,56 @@ fn target(ctx: &Context<'_>, target: &str) -> Result<(String, String), Refusal> 
         )));
     }
     // A module the reflector doesn't have would drop the link and leave the
-    // hotspot unlinked (#819): refused before anything is sent.
-    if let Some(letters) = listed_modules(ctx, &reflector)
-        && !letters.contains(&module)
-    {
-        return Err(Refusal::target(format!(
-            "{reflector} has no module {module}; it lists {}. Nothing was changed: choose one of its modules.",
-            letters.join(", ")
-        )));
+    // hotspot unlinked (#819), and one that takes only encrypted streams is
+    // of no use to it (#971): both refused before anything is sent.
+    if let Some(modules) = listed_modules(ctx, &reflector) {
+        let clear: Vec<&str> = modules
+            .iter()
+            .filter(|(_, encrypted)| !encrypted)
+            .map(|(letter, _)| letter.as_str())
+            .collect();
+        // Every module encrypted: there is a list, and nothing on it to use.
+        if clear.is_empty() {
+            return Err(Refusal::target(format!(
+                "{reflector}'s modules are all encrypted, which the hotspot can't use. Nothing was changed: choose another reflector."
+            )));
+        }
+        if !clear.contains(&module.as_str()) {
+            let said = if modules
+                .iter()
+                .any(|(letter, encrypted)| *encrypted && *letter == module)
+            {
+                format!("{reflector}'s module {module} is encrypted, which the hotspot can't use")
+            } else {
+                format!("{reflector} has no module {module}")
+            };
+            return Err(Refusal::target(format!(
+                "{said}; it lists {}. Nothing was changed: choose one of its modules.",
+                clear.join(", ")
+            )));
+        }
     }
     Ok((reflector, module))
 }
 
-/// The modules `reflectors.json` lists for `reflector`, if it lists any.
-/// `None` (nothing to check against) without the file, for a reflector it
-/// doesn't have or names no modules for, and for one of your own entries,
-/// which may point somewhere else.
-fn listed_modules(ctx: &Context<'_>, reflector: &str) -> Option<Vec<String>> {
+/// The modules `reflectors.json` lists for `reflector`, if it lists any,
+/// each with whether it takes only encrypted streams. `None` (nothing to
+/// check against) without the file, for a reflector it doesn't have or names
+/// no modules for, and for one of your own entries, which may point
+/// somewhere else.
+fn listed_modules(ctx: &Context<'_>, reflector: &str) -> Option<Vec<(String, bool)>> {
     let own = parse_m17(&ctx.config.hostfiles.own.m17).unwrap_or_default();
     if own.iter().any(|r| r.name == reflector) {
         return None;
     }
     let text = std::fs::read_to_string(ctx.paths.hostfiles_dir.join(REFLECTORS_FILE)).ok()?;
     let listed = targets::m17(&text).ok()?;
-    let letters: Vec<String> = listed
+    let modules: Vec<(String, bool)> = listed
         .into_iter()
         .find(|t| t.name == reflector)?
         .modules
         .iter()
-        .map(|m| m.letter.to_string())
+        .map(|m| (m.letter.to_string(), m.encrypted))
         .collect();
-    (!letters.is_empty()).then_some(letters)
+    (!modules.is_empty()).then_some(modules)
 }
