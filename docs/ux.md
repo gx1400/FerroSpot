@@ -1667,7 +1667,8 @@ card. Ideas from Cygnet's m17-web dashboard, rebuilt here (#178):
   its newest call, with *×5* for the calls it stands for (read as "5
   calls"). Stations are grouped by callsign without what a radio adds after
   `-` or `/`, so YSF's `N0CALL-DEREK` from the radio and `N0CALL` from the
-  network are one station; rows show the callsign as sent.
+  network are one station; rows show the callsign as sent. A station that
+  calls again moves its row, which keeps the keyboard focus.
 - **Live row:** a call on air is always the top row, tinted, with a running
   timer, on the card and the page.
 - **Context columns:** the source is a muted icon (an antenna for *RF*, a

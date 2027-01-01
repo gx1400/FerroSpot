@@ -26,7 +26,7 @@ import {
 } from '../activity/filters.ts'
 import HeartbeatBar from '../activity/HeartbeatBar.tsx'
 import { HISTORY_CAP, useCallHistory } from '../activity/history.ts'
-import { isKerchunk, latestPerStation, liveFirst } from '../activity/noise.ts'
+import { isKerchunk, latestPerStation, liveFirst, stationKey } from '../activity/noise.ts'
 import { moveFocus, rowWindow } from '../activity/virtual.ts'
 import { useNotLive, wantFullHistory } from '../connection.ts'
 import { pageScroller, useDeviceClass } from '../deviceClass.ts'
@@ -50,6 +50,9 @@ import './activity.css'
 
 interface Row {
   call: Call
+  callKey: string
+  /** What the row stands for: its call or, when folded, its station. A new
+   * call of a station moves its row, which keeps the focus (#966). */
   key: string
   /** Calls the row stands for, when folded per station. */
   count?: number
@@ -78,7 +81,7 @@ export default function Activity() {
     const calls =
       span === Infinity ? history.calls : history.calls.filter((c) => !(now - Date.parse(c.started) > span))
     const keys = callKeys(calls)
-    return calls.map((call, i): Row => ({ call, key: keys[i]! }))
+    return calls.map((call, i): Row => ({ call, callKey: keys[i]!, key: keys[i]! }))
   }, [history.calls, prefs.window, minute])
   // What the filters match; the heartbeat bar counts kerchunks too.
   const matched = useMemo(() => {
@@ -93,20 +96,22 @@ export default function Activity() {
   const [pinned, setPinned] = useState<string>()
   const kept = useMemo(
     () =>
-      hideShort ? matched.filter((r) => r.key === pinned || !isKerchunk(r.call, prefs.kerchunkS)) : matched,
+      hideShort ? matched.filter((r) => r.callKey === pinned || !isKerchunk(r.call, prefs.kerchunkS)) : matched,
     [matched, hideShort, prefs.kerchunkS, pinned],
   )
   const shown = useMemo(() => {
     const ordered = liveFirst(kept, (r) => r.call)
     if (!filters.stations) return ordered
-    return latestPerStation(ordered, (r) => r.call).map((s): Row => ({ ...s.latest, count: s.count }))
+    return latestPerStation(ordered, (r) => r.call).map(
+      (s): Row => ({ ...s.latest, key: stationKey(s.latest.call), count: s.count }),
+    )
   }, [kept, filters.stations])
 
   const [open, setOpen] = useState<Row | null>(null)
   const close = useCallback(() => setOpen(null), [])
   const onOpen = useCallback((row: Row) => setOpen(row), [])
   // The sheet follows its call as it updates (an active call ends).
-  const openCall = open && (rows.find((r) => r.key === open.key)?.call ?? open.call)
+  const openCall = open && (rows.find((r) => r.callKey === open.callKey)?.call ?? open.call)
 
   return (
     <section className="page activity-page" aria-labelledby="page-title" data-testid="page-activity">
@@ -329,8 +334,8 @@ function CallList({
   rows: Row[]
   live: boolean
   onOpen: (r: Row) => void
-  /** The row that has focus, by key. */
-  onPin: (key: string) => void
+  /** The call whose row has focus, by key. */
+  onPin: (callKey: string) => void
 }) {
   const list = useRef<HTMLUListElement>(null)
   // The list follows the page's scroller: the document on phones and
@@ -340,20 +345,21 @@ function CallList({
   const head = useId()
   const [view, setView] = useState({ top: 0, height: window.innerHeight })
   const [rowH, setRowH] = useState(DEFAULT_ROW_PX)
-  // The focused row by its call's key, and where it was: calls arriving at
-  // the top move it down, and the arrow keys move from where it is now, not
-  // from where it was when it got focus.
-  const [focus, setFocus] = useState<{ i: number; key?: string }>({ i: 0 })
+  // The focused row by its key, and where it was: calls arriving at the top
+  // move it down, and the arrow keys move from where it is now, not from
+  // where it was when it got focus. Its call finds it again when *Latest per
+  // station* is turned on or off.
+  const [focus, setFocus] = useState<{ i: number; row?: Row }>({ i: 0 })
   const onRowFocus = useCallback(
-    (i: number, key: string) => {
-      setFocus({ i, key })
-      onPin(key)
+    (i: number, row: Row) => {
+      setFocus({ i, row })
+      onPin(row.callKey)
     },
     [onPin],
   )
   /** The row an arrow key moved to, by key, focused once it is drawn. */
   const moveTo = useRef<string>(undefined)
-  const at = focus.key === undefined ? -1 : rows.findIndex((r) => r.key === focus.key)
+  const at = rows.findIndex((r) => r.key === focus.row?.key || r.callKey === focus.row?.callKey)
   const current = at >= 0 ? at : Math.min(focus.i, rows.length - 1)
 
   // Follow the scroll and the window size.
@@ -415,9 +421,9 @@ function CallList({
     const next = moveFocus(e.key, current, rows.length, Math.floor(view.height / rowH) - 1)
     if (next === undefined) return
     e.preventDefault()
-    const key = rows[next]!.key
-    moveTo.current = key
-    setFocus({ i: next, key })
+    const row = rows[next]!
+    moveTo.current = row.key
+    setFocus({ i: next, row })
   }
   return (
     <div className="activity-calls">
@@ -480,7 +486,7 @@ const ActivityRow = memo(function ActivityRow({
   tabbable: boolean
   live: boolean
   onOpen: (r: Row) => void
-  onFocus: (i: number, key: string) => void
+  onFocus: (i: number, row: Row) => void
 }) {
   const { call } = row
   const active = isActive(call)
@@ -501,9 +507,9 @@ const ActivityRow = memo(function ActivityRow({
         type="button"
         className="arow"
         tabIndex={tabbable ? 0 : -1}
-        onFocus={() => onFocus(index, row.key)}
+        onFocus={() => onFocus(index, row)}
         onClick={() => {
-          onFocus(index, row.key)
+          onFocus(index, row)
           onOpen(row)
         }}
       >

@@ -406,6 +406,57 @@ describe('Activity page: noise reduction (#178)', () => {
     expect(count()).toHaveTextContent('Showing all 4 calls, from 2 stations')
   })
 
+  it('keeps the focus on a station that calls again, in its row and its link (#966)', () => {
+    window.history.replaceState(null, '', '/activity?view=stations')
+    let calls = [makeCall(20, { from: 'W1AW' }), makeCall(200, { from: 'W0SIM' }), makeCall(300, { from: 'KD0SIM' })]
+    renderWith(calls)
+    const hear = (seconds: number, call: Partial<Call>) => {
+      calls = [makeCall(seconds, call), ...calls]
+      sendHistory(calls)
+    }
+    const row = rows()[1]!
+    act(() => row.focus())
+    hear(15, { from: 'W0SIM' })
+    expect(rows()[0]).toBe(row)
+    expect(row).toHaveFocus()
+    expect(within(row).getByTestId('station-count')).toHaveTextContent('×2 calls')
+    // Another station calls, from below it and for the first time.
+    hear(10, { from: 'KD0SIM' })
+    hear(5, { from: 'N0CALL' })
+    expect(rows()[2]).toBe(row)
+    expect(row).toHaveFocus()
+    // The arrow keys go on from where the row is now.
+    fireEvent.keyDown(row, { key: 'ArrowUp' })
+    expect(rows()[1]).toHaveFocus()
+
+    const link = within(list()).getByRole('link', { name: /for KD0SIM/ })
+    act(() => link.focus())
+    hear(1, { from: 'KD0SIM' })
+    expect(rows()[0]).toHaveTextContent('KD0SIM')
+    expect(link).toHaveFocus()
+  })
+
+  it("keeps the sheet on the call it was opened for when the station calls again (#966)", () => {
+    window.history.replaceState(null, '', '/activity?view=stations')
+    const older = [makeCall(20, { from: 'W1AW' }), makeCall(200, { from: 'W0SIM', to: 'TG 91' })]
+    renderWith(older)
+    fireEvent.click(rows()[1]!)
+    sendHistory([makeCall(1, { from: 'W0SIM', to: 'TG 3100' }), ...older])
+    expect(rows()[0]).toHaveTextContent('TG 3100')
+    expect(screen.getByTestId('call-sheet')).toHaveTextContent('TG 91')
+  })
+
+  it('keeps the Tab stop on a call when Latest per station is turned on and off', () => {
+    renderWith([makeCall(10, { from: 'W1AW' }), makeCall(20, { from: 'W1AW' }), makeCall(30, { from: 'W0SIM' })])
+    const stop = () => rows().filter((r) => r.tabIndex === 0)
+    act(() => rows()[2]!.focus())
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Latest per station' }))
+      expect(stop()).toHaveLength(1)
+      expect(stop()[0]).toHaveTextContent('W0SIM')
+    }
+  })
+
   it('links each station to its lookup page in Latest per station only (#297)', () => {
     renderWith([makeCall(10, { from: 'NZ0P-DEREK' }), makeCall(60, { from: 'W0SIM' }), makeCall(90, { from: '3456789' })])
     expect(within(list()).queryByRole('link')).toBeNull()
