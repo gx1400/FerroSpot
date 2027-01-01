@@ -144,6 +144,22 @@ export async function waitForLogs(page: Page, n = 1, timeout = 60_000) {
     .toBeGreaterThanOrEqual(n)
 }
 
+/** Let finite animations end (a sheet fading in, a toast sliding up), so axe
+ * measures contrast and a screenshot shows what people read, not a
+ * half-transparent first frame. Endless ones (the on-air pulse, a spinner)
+ * are left running: waiting on them would never return. A cancelled
+ * animation counts as done (#951). */
+export async function animationsDone(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  )
+}
+
 /** Wait until the About pages have loaded what they fetch (the version,
  * the notice lists): until then they show a skeleton (`aria-busy`). */
 export async function waitForLoaded(page: Page, timeout = 60_000) {

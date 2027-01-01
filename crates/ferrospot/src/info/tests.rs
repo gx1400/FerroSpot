@@ -115,17 +115,27 @@ fn addresses_name_the_default_route() {
     assert_eq!(default_interface("Iface\tDestination\n"), None);
     assert_eq!(default_interface(""), None);
 
-    let v4 = Some(IpAddr::V4(Ipv4Addr::new(10, 10, 100, 132)));
-    let v6 = Some(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 5)));
+    let list = [
+        Iface {
+            name: "eth0".into(),
+            ipv4: Some("192.168.1.20".parse().unwrap()),
+            ipv6: None,
+        },
+        Iface {
+            name: "wlan0".into(),
+            ipv4: Some("10.10.100.132".parse().unwrap()),
+            ipv6: Some("2001:db8::5".parse().unwrap()),
+        },
+    ];
     assert_eq!(
-        addresses(Some("wlan0"), v4, v6),
+        addresses(Some("wlan0"), &list),
         json!({ "Addresses": [{ "name": "wlan0", "ipv4": "10.10.100.132", "ipv6": "2001:db8::5" }] })
     );
-    assert_eq!(
-        addresses(None, None, v6),
-        json!({ "Addresses": [{ "name": "default", "ipv6": "2001:db8::5" }] })
-    );
-    assert_eq!(addresses(None, None, None), json!({ "Addresses": [] }));
+    // No default route, or one through an interface that isn't shown.
+    let first = json!({ "Addresses": [{ "name": "eth0", "ipv4": "192.168.1.20" }] });
+    assert_eq!(addresses(None, &list), first);
+    assert_eq!(addresses(Some("podman0"), &list), first);
+    assert_eq!(addresses(Some("wlan0"), &[]), json!({ "Addresses": [] }));
 }
 
 #[test]
@@ -143,13 +153,6 @@ fn answers_each_command_like_mmdvm_info() {
     // The real host: whatever it has, the shape holds.
     let real = host_addresses(&Sources::new(src.rendered_dir.clone()));
     assert!(real["Addresses"].as_array().unwrap().len() <= 1);
-}
-
-#[test]
-fn source_address_skips_loopback_and_unreachable() {
-    assert_eq!(source_address(IpAddr::V4(Ipv4Addr::LOCALHOST)), None);
-    // No route at all for the unspecified address.
-    assert_eq!(source_address(IpAddr::V6(Ipv6Addr::UNSPECIFIED)), None);
 }
 
 #[tokio::test]

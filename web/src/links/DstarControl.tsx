@@ -6,6 +6,7 @@
 // `dstar_links`. The rules (matching, checking) are `dstar.ts`; the form's
 // layout is the M17 panel's (`m17-control.css`).
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import { feedSlice, useFeedSlice } from '../connection.ts'
 import HelpDetails from '../HelpDetails.tsx'
 import { logsPlace } from '../httpError.ts'
@@ -89,6 +90,9 @@ export default function DstarControl({ provider }: { provider: Provider }) {
   const [invalid, setInvalid] = useState<{ field: Field; text: string }>()
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const ask = useRef<HTMLParagraphElement>(null)
+  const linkButton = useRef<HTMLButtonElement>(null)
+  /** What had the focus when the request was made, for after the question. */
+  const starter = useRef<HTMLElement | null>(null)
   // Counts the matches chosen, so choosing one moves focus even when its
   // name is in the field already.
   const [picked, setPicked] = useState(0)
@@ -157,6 +161,7 @@ export default function DstarControl({ provider }: { provider: Provider }) {
   const warn = chosen !== undefined && invalid?.field !== 'reflector' && unlisted(reflectors, chosen)
 
   const send = async (request: LinkRequest, what: Sent) => {
+    if (!request.confirm) starter.current = document.activeElement as HTMLElement | null
     setPhase({ kind: 'sending', ...what })
     const r = await postLink('dstar', request)
     if (!r.ok) {
@@ -219,7 +224,6 @@ export default function DstarControl({ provider }: { provider: Provider }) {
     translate: 'no' as const,
     'aria-describedby': describe('module'),
     'aria-invalid': invalid?.field === 'module' || undefined,
-    disabled: busy,
     value: module,
   }
 
@@ -247,7 +251,7 @@ export default function DstarControl({ provider }: { provider: Provider }) {
             aria-describedby={describe('reflector', `${id}-count`, warn && `${id}-warn`)}
             aria-invalid={invalid?.field === 'reflector' || undefined}
             placeholder={t('links.dstar.placeholder')}
-            disabled={busy}
+            readOnly={busy}
             value={reflector}
             onChange={(e) => typeReflector(e.target.value)}
           />
@@ -297,7 +301,7 @@ export default function DstarControl({ provider }: { provider: Provider }) {
         <div className="m17-field m17-module">
           <label htmlFor={`${id}-module`}>{options ? t('links.dstar.module') : t('links.dstar.moduleLetter')}</label>
           {options ? (
-            <select {...moduleProps} onChange={(e) => changeModule(e.target.value)}>
+            <select {...moduleProps} disabled={busy} onChange={(e) => changeModule(e.target.value)}>
               <option value="">{t('links.dstar.chooseModule')}</option>
               {typedOption && <option value={module}>{module}</option>}
               {options.map((o) => (
@@ -309,6 +313,7 @@ export default function DstarControl({ provider }: { provider: Provider }) {
           ) : (
             <input
               {...moduleProps}
+              readOnly={busy}
               type="text"
               maxLength={1}
               autoCapitalize="characters"
@@ -321,19 +326,20 @@ export default function DstarControl({ provider }: { provider: Provider }) {
         </div>
       </div>
       <div className="link-actions">
-        <button type="submit" className="button primary" disabled={busy} data-testid="link-dstar-link">
+        <ActionButton type="submit" ref={linkButton} className="button primary" busy={busy} data-testid="link-dstar-link">
           {/* One piece of text, so the button's gap doesn't split the sentence. */}
           <span>{check.ok ? tRich('links.dstar.linkTo', { target: name(check.target) }) : t('links.dstar.link')}</span>
-        </button>
+        </ActionButton>
         {links !== undefined && links.length > 0 && (
-          <button
+          <ActionButton
             type="button"
             className="button"
-            disabled={busy}
+            busy={busy}
+            onGone={() => linkButton.current?.focus()}
             onClick={() => void send({ action: 'unlink' }, { text: t('links.dstar.unlinking'), target: null })}
           >
             {t('links.dstar.unlink', { count: links.length })}
-          </button>
+          </ActionButton>
         )}
       </div>
       {phase.kind === 'confirm' && (
@@ -342,12 +348,18 @@ export default function DstarControl({ provider }: { provider: Provider }) {
             {phase.text}
           </p>
           <div className="link-actions">
-            <button type="button" className="button primary" onClick={() => void send({ ...phase.request, confirm: true }, phase.what)}>
+            <ActionButton
+              type="button"
+              className="button primary"
+              busy={false}
+              onGone={() => starter.current?.focus()}
+              onClick={() => void send({ ...phase.request, confirm: true }, phase.what)}
+            >
               {t('links.goAhead')}
-            </button>
-            <button type="button" className="button" onClick={() => setPhase({ kind: 'idle' })}>
+            </ActionButton>
+            <ActionButton type="button" className="button" busy={false} onGone={() => starter.current?.focus()} onClick={() => setPhase({ kind: 'idle' })}>
               {t('links.wait')}
-            </button>
+            </ActionButton>
           </div>
         </div>
       )}

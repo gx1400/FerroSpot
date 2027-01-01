@@ -13,7 +13,6 @@
 //! Nothing is published unless asked, so with no display this is one idle
 //! MQTT connection.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,6 +21,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 use crate::feed::{BrokerTarget, ErrorLog, connection_error, open, wait};
+use crate::host_addrs::Iface;
 
 /// The keys to pass on, by INI section.
 type Keys = &'static [(&'static str, &'static [&'static str])];
@@ -149,44 +149,24 @@ fn default_interface(route: &str) -> Option<&str> {
     })
 }
 
-/// The source address the kernel picks for `to`: the address of the
-/// interface the default route uses. A UDP `connect` sends nothing.
-fn source_address(to: IpAddr) -> Option<IpAddr> {
-    let bind: SocketAddr = match to {
-        IpAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
-        IpAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
-    };
-    let socket = UdpSocket::bind(bind).ok()?;
-    socket.connect((to, 9)).ok()?;
-    Some(socket.local_addr().ok()?.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
-}
-
-/// `{"Addresses": [...]}`: the default route's interface and its addresses.
-/// MMDVM-Display shows the first entry, so there is one: MMDVM-Info lists
-/// every interface by name, and with host networking `cni0` or `podman0`
-/// sort before `wlan0`.
-fn addresses(name: Option<&str>, v4: Option<IpAddr>, v6: Option<IpAddr>) -> Value {
-    if v4.is_none() && v6.is_none() {
-        return json!({ "Addresses": [] });
-    }
-    let mut entry = Map::new();
-    entry.insert("name".into(), json!(name.unwrap_or("default")));
-    if let Some(ip) = v4 {
-        entry.insert("ipv4".into(), json!(ip.to_string()));
-    }
-    if let Some(ip) = v6 {
-        entry.insert("ipv6".into(), json!(ip.to_string()));
-    }
-    json!({ "Addresses": [entry] })
+/// `{"Addresses": [...]}`: the default route's interface and its addresses
+/// (`crate::host_addrs`, the list `/simple` shows), or the first interface
+/// of that list when the default route's isn't in it. MMDVM-Display shows
+/// the first entry, so there is one: MMDVM-Info lists every interface by
+/// name, and with host networking `cni0` or `podman0` sort before `wlan0`.
+fn addresses(default: Option<&str>, list: &[Iface]) -> Value {
+    let entry = list
+        .iter()
+        .find(|i| Some(i.name.as_str()) == default)
+        .or_else(|| list.first());
+    json!({ "Addresses": entry.into_iter().collect::<Vec<_>>() })
 }
 
 fn host_addresses(src: &Sources) -> Value {
     let route = std::fs::read_to_string(src.root.join("proc/net/route")).unwrap_or_default();
-    // Documentation addresses (RFC 5737, RFC 3849): never reached.
     addresses(
         default_interface(&route),
-        source_address(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1))),
-        source_address(IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1))),
+        &crate::host_addrs::read().unwrap_or_default(),
     )
 }
 

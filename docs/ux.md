@@ -549,9 +549,8 @@ gone: the large mark replaces it.
   disabled until then), *The hotspot is busy. Try again in a few
   seconds.*, and for anything else one message: *Can't reach the hotspot.*
   then the server's words, with *System → Logs* as a link (*Can't reach
-  the hotspot* alone when nothing answered). After those last two, focus
-  goes back to the button if it was used. The
-  button reads *Changing…* while it runs; on success, in the ok tone:
+  the hotspot* alone when nothing answered). The button keeps the focus
+  while it runs (#872) and reads *Changing…*; on success, in the ok tone:
   *Password changed. Every other browser and device was signed out; this
   one stays signed in.*, the fields are emptied, focus stays on the
   button, and the new session's CSRF token is read at once, so a second
@@ -2018,7 +2017,10 @@ the radio).
 - **Progress and result:** one polite live region under the controls reads
   *Linking to …*, then the result once the stream's `link` event shows it
   (*Linked to …*), or after 20 s that the gateway hasn't reported a new link,
-  with System → Logs as a link. Buttons are disabled while a request runs.
+  with System → Logs as a link. While a request runs the buttons do nothing
+  and look disabled (`aria-disabled`), but the pressed one keeps the focus;
+  if it is gone afterwards (*Unlink*), Link or the field gets it (#872).
+  M17's controls are still `disabled`.
 - **A call on air:** the hotspot answers `409`; the control then shows *A call
   is on air. Changing the link now cuts it off for everyone listening.* with
   *Change it anyway* and *Wait*, and moves focus to the question.

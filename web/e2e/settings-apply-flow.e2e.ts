@@ -6,6 +6,7 @@
 // PUT never reaches the hotspot.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { animationsDone } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 test.use({ hasTouch: true })
@@ -18,7 +19,7 @@ async function axeClean(page: Page, include = '.cfg-bar') {
     await page.emulateMedia({ colorScheme })
     // Let the sheet finish sliding in and the theme's colours finish fading:
     // axe measures contrast on whatever is painted now.
-    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    await animationsDone(page)
     const { violations } = await new AxeBuilder({ page })
       .options({ rules: { 'target-size': { enabled: true } } })
       .withTags(WCAG)

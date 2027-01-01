@@ -180,7 +180,8 @@ describe('Keep after restart', () => {
     replies.push(new Promise<Reply>((r) => (answer = r)))
     fireEvent.click(within(question).getByRole('button', { name: 'Keep after restart' }))
     await waitFor(() => expect(status()).toHaveTextContent('Saving US-America Link as the default link…'))
-    for (const b of screen.getAllByRole('button', { name: /Keep after restart|Cancel|Unlink/ })) expect(b).toBeDisabled()
+    for (const b of screen.getAllByRole('button', { name: /Keep after restart|Cancel|Unlink/ })) expect(b).toHaveAttribute('aria-disabled', 'true')
+    expect(within(question).getByRole('button', { name: 'Keep after restart' })).toHaveFocus()
     // The hotspot now starts on it.
     returns = { ...QUIET, startup: 'US-America Link' }
     answer({ body: APPLIED })
@@ -189,7 +190,7 @@ describe('Keep after restart', () => {
     await waitFor(() => expect(status()).toHaveFocus())
     expect(screen.queryByTestId('link-returns-line-ysf')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Keep after restart' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unlink' })).not.toHaveAttribute('aria-disabled')
     expect(await screen.findByText('Linked to US-America Link (default)')).toBeInTheDocument()
   })
 
@@ -197,12 +198,16 @@ describe('Keep after restart', () => {
     render(<LinkControl mode="ysf" />)
     const question = await ask()
     const refusal = "US-America Link isn't in the YSF reflector list. Choose a reflector from the list."
-    replies.push({ status: 422, body: { error: refusal } }, { body: APPLIED })
+    let answer!: (r: Reply) => void
+    replies.push({ status: 422, body: { error: refusal } }, new Promise<Reply>((r) => (answer = r)))
     fireEvent.click(within(question).getByRole('button', { name: 'Keep after restart' }))
     await waitFor(() => expect(status()).toHaveTextContent(refusal))
     await waitFor(() => expect(status()).toHaveFocus())
     expect(screen.getByTestId('link-returns-line-ysf')).toHaveTextContent('Returns to US-KCWide')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    // Try again is gone: the button that saves has the focus (#872).
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Keep after restart' })).toHaveFocus())
+    answer({ body: APPLIED })
     await waitFor(() => expect(status()).toHaveTextContent('US-America Link is now the default link.'))
     expect(posts).toHaveLength(3)
   })

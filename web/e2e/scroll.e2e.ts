@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { BUDGETS } from './budgets.ts'
 import { AXE_GAPS } from './gaps.ts'
 import { triage } from './lib/axe.ts'
-import { waitForActivity } from './lib/browser.ts'
+import { animationsDone, waitForActivity } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']
@@ -27,14 +27,7 @@ const CONTAINED = '.overlay, .sheet-body, .palette-list, .log-scroll, .ysf-popup
 
 /** Strict axe (decision 54): every WCAG A/AA rule, target size included. */
 async function axe(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  )
+  await animationsDone(page)
   const violations = (
     await new AxeBuilder({ page }).options({ rules: { 'target-size': { enabled: true } } }).withTags(WCAG).analyze()
   ).violations

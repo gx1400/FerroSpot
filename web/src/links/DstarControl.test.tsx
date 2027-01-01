@@ -87,10 +87,15 @@ const feed = (rerender: (ui: React.ReactNode) => void, dstar_links: DstarLink[])
   conn.snapshot = { dstar_links }
   rerender(<LinkControl mode="dstar" inTile />)
 }
-/** Type a target whole and send it; resolves once the request is out. */
+/** Press a button as the keyboard does: it has the focus. */
+const press = (button: HTMLElement) => {
+  button.focus()
+  fireEvent.click(button)
+}
+/** Type a target whole and send it from Link; resolves once the request is out. */
 const send = async (target: string) => {
   type(await reflector(), target)
-  submit()
+  press(linkButton())
   await waitFor(() => expect(posts).toContainEqual({ action: 'link', target }))
 }
 
@@ -108,7 +113,7 @@ describe('what the panel shows', () => {
     expect(module).toHaveAttribute('maxlength', '1')
     expect(module).toHaveAttribute('autocapitalize', 'characters')
     expect(screen.getByRole('button', { name: 'Link' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unlink' })).not.toHaveAttribute('aria-disabled')
     expect(screen.queryByRole('list')).toBeNull()
     expect(progress()).toBeEmptyDOMElement()
     // Help comes last, and says what REF needs while it is off.
@@ -269,7 +274,7 @@ describe('what is checked before anything is sent', () => {
     expect(field).toHaveAttribute('aria-invalid', 'true')
     expect(field).toHaveFocus()
     expect(field).toHaveAccessibleDescription(/Write the reflector like XRF757, DCS001 or XLX020\.$/)
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
 
     type(field, 'REF001 C')
     expect(field).not.toHaveAttribute('aria-invalid')
@@ -323,11 +328,13 @@ describe('link, change and unlink', () => {
   it('changes the link, waits with the controls disabled, and tells the result from the stream', async () => {
     const { rerender } = ui()
     await send('DCS001 A')
-    await waitFor(() => expect(linkButton()).toBeDisabled())
+    await waitFor(() => expect(linkButton()).toHaveAttribute('aria-disabled', 'true'))
     expect(progress()).toHaveTextContent('Linking to DCS001 A…')
-    expect(screen.getByLabelText('Find a reflector')).toBeDisabled()
-    expect(moduleField()).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled()
+    // What can send the form keeps the focus (#872).
+    expect(linkButton()).toHaveFocus()
+    expect(screen.getByLabelText('Find a reflector')).toHaveAttribute('readonly')
+    expect(moduleField()).toHaveAttribute('readonly')
+    expect(screen.getByRole('button', { name: 'Unlink' })).toHaveAttribute('aria-disabled', 'true')
     // Still linking: not the result yet.
     feed(rerender, [link('DCS001 A', false)])
     expect(progress()).toHaveTextContent('Linking to DCS001 A…')
@@ -335,19 +342,23 @@ describe('link, change and unlink', () => {
     expect(progress()).toHaveTextContent('Linked to DCS001 A.')
     expect(progress()).toHaveAttribute('data-phase', 'done')
     expect(screen.getByLabelText('Find a reflector')).toHaveValue('')
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
     expect(linkButton()).toHaveTextContent(/^Link$/)
+    expect(linkButton()).toHaveFocus()
   })
 
   it('unlinks, and says so once the gateway lists no link', async () => {
     const { rerender } = ui()
     await reflector()
-    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    const unlink = screen.getByRole('button', { name: 'Unlink' })
+    press(unlink)
     await waitFor(() => expect(posts).toEqual([{ action: 'unlink' }]))
     expect(progress()).toHaveTextContent('Unlinking…')
+    expect(unlink).toHaveFocus()
     feed(rerender, [])
     expect(progress()).toHaveTextContent('Unlinked. The hotspot no longer relays a reflector.')
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull()
+    expect(linkButton()).toHaveFocus()
   })
 
   it('asks before cutting off a call on air, and goes ahead or waits', async () => {
@@ -357,12 +368,14 @@ describe('link, change and unlink', () => {
     const group = await screen.findByRole('group', { name: ASK })
     // The question takes the focus in an effect after it is drawn (#939).
     await waitFor(() => expect(within(group).getByText(ASK)).toHaveFocus())
-    fireEvent.click(within(group).getByRole('button', { name: 'Wait' }))
+    press(within(group).getByRole('button', { name: 'Wait' }))
     expect(screen.queryByRole('group', { name: ASK })).toBeNull()
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
+    expect(linkButton()).toHaveFocus()
 
     submit()
-    fireEvent.click(within(await screen.findByRole('group', { name: ASK })).getByRole('button', { name: 'Change it anyway' }))
+    press(within(await screen.findByRole('group', { name: ASK })).getByRole('button', { name: 'Change it anyway' }))
+    expect(linkButton()).toHaveFocus()
     await waitFor(() => expect(posts).toContainEqual({ action: 'link', target: 'DCS001 A', confirm: true }))
     await waitFor(() => expect(progress()).toHaveTextContent('Linking to DCS001 A…'))
   })
@@ -373,13 +386,13 @@ describe('link, change and unlink', () => {
     await send('XLX020 A')
     await waitFor(() => expect(progress()).toHaveTextContent('REF reflectors need DPlus, which is off on this hotspot.'))
     expect(progress()).toHaveAttribute('data-phase', 'failed')
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
   })
 })
 
 describe('after 20 seconds without a result', () => {
   const wait = async () => {
-    await waitFor(() => expect(linkButton()).toBeDisabled())
+    await waitFor(() => expect(linkButton()).toHaveAttribute('aria-disabled', 'true'))
     await act(async () => {
       await vi.advanceTimersByTimeAsync(DSTAR_SETTLE_MS + 10)
     })
@@ -397,7 +410,7 @@ describe('after 20 seconds without a result', () => {
     )
     expect(within(progress()).getByRole('link', { name: 'System → Logs' })).toHaveAttribute('href', '/system/logs')
     expect(progress()).toHaveAttribute('data-phase', 'failed')
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
   })
 
   it("says the reflector hasn't answered, frees Unlink to stop it, and says when it links", async () => {
@@ -407,7 +420,7 @@ describe('after 20 seconds without a result', () => {
     feed(rerender, [link('DCS001 A', false)])
     await wait()
     expect(progress()).toHaveTextContent("DCS001 A hasn't answered yet. The gateway keeps trying; Unlink stops it.")
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Unlink' })).not.toHaveAttribute('aria-disabled')
     // It answers later: the line says so.
     type(screen.getByLabelText('Find a reflector'), 'XRF012 B')
     feed(rerender, [link('DCS001 A')])
@@ -478,16 +491,16 @@ describe('where the link returns (#610)', () => {
     vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((r) => (answer = r)))
     fireEvent.click(within(question).getByRole('button', { name: 'Keep after restart' }))
     await waitFor(() => expect(status()).toHaveTextContent('Saving XRF012 A as the default link…'))
-    expect(linkButton()).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Unlink' })).toBeDisabled()
-    expect(screen.getByLabelText('Find a reflector')).toBeDisabled()
+    expect(linkButton()).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Unlink' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByLabelText('Find a reflector')).toHaveAttribute('readonly')
     providers = [kept({ ...RECONNECT, startup: 'XRF012 A' })]
     await act(async () => answer(json({ applied: true, report: { restarted: ['dstargateway'], restart_errors: [] } })))
     await waitFor(() => expect(status()).toHaveTextContent('XRF012 A is now the default link.'))
     // The status line takes the focus in an effect after it is drawn (#939).
     await waitFor(() => expect(status()).toHaveFocus())
     expect(screen.queryByTestId('link-returns-line-dstar')).not.toBeInTheDocument()
-    expect(linkButton()).toBeEnabled()
+    expect(linkButton()).not.toHaveAttribute('aria-disabled')
   })
 
   it('shows nothing of it to someone signed out', async () => {

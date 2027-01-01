@@ -53,6 +53,7 @@
 }
 
 .m17-field input:disabled,
+.m17-field input[readonly],
 .m17-field select:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;

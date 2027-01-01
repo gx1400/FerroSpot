@@ -4,6 +4,7 @@
 // combobox, and axe finds nothing with the list open. Nothing is applied.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { animationsDone } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 /** Every WCAG A/AA rule, plus `target-size` (off by default in axe 4.x). */
@@ -45,7 +46,7 @@ test('the YSF startup reflector is picked from the host files with the keyboard'
   await axeClean(page)
   await page.emulateMedia({ colorScheme: 'dark' })
   // Let the theme's colour transitions end before contrast is measured.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => undefined))))
+  await animationsDone(page)
   await page.waitForTimeout(250)
   await axeClean(page)
   await page.emulateMedia({ colorScheme: 'light' })

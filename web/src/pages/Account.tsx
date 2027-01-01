@@ -4,6 +4,7 @@
 // field is left (the repeat once it is left or the form sent), then live
 // while it is fixed; the server's answers are worded here (auth/password.ts).
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type RefObject } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import { MIN_PASSWORD_CHARS, useAuth } from '../auth/session.ts'
 import { changePassword, ruleBreak, type RuleBreak } from '../auth/password.ts'
 import { t } from '../i18n/index.ts'
@@ -74,7 +75,7 @@ export default function Account() {
   const inputs = { current: useRef<HTMLInputElement>(null), next: useRef<HTMLInputElement>(null), again: useRef<HTMLInputElement>(null) }
   const button = useRef<HTMLButtonElement>(null)
   const alertId = useId()
-  // Focus moves after the render that enables the button or empties the field.
+  // Focus moves after the render that empties the field.
   const focusNext = useRef<RefObject<HTMLElement | null>>(undefined)
   useEffect(() => {
     focusNext.current?.current?.focus()
@@ -116,17 +117,11 @@ export default function Account() {
       inputs[first].current?.focus()
       return
     }
-    // The button is disabled while the request runs, which drops its focus:
-    // the answers below give it back (or move it to the field to fix).
-    const fromButton = document.activeElement === button.current
     setBusy(true)
     setProblem(undefined)
     setDone(false)
     const r = await changePassword(values.current, values.next)
     setBusy(false)
-    const refocus = () => {
-      if (fromButton) focusNext.current = button
-    }
     switch (r.kind) {
       case 'changed':
         setValues({ current: '', next: '', again: '' })
@@ -150,11 +145,9 @@ export default function Account() {
         return
       case 'busy':
         setProblem(t('settings.account.busy'))
-        refocus()
         return
       case 'failed':
         setProblem(r.text ? tRich('settings.account.failed', { reason: <ProblemText text={r.text} /> }) : t('auth.unreachable.title'))
-        refocus()
         return
       case 'ended':
         // The app shows the sign-in card.
@@ -203,15 +196,15 @@ export default function Account() {
             </>
           )}
         </p>
-        <button
+        <ActionButton
           ref={button}
           type="submit"
           className="button primary"
-          disabled={busy || until !== undefined}
+          busy={busy || until !== undefined}
           aria-describedby={until !== undefined ? alertId : undefined}
         >
           {busy ? t('settings.account.changing') : t('settings.account.submit')}
-        </button>
+        </ActionButton>
         <p className="account-done" role="status">
           {done && (
             <>

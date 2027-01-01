@@ -5,6 +5,7 @@
 // 438.800 MHz, no region) is unchanged.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { animationsDone } from './lib/browser.ts'
 import { issue, TARGETS } from './targets.ts'
 
 /** Every WCAG A/AA rule, plus `target-size` (off by default in axe 4.x). */
@@ -16,7 +17,7 @@ async function axeClean(page: Page, include = '.cfg-content') {
   if (include === '.cfg-content') await page.getByRole('heading', { name: 'Frequencies' }).evaluate((el) => el.scrollIntoView({ block: 'start' }))
   // Let a sheet finish sliding in: it fades from opacity 0, and axe measures
   // the half-faded text's contrast against the page behind it.
-  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
+  await animationsDone(page)
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     const { violations } = await new AxeBuilder({ page })

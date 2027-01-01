@@ -1511,7 +1511,7 @@ main[data-kiosk] > * {
 
 @media (hover: hover) {
   .icon-button:hover:not(:disabled),
-  .button:hover:not(:disabled),
+  .button:hover:not(:disabled, [aria-disabled='true']),
   .chip:hover {
     background: var(--hover);
     color: var(--fg);
@@ -1519,7 +1519,8 @@ main[data-kiosk] > * {
 }
 
 .icon-button:disabled,
-.button:disabled {
+.button:disabled,
+.button[aria-disabled='true'] {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }

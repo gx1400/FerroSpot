@@ -174,11 +174,11 @@ describe('Settings → Account', () => {
     fill('the old password', 'a long new password')
     await submit()
     const button = screen.getByRole('button', { name: 'Change password' })
-    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toHaveAccessibleDescription('Too many wrong passwords. Try again at 14:05:00.')
     expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain('Too many wrong passwords. Try again at 14:05:00.')
     act(() => vi.advanceTimersByTime(300_000))
-    expect(button).toBeEnabled()
+    expect(button).not.toHaveAttribute('aria-disabled')
     expect(button).not.toHaveAccessibleDescription()
   })
 
@@ -216,7 +216,7 @@ describe('Settings → Account', () => {
     fill('the old password', 'a long new password')
     await submit()
     const button = screen.getByRole('button', { name: 'Changing…' })
-    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(field('Current password')).toHaveAttribute('readonly')
     await act(async () => finish(new Response(null, { status: 204 })))
     expect(done()).toHaveTextContent(

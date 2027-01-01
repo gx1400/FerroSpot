@@ -7,6 +7,7 @@
 // hotspot's own preview. One component for every place the link control
 // renders; only for someone signed in.
 import { useEffect, useId, useRef, useState } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import { t, type MessageKey } from '../i18n/index.ts'
 import Link from '../Link.tsx'
 import ProblemText from '../ProblemText.tsx'
@@ -18,7 +19,7 @@ import { refreshLinks } from './store.ts'
 const HOST_FILES = '/settings/hostfiles'
 
 type Step = 'ask' | 'save'
-type Focus = 'ask' | 'status' | 'button'
+type Focus = 'ask' | 'save' | 'status' | 'button'
 type Phase =
   | { kind: 'idle' }
   | { kind: 'asking' }
@@ -52,12 +53,14 @@ export default function Returns({ mode, returns, linked, canKeep, busy, onSaving
   const ask = useRef<HTMLParagraphElement>(null)
   const status = useRef<HTMLParagraphElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const saveButton = useRef<HTMLButtonElement>(null)
   // Linked somewhere else since: the result is about another link.
   if ((phase.kind === 'done' && linked && !sameLink(linked, phase.target)) || (phase.kind === 'confirm' && !linked)) {
     setPhase({ kind: 'idle' })
   }
   useEffect(() => {
     if (state.focus === 'ask') ask.current?.focus()
+    else if (state.focus === 'save') saveButton.current?.focus()
     else if (state.focus === 'status') status.current?.focus()
     else if (state.focus === 'button') button.current?.focus()
   }, [state])
@@ -68,13 +71,14 @@ export default function Returns({ mode, returns, linked, canKeep, busy, onSaving
   const go = (next: Phase, focus?: Focus) => setState({ phase: next, focus })
   const fail = (text: string, step: Step, restarts: string[]) => go({ kind: 'failed', text, step, restarts }, 'status')
   const open = async () => {
-    setPhase({ kind: 'asking' })
+    // From *Keep after restart*, or *Try again*, which is gone by now.
+    go({ kind: 'asking' }, 'button')
     const r = await postKeep(mode, target, true)
     if (r.ok) go({ kind: 'confirm', restarts: r.restarts }, 'ask')
     else fail(r.message, 'ask', [])
   }
   const save = async (restarts: string[]) => {
-    setPhase({ kind: 'saving', restarts })
+    go({ kind: 'saving', restarts }, 'save')
     onSaving(true)
     const r = await postKeep(mode, target, false)
     onSaving(false)
@@ -105,12 +109,12 @@ export default function Returns({ mode, returns, linked, canKeep, busy, onSaving
             <p>{t('links.keep.restartNote', { gateway: restartNames(phase.restarts), count: phase.restarts.length })}</p>
           )}
           <div className="link-actions">
-            <button type="button" className="button primary" disabled={saving} onClick={() => void save(phase.restarts)}>
+            <ActionButton type="button" className="button primary" ref={saveButton} busy={saving} onClick={() => void save(phase.restarts)}>
               {t('links.keep.button')}
-            </button>
-            <button type="button" className="button" disabled={saving} onClick={cancel}>
+            </ActionButton>
+            <ActionButton type="button" className="button" busy={saving} onClick={cancel}>
               {t('links.keep.cancel')}
-            </button>
+            </ActionButton>
           </div>
         </div>
       ) : (
@@ -122,16 +126,16 @@ export default function Returns({ mode, returns, linked, canKeep, busy, onSaving
               {line.missing && <Link to={HOST_FILES}>{t('links.returns.openHostFiles')}</Link>}
             </p>
             {line.keep && canKeep && phase.kind !== 'failed' && (
-              <button
+              <ActionButton
                 type="button"
                 className="button"
                 ref={button}
                 aria-describedby={`${id}-line`}
-                disabled={busy || phase.kind === 'asking'}
+                busy={busy || phase.kind === 'asking'}
                 onClick={() => void open()}
               >
                 {t('links.keep.button')}
-              </button>
+              </ActionButton>
             )}
           </div>
         )

@@ -29,6 +29,7 @@ mod gps;
 mod hat;
 mod healthcheck;
 mod host;
+mod host_addrs;
 mod info;
 mod layout;
 mod links;

@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { BUDGETS } from './budgets.ts'
 import { AXE_GAPS } from './gaps.ts'
 import { triage } from './lib/axe.ts'
+import { animationsDone } from './lib/browser.ts'
 import { unnamed } from './lib/names.ts'
 import { issue, TARGETS } from './targets.ts'
 
@@ -117,7 +118,7 @@ test.describe('rusty duck', { annotation: issue(334) }, () => {
     expect(await page.evaluate(() => document.querySelector('main')!.scrollTop)).toBe(0)
 
     // Accessibility (decision 54): every axe rule at every impact, target size included.
-    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    await animationsDone(page)
     const violations = (
       await new AxeBuilder({ page }).options({ rules: { 'target-size': { enabled: true } } }).withTags(WCAG).analyze()
     ).violations

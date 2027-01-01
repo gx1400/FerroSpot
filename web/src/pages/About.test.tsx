@@ -138,8 +138,11 @@ describe('About page', () => {
   it('runs the update check and says what it found', async () => {
     render(<About />)
     const button = await screen.findByRole('button', { name: 'Check for updates' })
+    button.focus()
     fireEvent.click(button)
     expect(screen.getByTestId('update-status')).toHaveTextContent('Checking…')
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveFocus()
     await waitFor(() => expect(screen.getByTestId('update-status')).toHaveTextContent('Update available: main is at fedcba9.'))
     expect(screen.getByTestId('update-status')).toHaveAttribute('data-tone', 'warn')
     expect(screen.getByRole('link', { name: /What changed/ })).toHaveAttribute(

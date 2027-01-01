@@ -12,6 +12,7 @@ import { wentPast } from './lib/tab.ts'
 import {
   ACTIVITY_ROWS,
   CALL_ROWS,
+  animationsDone,
   openRoute,
   report,
   stayOnDashboard,
@@ -28,20 +29,6 @@ const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa']
  * 24 px targets) is tagged wcag22aa but disabled by default in axe 4.x, so
  * the tags alone never ran it. */
 const ALSO = { 'target-size': { enabled: true } }
-
-/** Let opening animations (a sheet fading in, ≤ 200 ms) end, so contrast is
- * measured on what people read, not on a half-transparent first frame.
- * Endless ones (the on-air pulse) are left running. */
-async function animationsDone(page: Page) {
-  await page.evaluate(() =>
-    Promise.all(
-      document
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
-        .map((a) => a.finished.catch(() => undefined)),
-    ),
-  )
-}
 
 async function analyze(page: Page) {
   await animationsDone(page)

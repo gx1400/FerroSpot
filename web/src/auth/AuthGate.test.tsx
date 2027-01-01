@@ -100,9 +100,11 @@ describe('AuthGate', () => {
     type('Password', 'right password')
     let answer: (r: Response) => void = () => {}
     fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (answer = r)))
+    screen.getByRole('button', { name: 'Sign in' }).focus()
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
     const busy = await screen.findByRole('button', { name: 'Signing in…' })
-    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-disabled', 'true')
+    expect(busy).toHaveFocus()
     fireEvent.submit(busy.closest('form')!)
     expect(fetchMock).toHaveBeenCalledTimes(3)
     answer(reply(SIGNED_IN))

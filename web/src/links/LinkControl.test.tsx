@@ -88,6 +88,11 @@ afterEach(() => {
   resetAuth()
 })
 
+/** Press a button as the keyboard does: it has the focus. */
+const press = (button: HTMLElement) => {
+  button.focus()
+  fireEvent.click(button)
+}
 const ui = (mode: 'ysf' | 'dmr') => render(<LinkControl mode={mode} />)
 
 describe('YSF', () => {
@@ -100,13 +105,27 @@ describe('YSF', () => {
     expect(screen.getByText('1 match')).toBeInTheDocument()
     const button = within(results).getByRole('button', { name: /Link to US-KCWide/ })
     expect(button).toHaveAccessibleName('Link to US-KCWide 32453 · Kansas City Wide')
-    fireEvent.click(button)
+    press(button)
     await waitFor(() => expect(posts).toEqual([{ path: '/api/v1/links/ysf', body: { action: 'link', target: 'US-KCWide' } }]))
     expect(screen.getByTestId('link-progress')).toHaveTextContent('Linking to US-KCWide…')
-    expect(within(results).getByRole('button', { name: /Link to US-KCWide/ })).toBeDisabled()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
+    expect(button).toHaveFocus()
     conn.snapshot = { ysf_link: 'us-kcwide ', last_heard: [] }
     rerender(<LinkControl mode="ysf" />)
     expect(screen.getByTestId('link-progress')).toHaveTextContent('Linked to US-KCWide.')
+    expect(button).toHaveFocus()
+  })
+
+  it('hands the focus of Unlink to the search once nothing is linked (#872)', async () => {
+    const { rerender } = ui('ysf')
+    const unlink = await screen.findByRole('button', { name: 'Unlink' })
+    press(unlink)
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(unlink).toHaveFocus()
+    conn.snapshot = { last_heard: [] }
+    rerender(<LinkControl mode="ysf" />)
+    expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull()
+    expect(screen.getByLabelText('Find a reflector or FCS room')).toHaveFocus()
   })
 
   it('lists FCS rooms, says when nothing matches, and finds the parrots', async () => {
@@ -139,11 +158,12 @@ describe('YSF', () => {
   it('asks before cutting off a call on air, and goes ahead when told to', async () => {
     replies = [{ status: 409, body: { error: 'busy', confirm_required: true, busy: ['YSF'] } }]
     ui('ysf')
-    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
+    press(await screen.findByRole('button', { name: 'Unlink' }))
     const ask = await screen.findByRole('group', { name: /A call is on air/ })
     // Focus moves in an effect after the group renders, so wait for it (as #460 did for scroll).
     await waitFor(() => expect(within(ask).getByText(/cuts it off for everyone listening/)).toHaveFocus())
-    fireEvent.click(within(ask).getByRole('button', { name: 'Change it anyway' }))
+    press(within(ask).getByRole('button', { name: 'Change it anyway' }))
+    expect(screen.getByRole('button', { name: 'Unlink' })).toHaveFocus()
     await waitFor(() => expect(posts.map((p) => p.body)).toEqual([{ action: 'unlink' }, { action: 'unlink', confirm: true }]))
     expect(screen.queryByRole('group', { name: /A call is on air/ })).toBeNull()
   })
@@ -151,8 +171,9 @@ describe('YSF', () => {
   it('can be told to wait instead', async () => {
     replies = [{ status: 409, body: { confirm_required: true } }]
     ui('ysf')
-    fireEvent.click(await screen.findByRole('button', { name: 'Unlink' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Wait' }))
+    press(await screen.findByRole('button', { name: 'Unlink' }))
+    press(await screen.findByRole('button', { name: 'Wait' }))
+    expect(screen.getByRole('button', { name: 'Unlink' })).toHaveFocus()
     expect(screen.queryByRole('group', { name: /call is on air/ })).toBeNull()
     expect(posts).toHaveLength(1)
   })
@@ -198,7 +219,9 @@ describe('DMR', () => {
     fireEvent.submit(field.closest('form')!)
     expect(posts).toEqual([])
     fireEvent.change(field, { target: { value: ' 91 ' } })
-    fireEvent.click(go)
+    press(go)
+    expect(go).toHaveAttribute('aria-disabled', 'true')
+    expect(go).toHaveFocus()
     await waitFor(() => expect(posts).toEqual([{ path: '/api/v1/links/dmr', body: { action: 'link', slot: 2, target: '91' } }]))
     expect(await screen.findByText(/Slot 2 now carries talkgroup 91/)).toBeInTheDocument()
 
@@ -208,9 +231,12 @@ describe('DMR', () => {
     providers = [YSF, { ...DMR, state: { networks: {}, selected: { 2: 91 } } }]
     ui('dmr')
     expect(await screen.findByText('Switched to talkgroup 91 from here')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    press(screen.getByRole('button', { name: 'Clear' }))
+    providers = [YSF, DMR]
     await waitFor(() => expect(posts.at(-1)?.body).toEqual({ action: 'unlink', slot: 2 }))
     expect(await screen.findByText('Slot 2 no longer carries a switched talkgroup.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull())
+    expect(screen.getByLabelText('Talkgroup')).toHaveFocus()
   })
 
   it('says in one line that slot 1 is picked from the radio, and briefly how to run the parrot test', async () => {

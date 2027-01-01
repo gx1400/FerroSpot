@@ -8,6 +8,7 @@
 // (`GET /api/v1/links`), asks before cutting off a call on air (the server's
 // `409`), and tells the result from the live stream in a polite live region.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import { loginUrl, useSignedIn } from '../auth/session.ts'
 import { feedSlice, useFeedSlice } from '../connection.ts'
 import type { Call, Snapshot } from '../feed.ts'
@@ -64,7 +65,10 @@ const sameName = (a: string | undefined, b: string) => (a ?? '').trim().toUpperC
 /** Send link requests for `mode` and follow them to their result. */
 function useLinkAction(mode: string, feed: LinkFeed) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
+  /** What had the focus when the request was made, for after the question. */
+  const starter = useRef<HTMLElement | null>(null)
   const run = async (request: LinkRequest, what: Pending) => {
+    if (!request.confirm) starter.current = document.activeElement as HTMLElement | null
     setPhase({ kind: 'busy', text: what.sending })
     const r = await postLink(mode, request)
     if (!r.ok) {
@@ -94,6 +98,7 @@ function useLinkAction(mode: string, feed: LinkFeed) {
     run,
     confirm: () => phase.kind === 'confirm' && void run({ ...phase.request, confirm: true }, phase.what),
     cancel: () => setPhase({ kind: 'idle' }),
+    focusStarter: () => starter.current?.focus(),
   }
 }
 
@@ -113,12 +118,12 @@ function Progress({ action }: { action: ReturnType<typeof useLinkAction> }) {
             {phase.text}
           </p>
           <div className="link-actions">
-            <button type="button" className="button primary" onClick={action.confirm}>
+            <ActionButton type="button" className="button primary" busy={false} onGone={action.focusStarter} onClick={action.confirm}>
               {t('links.goAhead')}
-            </button>
-            <button type="button" className="button" onClick={action.cancel}>
+            </ActionButton>
+            <ActionButton type="button" className="button" busy={false} onGone={action.focusStarter} onClick={action.cancel}>
               {t('links.wait')}
-            </button>
+            </ActionButton>
           </div>
         </div>
       )}
@@ -210,6 +215,7 @@ function YsfControl({ provider, signedIn, inTile }: { provider: Provider; signed
   const action = useLinkAction('ysf', feed)
   const id = useId()
   const [query, setQuery] = useState('')
+  const search = useRef<HTMLInputElement>(null)
   // *Keep after restart* is saving (#610): the link buttons wait for it.
   const [saving, setSaving] = useState(false)
   const busy = action.busy || saving
@@ -263,6 +269,7 @@ function YsfControl({ provider, signedIn, inTile }: { provider: Provider; signed
             <label htmlFor={id}>{t('links.ysf.find')}</label>
             <input
               id={id}
+              ref={search}
               type="search"
               className="mono"
               autoComplete="off"
@@ -291,22 +298,22 @@ function YsfControl({ provider, signedIn, inTile }: { provider: Provider; signed
             <ul className="link-results" aria-label={t('links.ysf.results')}>
               {results.map((e) => (
                 <li key={`${e.group}-${e.value}`}>
-                  <button type="button" className="button link-result" disabled={busy} onClick={() => link(e)}>
+                  <ActionButton type="button" className="button link-result" busy={busy} onClick={() => link(e)}>
                     <span className="link-verb">{t('links.ysf.linkTo')}</span>{' '}
                     <span className="link-name" translate="no">
                       {e.value}
                     </span>{' '}
                     <span className="detail">{e.detail ? `${e.id} · ${e.detail}` : e.id}</span>
-                  </button>
+                  </ActionButton>
                 </li>
               ))}
             </ul>
           )}
           <div className="link-actions">
             {linked && (
-              <button type="button" className="button" disabled={busy} onClick={unlink}>
+              <ActionButton type="button" className="button" busy={busy} onGone={() => search.current?.focus()} onClick={unlink}>
                 {t('links.ysf.unlink')}
-              </button>
+              </ActionButton>
             )}
             {provider.parrot?.search && (
               <button type="button" className="button ghost" onClick={() => setQuery(provider.parrot!.search!)}>
@@ -378,6 +385,7 @@ function DmrSlot({
 }) {
   const id = useId()
   const [tg, setTg] = useState('')
+  const field = useRef<HTMLInputElement>(null)
   const selected = provider.selected[slot.slot]
   const valid = /^\d{1,8}$/.test(tg.trim())
   const link = () =>
@@ -418,6 +426,7 @@ function DmrSlot({
             <label htmlFor={id}>{t('links.dmr.talkgroup')}</label>
             <input
               id={id}
+              ref={field}
               type="text"
               inputMode="numeric"
               autoComplete="off"
@@ -426,13 +435,13 @@ function DmrSlot({
               value={tg}
               onChange={(e) => setTg(e.target.value)}
             />
-            <button type="submit" className="button primary" disabled={!valid || action.busy}>
+            <ActionButton type="submit" className="button primary" disabled={!valid} busy={action.busy}>
               {t('links.dmr.switch')}
-            </button>
+            </ActionButton>
             {selected !== undefined && (
-              <button type="button" className="button" disabled={action.busy} onClick={clear}>
+              <ActionButton type="button" className="button" busy={action.busy} onGone={() => field.current?.focus()} onClick={clear}>
                 {t('links.dmr.clear')}
-              </button>
+              </ActionButton>
             )}
           </form>
           <p className="detail" id={`${id}-range`}>

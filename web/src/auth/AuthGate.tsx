@@ -12,6 +12,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
 } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import BrandLockup from '../BrandLockup.tsx'
 import { t } from '../i18n/index.ts'
 import { tRich } from '../i18n/rich.tsx'
@@ -204,10 +205,10 @@ export function SignInPage({ expired, viewer }: { expired?: boolean; viewer?: bo
           onChange={(e) => setPassword(e.target.value)}
         />
         <ErrorText error={error} />
-        <button type="submit" className="button primary" disabled={busy}>
+        <ActionButton type="submit" className="button primary" busy={busy}>
           <Icon name="lock" />
           {busy ? t('auth.signIn.busy') : t('auth.signIn.submit')}
-        </button>
+        </ActionButton>
       </form>
       <details className="auth-help">
         <summary>{t('auth.signIn.forgot')}</summary>
@@ -295,9 +296,9 @@ export function SetupPage() {
           onChange={(e) => setConfirm(e.target.value)}
         />
         <ErrorText error={error} />
-        <button type="submit" className="button primary" disabled={busy}>
+        <ActionButton type="submit" className="button primary" busy={busy}>
           {busy ? t('auth.setup.busy') : t('auth.setup.submit')}
-        </button>
+        </ActionButton>
       </form>
     </AuthCard>
   )

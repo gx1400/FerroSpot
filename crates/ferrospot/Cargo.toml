@@ -40,6 +40,9 @@ rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pe
 # without unsafe code. Already in the build through tempfile and the tests.
 # `termios` and `event` (`poll`): the modem probe's serial port (#127).
 rustix = { version = "1.1.6", default-features = false, features = ["event", "fs", "std", "termios"] }
+# The host's addresses by interface (#972, `host_addrs.rs`): `getifaddrs`
+# without unsafe code here. Small, MIT OR BSD-3-Clause, only libc below it.
+if-addrs = "0.16.0"
 
 # The kernel's clock state (#442, decision 128): `adjtimex`, which rustix
 # doesn't offer. Already in the build through tokio and rustix.

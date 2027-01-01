@@ -6,6 +6,7 @@
 // build facts and the links; the update settings and the check are for
 // signed-in users.
 import { useEffect, useState, type ReactNode } from 'react'
+import ActionButton from '../ActionButton.tsx'
 import { useSignedIn } from '../auth/session.ts'
 import { feedSlice, useFeedSlice } from '../connection.ts'
 import Icon from '../icons.tsx'
@@ -226,10 +227,10 @@ function Updates({ settings, build }: { settings: UpdateSettings; build: Build }
           {check.automatic ? ' by the daily check' : ''}.
         </p>
       )}
-      <button type="button" className="button primary" onClick={() => void run()} disabled={busy}>
+      <ActionButton type="button" className="button primary" onClick={() => void run()} busy={busy}>
         <Icon name="reset" />
         Check for updates
-      </button>
+      </ActionButton>
       <p className="detail">
         The check asks GitHub directly (<code className="about-url">{settings.url}</code>), naming only
         FerroSpot and its version. Daily check: <strong>{settings.check_daily ? 'on' : 'off'}</strong>{' '}

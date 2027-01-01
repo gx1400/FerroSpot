@@ -42,8 +42,8 @@ test('changes the password and back, ending the other sessions, still signed in'
   await expect(next).toHaveAccessibleDescription('The password must be at least 12 characters long.')
   await expect(again).toHaveAccessibleDescription('The two passwords are not the same.')
 
-  // A busy hotspot (answered by the test): the disabled button lost focus
-  // while the request ran, and gets it back with the alert.
+  // A busy hotspot (answered by the test): the button keeps the
+  // focus while the request runs, and after it (#872).
   await page.route('**/api/v1/auth/password', (route) =>
     route.fulfill({ status: 503, contentType: 'application/json', headers: { 'Retry-After': '2' }, body: '{"error":"busy"}' }),
   )
