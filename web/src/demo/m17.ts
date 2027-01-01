@@ -7,7 +7,7 @@
 // Callsigns are made up for the demo. Any match with a real station is a
 // coincidence.
 import type { Call, Snapshot } from '../feed.ts'
-import { DEMO_HOST, DEMO_NOT_PACKAGED, DEMO_RADIO_ID, PERIOD_S } from './scenario.ts'
+import { DEMO_ADDRESSES, DEMO_HOST, DEMO_NOT_PACKAGED, DEMO_RADIO_ID, PERIOD_S } from './scenario.ts'
 
 /** The reflector and module the demo links to, and when it stops answering. */
 export const M17_REFLECTOR = 'M17-DEMO'
@@ -120,6 +120,7 @@ export function m17SnapshotAt(nowMs: number): Snapshot {
   return {
     connected: true,
     host: DEMO_HOST,
+    addresses: DEMO_ADDRESSES,
     radio_id: DEMO_RADIO_ID,
     radio_name: DEMO_HOST,
     mode: active ? 'M17' : 'idle',

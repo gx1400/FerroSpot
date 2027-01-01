@@ -17,7 +17,7 @@ import { demoDstarList, setDemoDstarVariant } from './dstarLinks.ts'
 import { demoRestartResponse, demoRestartWaits } from './restart.ts'
 import { m17HourAt, m17SnapshotAt } from './m17.ts'
 import { demoM17List, demoM17Request, setDemoM17Variant, withDemoM17Link } from './m17Links.ts'
-import { DEMO_RADIO_ID, hourAt, snapshotAt, waitsAt } from './scenario.ts'
+import { DEMO_ADDRESSES, DEMO_RADIO_ID, hourAt, snapshotAt, waitsAt } from './scenario.ts'
 import { demoSystem } from './system.ts'
 import { demoHttps, demoHttpsState, type DemoHttpsState } from './https.ts'
 import { decodeSetupDraft, type SetupDraft } from '../setup/api.ts'
@@ -188,6 +188,21 @@ export function setDemoHttps(state: DemoHttpsState): void {
   demoHttpsAt = state
 }
 
+/** `?demo-addresses=one` (or none, unknown): the host's addresses (#972);
+ * both demo interfaces otherwise. */
+let demoAddresses: string | null = null
+
+export function setDemoAddresses(variant: string | null): void {
+  demoAddresses = variant
+}
+
+function withDemoAddresses(s: Snapshot): Snapshot {
+  const { addresses: _addresses, ...rest } = s
+  if (demoAddresses === 'unknown') return rest
+  const addresses = demoAddresses === 'none' ? [] : DEMO_ADDRESSES.slice(0, demoAddresses === 'one' ? 1 : undefined)
+  return { ...rest, addresses }
+}
+
 function withDemoOff(s: Snapshot): Snapshot {
   if (demoOff.length === 0 || !s.modes) return s
   const modes = { ...s.modes }
@@ -199,15 +214,18 @@ function withDemoOff(s: Snapshot): Snapshot {
  * addresses for a viewer, as the server does (`auth/viewer.rs`), and
  * without the config's station facts on first start. */
 export function demoSnapshot(now: number): Snapshot {
-  const scripted = withDemoOff(
-    demoHotspot === 'm17'
-      ? withDemoM17Link(m17SnapshotAt(now), now)
-      : withDemoParrot(withDemoLinks(snapshotAt(now), now), now),
+  const scripted = withDemoAddresses(
+    withDemoOff(
+      demoHotspot === 'm17'
+        ? withDemoM17Link(m17SnapshotAt(now), now)
+        : withDemoParrot(withDemoLinks(snapshotAt(now), now), now),
+    ),
   )
   const { station: _station, ...unconfigured } = scripted
   const s: Snapshot = demoFresh ? unconfigured : scripted
   if (demoAuth === 'signed-in') return s
-  const out: Snapshot = { ...s }
+  // A demo viewer isn't at the hotspot's own screen (decision 145).
+  const { addresses: _addresses, ...out } = s
   if (s.modem) {
     const { port: _port, address: _address, ...modem } = s.modem
     out.modem = modem
@@ -732,6 +750,7 @@ export function installDemo() {
   }
   if (params.has('demo-dstar')) setDemoDstarVariant(params.get('demo-dstar'))
   if (params.has('demo-fresh')) setDemoFresh(true)
+  if (params.has('demo-addresses')) setDemoAddresses(params.get('demo-addresses'))
   if (params.has('demo-parrot')) setDemoParrot(params.get('demo-parrot'))
   if (params.has('demo-layout-file')) setDemoLayoutFile(params.get('demo-layout-file'))
   if (params.has('demo-enforced')) setDemoEnforced(true)

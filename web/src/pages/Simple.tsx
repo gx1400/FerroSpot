@@ -14,12 +14,15 @@ import { LiveBadge } from '../LivePill.tsx'
 import { useClock, useDisplayPrefs } from '../prefs/display.ts'
 import { useNow } from '../ticker.ts'
 import ModeTag from '../tiles/ModeTag.tsx'
+import ToneIcon from '../ToneIcon.tsx'
+import { addressLine } from '../simple/addresses.ts'
 import { rowAge, rowName, simpleView } from '../simple/model.ts'
 import SimpleNow from '../simple/SimpleNow.tsx'
 import '../simple/simple.css'
 
 const CALLS = feedSlice('last_heard')
 const HOST = feedSlice('host')
+const ADDRESSES = feedSlice('addresses')
 
 /** The time of day in the display settings' style, ticking each second. */
 function Clock() {
@@ -29,6 +32,45 @@ function Clock() {
     <time className="simple-clock num" dateTime={iso}>
       {clock(iso)}
     </time>
+  )
+}
+
+/** An IPv6 address may break only after a `:` (line 8), never mid-group. */
+const breakable = (ip: string) =>
+  ip.includes(':') ? ip.split(':').flatMap((part, i) => (i === 0 ? [part] : [':', <wbr key={i} />, part])) : ip
+
+/** The host's IP addresses after its name (#972): muted, one segment per
+ * interface, wrapping under the first; nothing while unknown or not for
+ * this viewer. Screen readers get one phrase; changes aren't announced. */
+function Addresses() {
+  const line = addressLine(useFeedSlice(ADDRESSES).snapshot?.addresses)
+  if (line.kind === 'none') return null
+  if (line.kind === 'missing') {
+    return (
+      <span className="simple-addresses simple-noaddress">
+        <ToneIcon tone="warn" />
+        {line.spoken}
+      </span>
+    )
+  }
+  return (
+    <span className="simple-addresses">
+      <span className="visually-hidden">{line.spoken}</span>
+      <span className="simple-addresses-shown" aria-hidden="true">
+        {line.segments.map((s) => (
+          <bdi key={s.name ?? ''} className="simple-address" dir="ltr" translate="no">
+            {s.ips.map((ip, i) => (
+              <span key={ip} className="simple-ip">
+                {/* No break between the name and the first address. */}
+                {i === 0 && s.name && `${s.name}\u00a0`}
+                {breakable(ip)}
+              </span>
+            ))}
+          </bdi>
+        ))}
+        {line.more > 0 && <span className="simple-address">{t('simple.moreAddresses', { count: line.more })}</span>}
+      </span>
+    </span>
   )
 }
 
@@ -76,8 +118,11 @@ export default function Simple() {
         {station ? t('simple.heading', { station }) : t('simple.headingNoStation')}
       </h1>
       <div className="simple-strip">
-        <span className="simple-station" translate="no">
-          {station}
+        <span className="simple-host">
+          <span className="simple-station" translate="no">
+            {station}
+          </span>
+          <Addresses />
         </span>
         <Clock />
         <Connection />

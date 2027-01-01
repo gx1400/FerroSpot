@@ -52,6 +52,15 @@ describe('decodeSnapshot', () => {
     expect(decodeSnapshot(structuredClone(SNAPSHOT))).toEqual(SNAPSHOT)
   })
 
+  it("keeps the host's addresses and refuses one that isn't an address (#972)", () => {
+    const addresses = [{ name: 'eth0', ipv4: '192.168.1.20', ipv6: '2001:db8::20' }, { name: 'wlan0' }]
+    expect(decodeSnapshot({ ...SNAPSHOT, addresses }).addresses).toEqual(addresses)
+    expect(decodeSnapshot({ ...SNAPSHOT, addresses: [] }).addresses).toEqual([])
+    for (const bad of [{ name: 'eth0', ipv4: '192.168.1' }, { name: 'eth0', ipv6: 'fe80::1%eth0' }, { name: 'eth0', ipv4: 7 }]) {
+      expect(() => decodeSnapshot({ ...SNAPSHOT, addresses: [bad] })).toThrow(/address/)
+    }
+  })
+
   it('keeps a D-Star notice and station facts, RPT1 spaces untouched (#633)', () => {
     const ignored = { kind: 'wrong_repeater', call: 'NZ0P', rpt1: 'NZ0P  B ', at: '2026-12-22T18:36:55.000Z' }
     const dstar = { callsign: 'NZ0P', module: 'B' }

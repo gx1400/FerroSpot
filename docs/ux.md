@@ -1688,6 +1688,16 @@ navigation, status bar, cards, setup card or restart notice.
   callsign once the feed carries it, #684), the clock in the
   [display settings](#display-settings)' style, and the connection pill in
   the [status bar](#status-bar)'s words (*Live*, *Stale*, *Offline*).
+  After the name, muted and in the mono face, the host's IP addresses
+  (#972): per interface its IPv4 and global IPv6 address, the interface
+  name only when there are several, wired first, at most three and then
+  *+2 more*. They wrap under the first address (under the name on a phone),
+  never with an ellipsis, while the clock and pill stay on the first row.
+  *No network address* with the warning icon when the host has none;
+  nothing while unknown (FerroSpot in a bridged container), and nothing for
+  a viewer who isn't at the hotspot's own screen or signed in (decision
+  145). Screen readers get one phrase, *IP addresses: eth0 192.168.1.20;
+  wlan0 192.168.1.31*, and a change isn't announced.
 - **Hero** (`SimpleNow`), plain content on the page surface:
   - *On air:* the **RX** or **TX** tag with its dot and the mode tag; the
     callsign, the biggest thing on the screen (72 px or more at 800 × 480,

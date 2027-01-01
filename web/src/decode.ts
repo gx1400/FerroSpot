@@ -26,6 +26,7 @@ import type {
   DstarLink,
   DstarStation,
   Heartbeat,
+  HostAddress,
   IdCheck,
   MinuteCount,
   IdResult,
@@ -402,9 +403,28 @@ const radioId: Decoder<string> = (v, path) => {
   return v
 }
 
+/** An IP address as the server writes it: dotted IPv4, or IPv6 in hex and
+ * colons. Anything else isn't shown: a wrong address is worse than none. */
+const ip =
+  (re: RegExp, what: string): Decoder<string> =>
+  (v, path) => {
+    if (typeof v !== 'string' || !re.test(v)) throw new DecodeError(path, what)
+    return v
+  }
+
+/** Most interfaces kept (the server's `MAX_IFACES`, `host_addrs.rs`). */
+const MAX_IFACES = 16
+
+const hostAddressDecoder = object<HostAddress>({
+  name: text(16),
+  ipv4: optional(ip(/^\d{1,3}(\.\d{1,3}){3}$/, 'an IPv4 address')),
+  ipv6: optional(ip(/^[0-9a-f:]{2,39}$/i, 'an IPv6 address')),
+})
+
 const snapshotDecoder = object<Snapshot>({
   connected: bool,
   host: optional(text()),
+  addresses: optional(array(hostAddressDecoder, MAX_IFACES)),
   radio_id: optional(radioId),
   radio_name: optional(text()),
   mode: optional(text()),

@@ -270,11 +270,22 @@ export interface StationSettings {
   radioid?: IdCheck
 }
 
+/** One of the host's interfaces and its addresses (#972, `host_addrs.rs`). */
+export interface HostAddress {
+  name: string
+  ipv4?: string
+  ipv6?: string
+}
+
 export interface Snapshot {
   /** Whether the server's feed is connected to the MQTT broker. */
   connected: boolean
   /** The hotspot's host name (#186): the host pill and the page title. */
   host?: string
+  /** The host's IP addresses by interface, wired first (#972): empty when
+   * it has none; absent while unknown, and for a viewer who isn't at the
+   * hotspot's own screen or signed in (decision 145). */
+  addresses?: HostAddress[]
   /** This radio's stable id (#181, `radio.rs`): 26 Crockford base-32
    * characters, the same across restarts. Not shown yet. */
   radio_id?: string

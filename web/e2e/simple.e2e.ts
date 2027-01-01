@@ -65,3 +65,61 @@ test.describe('simple view on the 800 x 480 panel', () => {
     expect(await page.evaluate(() => document.activeElement?.closest('main') ?? null)).toBeNull()
   })
 })
+
+// The host's addresses (#972, fs-ux's UI criteria line 28). The runner
+// reaches the instance over its network, not from the hotspot itself, so
+// the server sends it no addresses (decision 145): these tests answer the
+// stream themselves, one snapshot per connection, in the server's shape.
+const BASE = { connected: true, host: 'ferro-cm4', services: {}, last_heard: [] }
+const TWO = [
+  { name: 'eth0', ipv4: '192.168.1.20', ipv6: '2001:db8:a1b2:10::20' },
+  { name: 'wlan0', ipv4: '192.168.1.31' },
+]
+
+/** Answer `/api/v1/stream` with `statuses[0]`, and each reconnect with the
+ * next one (the last one again once they run out). */
+async function stream(page: Page, ...statuses: object[]) {
+  let n = 0
+  await page.route(/\/api\/v1\/stream(\?|$)/, (route) => {
+    const status = { ...BASE, ...statuses[Math.min(n++, statuses.length - 1)] }
+    return route.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: snapshot\ndata: ${JSON.stringify({ status })}\n\n` })
+  })
+}
+
+test.describe('simple view: the host addresses', () => {
+  test('read as one phrase, and wrap at 320 px with the clock on the first row', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 })
+    await stream(page, { addresses: TWO })
+    await page.goto(`${TARGETS.sim}/simple`)
+    await expect(page.getByText('IP addresses: eth0 192.168.1.20, 2001:db8:a1b2:10::20; wlan0 192.168.1.31')).toBeAttached()
+    await expect(page.locator('.simple-addresses-shown')).toBeVisible()
+    const facts = await page.evaluate(() => {
+      const box = (s: string) => document.querySelector(s)!.getBoundingClientRect()
+      const doc = document.documentElement
+      return {
+        overflow: doc.scrollWidth > doc.clientWidth,
+        nameTop: box('.simple-station').top,
+        clockTop: box('.simple-clock').top,
+        addressesTop: box('.simple-addresses').top,
+        ellipsis: [...document.querySelectorAll('.simple-addresses *')].some((e) => getComputedStyle(e).textOverflow === 'ellipsis'),
+      }
+    })
+    expect(facts.overflow, 'scrolls sideways').toBe(false)
+    expect(Math.abs(facts.clockTop - facts.nameTop), 'the clock on the name row').toBeLessThan(8)
+    expect(facts.addressesTop, 'the addresses under the name').toBeGreaterThan(facts.nameTop)
+    expect(facts.ellipsis).toBe(false)
+  })
+
+  test('say when the hotspot has none, and follow a change without a reload', async ({ page }) => {
+    await stream(page, { addresses: [] }, { addresses: [{ name: 'eth0', ipv4: '192.168.1.21' }] })
+    await page.goto(`${TARGETS.sim}/simple`)
+    await expect(page.locator('.simple-noaddress')).toHaveText('No network address')
+    await page.evaluate(() => Object.assign(window, { sameDocument: true }))
+    // The stream ends after each answer; the reconnect brings the change.
+    await expect(page.getByText('IP addresses: 192.168.1.21')).toBeAttached({ timeout: 15_000 })
+    await expect(page.locator('.simple-noaddress')).toHaveCount(0)
+    expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(true)
+    const { violations } = await new AxeBuilder({ page }).withTags(WCAG).analyze()
+    expect(triage(violations, BUDGETS.a11yFailImpacts, AXE_GAPS).fresh).toEqual([])
+  })
+})

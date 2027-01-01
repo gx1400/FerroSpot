@@ -29,7 +29,8 @@
 .simple-strip {
   grid-column: 1 / -1;
   display: flex;
-  align-items: center;
+  /* The clock and pill stay on the host name's row when the addresses wrap. */
+  align-items: baseline;
   gap: var(--kiosk-space);
   padding-block-end: var(--kiosk-space-sm);
   border-block-end: 1px solid var(--border);
@@ -38,8 +39,56 @@
   color: var(--muted);
 }
 
-.simple-station {
+/* The host name, then its addresses (#972): the addresses wrap under the
+ * first address, or under the name when the row is too narrow for both. */
+.simple-host {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--kiosk-space);
+}
+
+.simple-addresses {
+  flex: 1 1 12em;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--kiosk-xs);
+  color: var(--muted);
+}
+
+.simple-addresses-shown {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--kiosk-space);
+}
+
+/* A segment wraps only between its IPv4 and IPv6, an IPv6 only after a
+ * `:` (line 8); never an ellipsis. */
+.simple-address {
+  display: inline-flex;
+  flex-wrap: wrap;
+  column-gap: var(--kiosk-space-sm);
+  min-width: 0;
+}
+
+.simple-noaddress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--kiosk-space-sm);
+  font-family: inherit;
+  color: var(--warn-fg);
+}
+
+.simple-noaddress .badge-icon {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
+.simple-station {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

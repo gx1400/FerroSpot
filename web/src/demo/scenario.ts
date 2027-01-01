@@ -62,6 +62,13 @@ export const DEMO_CAPABILITIES: NonNullable<Snapshot['capabilities']> = {
 
 /** The demo hotspot's name (#186), made up. */
 export const DEMO_HOST = 'demo-hotspot'
+
+/** The demo hotspot's addresses (#972): wired with IPv6, and Wi-Fi.
+ * Private and documentation addresses (RFC 3849), never a real one. */
+export const DEMO_ADDRESSES: NonNullable<Snapshot['addresses']> = [
+  { name: 'eth0', ipv4: '192.168.1.20', ipv6: '2001:db8:a1b2:10::20' },
+  { name: 'wlan0', ipv4: '192.168.1.31' },
+]
 /** The demo radio's id (#181), made up, in the server's form. */
 export const DEMO_RADIO_ID = '0DEM0RAD10000000000000000Z'
 
@@ -219,6 +226,7 @@ export function snapshotAt(nowMs: number): Snapshot {
   return {
     connected: true,
     host: DEMO_HOST,
+    addresses: DEMO_ADDRESSES,
     radio_id: DEMO_RADIO_ID,
     radio_name: DEMO_HOST,
     mode,

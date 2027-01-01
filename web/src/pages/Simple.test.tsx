@@ -8,6 +8,7 @@ import { announcePref } from '../announce.ts'
 import App from '../App.tsx'
 import type { Call, Snapshot } from '../feed.ts'
 import { DISPLAY_DEFAULTS, displayPref } from '../prefs/display.ts'
+import { BATCH_MS } from '../stream.ts'
 import Simple from './Simple.tsx'
 
 const NOW = new Date('2026-12-19T10:00:00Z')
@@ -137,6 +138,49 @@ describe('simple view: strip and kiosk rules', () => {
     sendCalls([])
     expect(pill()).toHaveTextContent('Live')
     expect(pill().closest('button')).toBeNull()
+  })
+
+  it("shows the host's addresses after its name, follows a change, and says when there is none (#972)", () => {
+    render(<Simple />)
+    const strip = () => document.querySelector('.simple-host')!
+    const base: Snapshot = { connected: true, services: {}, last_heard: [], host: 'ferro-cm4' }
+    FakeEventSource.last!.emit('snapshot', { status: base })
+    expect(strip()).toHaveTextContent(/^ferro-cm4$/)
+    const two = [
+      { name: 'eth0', ipv4: '192.168.1.20', ipv6: '2001:db8::20' },
+      { name: 'wlan0', ipv4: '192.168.1.31' },
+    ]
+    act(() => FakeEventSource.last!.emit('snapshot', { status: { ...base, addresses: two } }))
+    expect(screen.getByText('IP addresses: eth0 192.168.1.20, 2001:db8::20; wlan0 192.168.1.31')).toHaveClass('visually-hidden')
+    const shown = document.querySelector('.simple-addresses-shown')!
+    expect(shown).toHaveAttribute('aria-hidden', 'true')
+    expect(shown.querySelectorAll('bdi[dir="ltr"][translate="no"]')).toHaveLength(2)
+    expect(shown.textContent).toBe('eth0\u00a0192.168.1.20' + '2001:db8::20' + 'wlan0\u00a0192.168.1.31')
+    // A DHCP renew arrives as a `modem` event: no reload, nothing announced.
+    const modem = (data: unknown) =>
+      act(() => {
+        FakeEventSource.last!.emit('modem', data)
+        vi.advanceTimersByTime(BATCH_MS * 2)
+      })
+    modem({ addresses: [{ name: 'eth0', ipv4: '192.168.1.21' }] })
+    expect(screen.getByText('IP addresses: 192.168.1.21')).toBeInTheDocument()
+    expect(document.querySelector('.simple-addresses-shown')!.textContent).toBe('192.168.1.21')
+    modem({ addresses: [] })
+    expect(document.querySelector('.simple-noaddress')).toHaveTextContent('No network address')
+    expect(document.querySelector('.simple-noaddress svg')).toHaveAttribute('aria-hidden', 'true')
+    // Unknown, or not for this viewer: the strip as it was.
+    modem({ addresses: null })
+    expect(strip()).toHaveTextContent(/^ferro-cm4$/)
+    expect(document.querySelectorAll('[aria-live]')).toHaveLength(0)
+  })
+
+  it('counts the interfaces past three', () => {
+    render(<Simple />)
+    const addresses = ['eth0', 'wlan0', 'tailscale0', 'wg0', 'zt0'].map((name, i) => ({ name, ipv4: `10.0.${i}.1` }))
+    FakeEventSource.last!.emit('snapshot', { status: { connected: true, services: {}, last_heard: [], addresses } })
+    const shown = document.querySelector('.simple-addresses-shown')!
+    expect(shown.querySelectorAll('bdi')).toHaveLength(3)
+    expect(shown).toHaveTextContent(/\+2 more$/)
   })
 
   it('has nothing to focus or tap, and no live region of its own', () => {

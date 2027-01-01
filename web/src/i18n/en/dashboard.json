@@ -474,8 +474,10 @@
   "program.ysf.title": "YSF",
   "@program.ysf.title": { "description": "Program your radio sheet: heading of the YSF facts (mode name, never translated)." },
 
-  "simple.age.days": "{n} d",
+  "simple.addresses": "IP addresses",
 
+  "@simple.addresses": { "description": "Simple view, screen readers only: read before the hotspot's IP addresses, which follow as `IP addresses: eth0 192.168.1.20; wlan0 192.168.1.31`." },
+  "simple.age.days": "{n} d",
   "@simple.age.days": { "description": "Simple view, a recent call's age: n days." },
   "simple.age.hours": "{n} h",
   "@simple.age.hours": { "description": "Simple view, a recent call's age: n hours." },
@@ -509,6 +511,10 @@
   "@simple.loss": { "description": "Simple view: label over the share of network packets lost during the call on air." },
   "simple.modeSlot": "{mode} slot {slot}",
   "@simple.modeSlot": { "description": "Simple view, screen readers only: a mode and its time slot, as in \"DMR slot 2\". mode is never translated." },
+  "simple.moreAddresses": "+{count} more",
+  "@simple.moreAddresses": { "description": "Simple view: after the first three network interfaces' IP addresses, how many more interfaces the hotspot has (count is a number)." },
+  "simple.noAddress": "No network address",
+  "@simple.noAddress": { "description": "Simple view, beside the hotspot's name, with a warning icon: the hotspot has no IP address (no cable, no Wi-Fi)." },
   "simple.nothingYet": "Nothing heard yet",
   "@simple.nothingYet": { "description": "Simple view: shown in place of the caller when no call has been heard since the hotspot started." },
   "simple.onAir": "On air",
