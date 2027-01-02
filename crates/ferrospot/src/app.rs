@@ -92,6 +92,9 @@ pub struct State {
     shutdown_guard: Option<watch::Sender<bool>>,
     /// Bounds concurrent SSE subscribers.
     pub sse_permits: Arc<Semaphore>,
+    /// The part of them that viewers without a session hold
+    /// ([`crate::stream::slots`]).
+    pub sse_viewers: Arc<crate::stream::slots::Viewers>,
     /// Accounts, sessions and the setup code (#10).
     pub auth: Arc<Auth>,
     /// Interval of the status stream's `heartbeat` events
@@ -200,6 +203,7 @@ impl State {
             #[cfg(test)]
             shutdown_guard: None,
             sse_permits: Arc::new(Semaphore::new(MAX_SSE_SUBSCRIBERS)),
+            sse_viewers: Arc::default(),
             auth,
             heartbeat: HEARTBEAT_INTERVAL,
             stream_check: crate::stream::CHECK_INTERVAL,
@@ -1100,6 +1104,7 @@ enum StreamEvent {
 async fn status_stream(
     AxState(state): AxState<Arc<State>>,
     principal: Option<axum::Extension<Principal>>,
+    client: crate::auth::http::Client,
     Local(local): Local,
     headers: HeaderMap,
 ) -> Response {
@@ -1116,8 +1121,8 @@ async fn status_stream(
             .into_response();
     }
 
-    let Ok(permit) = Arc::clone(&state.sse_permits).try_acquire_owned() else {
-        crate::metrics::global().sse_rejected();
+    let viewer = crate::auth::viewer::is_viewer(principal.as_ref());
+    let Some(slot) = crate::stream::slots::take(&state, viewer, &client) else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": "too many status stream subscribers" })),
@@ -1135,7 +1140,6 @@ async fn status_stream(
     // The stream ends when its session does (logout or expiry), or for an
     // anonymous viewer when the anonymous view goes off, checked at every
     // event, so at least once per heartbeat.
-    let viewer = crate::auth::viewer::is_viewer(principal.as_ref());
     let session = if viewer {
         None
     } else {
@@ -1147,12 +1151,12 @@ async fn status_stream(
             rx,
             feed,
             shutdown,
-            permit,
+            slot,
             beat,
             true,
             (session, viewer, auth),
         ),
-        move |(mut rx, feed, mut shutdown, permit, mut beat, first, ended)| async move {
+        move |(mut rx, feed, mut shutdown, slot, mut beat, first, ended)| async move {
             let next = if first {
                 StreamEvent::Status
             } else {
@@ -1203,7 +1207,7 @@ async fn status_stream(
             };
             Some((
                 Ok::<Event, std::convert::Infallible>(event),
-                (rx, feed, shutdown, permit, beat, false, ended),
+                (rx, feed, shutdown, slot, beat, false, ended),
             ))
         },
     );

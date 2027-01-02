@@ -170,9 +170,9 @@ fn says_https(headers: &HeaderMap) -> bool {
 }
 
 impl Client {
-    /// The rate-limit key: the address, with IPv6 by its /64 (one household
-    /// or host usually holds a whole /64).
-    pub(super) fn key(&self) -> String {
+    /// The key the sign-in and live stream limits count by: the address, with
+    /// IPv6 by its /64 (one household or host usually holds a whole /64).
+    pub(crate) fn key(&self) -> String {
         match self.addr {
             Some(IpAddr::V6(a)) if a.to_ipv4_mapped().is_none() => {
                 let s = a.segments();

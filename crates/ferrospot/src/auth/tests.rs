@@ -1889,6 +1889,99 @@ async fn the_typed_stream_tells_viewers_less() {
     assert!(end.is_none());
 }
 
+const STREAMS: [&str; 2] = ["/api/v1/stream", "/api/v1/status/stream"];
+
+/// Open a live stream: its body, or `None` when every slot it may have is
+/// taken.
+async fn open_stream(app: &Router, req: Request<Body>) -> Option<Body> {
+    let res = app.clone().oneshot(req).await.unwrap();
+    if res.status() == StatusCode::OK {
+        return Some(res.into_body());
+    }
+    assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        json!({ "error": "too many status stream subscribers" })
+    );
+    None
+}
+
+/// #565: viewers share 24 of the 32 slots, so signed-in users always find
+/// one; the total stays 32, and every stream that ends gives its slot back.
+#[tokio::test]
+async fn viewers_leave_stream_slots_for_signed_in_users() {
+    let t = TempLayout::new("stream-viewer-share");
+    let (app, _, cookie, _) = app_with_admin(&t).await;
+    let viewer = |n: usize| {
+        let addr = format!("192.0.2.{}:5000", n + 1);
+        open_stream(&app, from(&addr, get(STREAMS[n % 2])))
+    };
+    let user = |n: usize| {
+        let req = with_cookie(get(STREAMS[n % 2]), &cookie);
+        open_stream(&app, from("192.0.2.200:5000", req))
+    };
+
+    let mut viewers = Vec::new();
+    for n in 0..24 {
+        viewers.push(viewer(n).await.expect("a slot for a viewer"));
+    }
+    for n in 24..26 {
+        assert!(viewer(n).await.is_none(), "viewer {n} is over the share");
+    }
+    let mut users = Vec::new();
+    for n in 0..8 {
+        users.push(user(n).await.expect("a slot for a signed-in user"));
+    }
+    for n in 0..2 {
+        assert!(user(n).await.is_none(), "32 streams are open");
+    }
+
+    viewers.pop();
+    users.push(user(0).await.expect("the viewer's slot is free again"));
+    assert!(viewer(24).await.is_none(), "32 streams are open");
+    users.pop();
+    viewers.push(viewer(25).await.expect("the user's slot is free again"));
+}
+
+/// #565: one client address holds at most 4 viewer streams, IPv6 by its /64,
+/// and clients without a known address share one allowance.
+#[tokio::test]
+async fn one_address_holds_a_few_viewer_streams() {
+    let t = TempLayout::new("stream-viewer-address");
+    let (app, _, cookie, _) = app_with_admin(&t).await;
+    let request = |addr: Option<&str>, path: &str| match addr {
+        Some(addr) => from(addr, get(path)),
+        None => get(path),
+    };
+    let mut others = Vec::new();
+    for [a, b] in [
+        [Some("192.0.2.1:5000"), Some("192.0.2.1:5001")],
+        [
+            Some("[2001:db8:0:1::1]:5000"),
+            Some("[2001:db8:0:1:f::2]:5000"),
+        ],
+        [None, None],
+    ] {
+        let mut open = Vec::new();
+        for (addr, path) in [(a, 0), (b, 1), (a, 1), (b, 0)] {
+            let stream = open_stream(&app, request(addr, STREAMS[path])).await;
+            open.push(stream.expect("within the allowance"));
+        }
+        for path in STREAMS {
+            let fifth = open_stream(&app, request(b, path)).await;
+            assert!(fifth.is_none(), "{b:?} {path}");
+        }
+        // Signing in lifts the limit; a stream that ends makes room.
+        let signed_in = with_cookie(request(b, STREAMS[0]), &cookie);
+        assert!(open_stream(&app, signed_in).await.is_some(), "{b:?}");
+        open.pop();
+        let again = open_stream(&app, request(b, STREAMS[0])).await;
+        open.push(again.expect("a slot is free again"));
+        others.append(&mut open);
+    }
+}
+
 /// The open health route (#420, decision 86): the build's full version and
 /// commit only to a signed-in caller or while the anonymous view is on (the
 /// About page shows the build to viewers then); the network otherwise gets

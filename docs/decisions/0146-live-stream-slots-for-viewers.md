@@ -1,0 +1,5 @@
+# 0146 · Live stream slots: viewers share 24 of the 32, at most 4 per client address (SR-11, #565; decided by the team (fs-pm), proposed by fs-analyst, 2026-12-21)
+
+**Decision:** Of the 32 live stream slots (decision 22), viewers without a session (decision 53) hold at most 24 together and at most 4 per client address, IPv6 counted per /64 as the sign-in limits are. Behind a trusted proxy the forwarded address counts (decision 68), and clients without a known address share one allowance. Signed-in users are bound by the total only. Over a limit both stream routes answer `503`, as at the total before.
+
+**Why:** All 32 slots were one pool, so with the anonymous view on (the default) a single visitor could hold them all, and the owner's dashboard, Activity and Logs then showed no live data. With the share, 8 slots stay out of the viewers' reach. The numbers are a first guess: 4 covers a few tabs or a household's screens behind one address, and the total stays what the memory budget is measured with.

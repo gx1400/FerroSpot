@@ -91,6 +91,7 @@ These results are used for:
 | `Origin` check on `/api/*` | The browser's `Origin` must match the forwarded host, port and scheme, or `public_url`'s origin. |
 | Session cookie | Gets `Secure` when the browser used HTTPS: FerroSpot's own TLS, `https` from a trusted proxy or its `public_url`, or a request to `public_url`'s host when that is `https`. `X-Forwarded-Proto: https` or `Forwarded: proto=https` from anyone also counts (stricter only). Plain-HTTP visits at the hotspot's LAN address still get a cookie the browser keeps. Its `Path` is the base path (`/` without one). |
 | Sign-in limits | Counted per resolved client, not per proxy, so one guessing client doesn't lock everyone out. |
+| Live streams without sign-in | At most 4 per resolved client (decision 146). Behind a proxy that isn't trusted, all viewers count as one client. |
 | `[metrics] allow` | Checks the resolved client's address; an unknown client never passes. |
 | Log lines | `signed in` and `failed sign-in` show the resolved client, or `unknown`. |
 | HTTPS redirect (`[web.tls] redirect_http`) | Not applied when the proxy says the browser used HTTPS (`https` forwarded, or an https `public_url`): the browser is on HTTPS already. A request from the proxy that says `http`, or none, and every request from anyone else, is redirected as without a proxy. |

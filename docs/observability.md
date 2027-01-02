@@ -103,7 +103,7 @@ in this repo (#305) are checked against it.
 | `ferrospot_stream_events_total` | counter | | Events published on the live stream (`rate()` = events/s) |
 | `ferrospot_sse_clients` | gauge | | Live stream clients now |
 | `ferrospot_sse_clients_max` | gauge | | The limit (32) |
-| `ferrospot_sse_rejected_total` | counter | | Clients turned away at the limit |
+| `ferrospot_sse_rejected_total` | counter | | Clients turned away at a limit: the total, the viewers' share or one address's (decision 146) |
 | `ferrospot_sse_dropped_events_total` | counter | | Events slow clients missed (they got a fresh snapshot instead) |
 | `ferrospot_http_requests_total` | counter | `route`, `code` | Requests by route class (`health`, `auth`, `config`, `status`, `stream`, `metrics`, `api_other`, `web`) and status class (`2xx` ...) |
 | `ferrospot_http_request_duration_seconds` | histogram | `route` | Time to the response headers (buckets 5 ms to 10 s) |
