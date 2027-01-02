@@ -202,6 +202,47 @@ describe('runI18n', () => {
     expect(runI18n(memIo(edited), false).problems).toEqual([])
     expect(edited['en.json']).not.toContain('gps.new')
   })
+
+  describe('with an area file changed too (#879)', () => {
+    // HEAD: gps.a "A" in en/gps.json, and en.json made from it.
+    const committed = renderArb({ 'gps.a': 'A' })
+    const headEn = renderArb({ '@@locale': 'en', 'gps.a': 'A' })
+    const git = {
+      'status --porcelain -- en': ' M en/gps.json\n',
+      'ls-tree --name-only HEAD -- en/': 'en/gps.json\n',
+      'show HEAD:./en/gps.json': committed,
+    }
+
+    it('keeps a hand edit to en.json and says so', () => {
+      // The area file adds gps.b; en.json was edited to add gps.new.
+      const enEdited = renderArb({ '@@locale': 'en', 'gps.a': 'A', 'gps.new': 'N' })
+      const files: Record<string, string> = { 'en/gps.json': renderArb({ 'gps.a': 'A', 'gps.b': 'B' }), 'en.json': enEdited }
+      expect(runI18n(memIo(files, git), false).problems[0]).toMatch(/^src\/i18n\/en.json was edited/)
+      expect(files['en.json']).toBe(enEdited)
+      // A changed value counts too, and so does a removed key.
+      const changed = { 'en/gps.json': renderArb({ 'gps.a': 'A', 'gps.b': 'B' }), 'en.json': renderArb({ '@@locale': 'en', 'gps.a': 'Edited' }) }
+      expect(runI18n(memIo(changed, git), false).problems[0]).toMatch(/was edited/)
+      const removed = { 'en/gps.json': renderArb({ 'gps.a': 'A', 'gps.b': 'B' }), 'en.json': renderArb({ '@@locale': 'en' }) }
+      expect(runI18n(memIo(removed, git), false).problems[0]).toMatch(/was edited/)
+    })
+
+    it('regenerates en.json when its differences are the area files\' own, from an earlier run', () => {
+      // gps.a was changed to A1 and `npm run i18n` ran, then to A2.
+      const files: Record<string, string> = { 'en/gps.json': renderArb({ 'gps.a': 'A2' }), 'en.json': renderArb({ '@@locale': 'en', 'gps.a': 'A1' }) }
+      expect(runI18n(memIo(files, git), false).problems).toEqual([])
+      expect(JSON.parse(files['en.json']!)).toEqual({ '@@locale': 'en', 'gps.a': 'A2' })
+      // en.json as HEAD made it: nothing edited there either.
+      const fresh: Record<string, string> = { 'en/gps.json': renderArb({ 'gps.a': 'A', 'gps.b': 'B' }), 'en.json': headEn }
+      expect(runI18n(memIo(fresh, git), false).problems).toEqual([])
+      expect(JSON.parse(fresh['en.json']!)).toEqual({ '@@locale': 'en', 'gps.a': 'A', 'gps.b': 'B' })
+    })
+
+    it("takes the area files as the source when HEAD's catalogue can't be read", () => {
+      const files: Record<string, string> = { 'en/gps.json': renderArb({ 'gps.a': 'A', 'gps.b': 'B' }), 'en.json': renderArb({ '@@locale': 'en', 'gps.new': 'N' }) }
+      expect(runI18n(memIo(files, { 'status --porcelain -- en': ' M en/gps.json\n' }), false).problems).toEqual([])
+      expect(files['en.json']).not.toContain('gps.new')
+    })
+  })
 })
 
 describe('runSplit', () => {

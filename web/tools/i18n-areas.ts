@@ -315,7 +315,13 @@ export function runI18n(io: Io, check: boolean, fromSplit = false): { problems: 
       ])
     }
     // The area files as committed, en.json not: someone edited en.json.
-    if (io.git(['status', '--porcelain', '--', 'en']) === '') {
+    // With area files changed too (#879), a key en.json has otherwise than
+    // HEAD's catalogue while the area files keep it as HEAD has it was
+    // edited in en.json; one the area files changed is theirs (an earlier
+    // run of this wrote it).
+    const areasChanged = io.git(['status', '--porcelain', '--', 'en'])
+    const head = areasChanged ? catalogueAt(io, 'HEAD') : undefined
+    if (areasChanged === '' || (head && handEdited(objectOf(en)!, head, built.en))) {
       return result([
         'src/i18n/en.json was edited, but its keys live in src/i18n/en/<area>.json: run `npm run i18n:split` to move the edits there (or `git checkout src/i18n/en.json` to drop them)',
       ])
@@ -326,6 +332,13 @@ export function runI18n(io: Io, check: boolean, fromSplit = false): { problems: 
   if (en !== built.enText) io.write('en.json', built.enText)
   if (io.read('keys.gen.ts') !== built.keys) io.write('keys.gen.ts', built.keys)
   return result([])
+}
+
+/** Whether `en` has a key (or its `@` metadata) that differs from `head`
+ * where `areas` left it as `head` has it: an edit made in en.json itself. */
+function handEdited(en: Arb, head: Arb, areas: Arb): boolean {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+  return [...new Set([...Object.keys(en), ...Object.keys(head)])].some((k) => !same(en[k], head[k]) && same(areas[k], head[k]))
 }
 
 /** The English catalogue at a commit: what its area files make, or its
