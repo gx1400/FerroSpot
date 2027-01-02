@@ -63,3 +63,39 @@ test('enforced: a viewer sees the note and Export, an admin’s edit reaches the
     await request.delete(`${TARGETS.sim}/api/v1/layout/default`, { headers: authHeaders(TARGETS.sim) })
   }
 })
+
+test('enforced: a viewer never sees Edit layout while the policy is on its way, and the toolbar holds still', { annotation: issue(846) }, async ({ browser }) => {
+  const anon = await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 800 } })
+  const viewer = await anon.newPage()
+  try {
+    // Any Edit layout button drawn before the note, from the first paint on.
+    await viewer.addInitScript(() => {
+      const w = window as unknown as { __editSeen?: boolean }
+      new MutationObserver(() => {
+        if (document.querySelector('[data-testid="edit-layout"]')) w.__editSeen = true
+      }).observe(document, { childList: true, subtree: true })
+    })
+    let answer = () => {}
+    const answered = new Promise<void>((resolve) => (answer = resolve))
+    await viewer.route(POLICY, async (route) => {
+      await answered
+      await route.fulfill({ json: { user_layouts_disabled: true } })
+    })
+    await viewer.goto(`${TARGETS.sim}/`)
+    const pending = viewer.getByTestId('edit-layout-pending')
+    await expect(pending).toBeAttached()
+    await expect(pending).toBeHidden()
+    const toolbar = viewer.locator('.dash-toolbar')
+    const before = await toolbar.boundingBox()
+    const grid = await viewer.locator('.grid').boundingBox()
+    answer()
+    await expect(viewer.getByText("This hotspot's layout is set by its owner.")).toBeVisible()
+    await expect(pending).toHaveCount(0)
+    expect(await viewer.evaluate(() => (window as unknown as { __editSeen?: boolean }).__editSeen ?? false)).toBe(false)
+    // Same toolbar height, so the cards under it didn't move.
+    expect((await toolbar.boundingBox())?.height).toBe(before?.height)
+    expect((await viewer.locator('.grid').boundingBox())?.y).toBe(grid?.y)
+  } finally {
+    await anon.close()
+  }
+})

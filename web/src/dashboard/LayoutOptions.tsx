@@ -32,7 +32,7 @@ const FAULTS = {
  * while the default is enforced, also why an edit didn't reach it. */
 export function ImportResult({ share }: { share: Share }) {
   const { shown } = share
-  const enforced = useStore(layoutEnforced, (v) => v)
+  const enforced = useStore(layoutEnforced, (v) => v === true)
   const fault = useStore(defaultFault, (v) => v)
   return (
     <>
@@ -143,7 +143,7 @@ export function LayoutOptions({ share, sheet, tell }: { share: Share; sheet: boo
   }
   const auth = useAuth()
   const admin = auth.status === 'signed-in' && auth.user.role === 'admin'
-  const enforced = useStore(layoutEnforced, (v) => v)
+  const enforced = useStore(layoutEnforced, (v) => v === true)
   const [asking, setAsking] = useState<{ change: DefaultChange; toFile: boolean } | null>(null)
   const stopAsking = useCallback(() => setAsking(null), [])
   /** `doc`: the hotspot's default (`null`: the built-in layout). */

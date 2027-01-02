@@ -181,6 +181,12 @@
   margin-left: auto;
 }
 
+/* Edit layout's place while the layout policy isn't known yet (#846): the
+ * button's size, nothing drawn (forced colours included). */
+.dash-edit-pending {
+  visibility: hidden;
+}
+
 /* A narrow phone wraps whole buttons, never the words inside one (#426). */
 .dash-actions .button {
   white-space: nowrap;

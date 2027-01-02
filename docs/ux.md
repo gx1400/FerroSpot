@@ -967,7 +967,10 @@ own layout is kept aside in the browser. Both come back unchanged when the
 key goes off. Anyone but an admin gets no *Edit layout*: in its place a
 quiet line with a lock, *This hotspot's layout is set by its owner.*, and
 *Export* (named *Export layout*), which downloads the station default.
-Folding a card still works, but isn't kept past the load. An admin keeps
+Until the policy answers, the toolbar shows neither: *Edit layout*'s place
+stays empty at its size, hidden from assistive technology, so nothing
+flashes or moves once the answer comes (#846). A request that fails counts
+as off. Folding a card still works, but isn't kept past the load. An admin keeps
 *Edit layout*, and the toolbar says *You're editing the hotspot's layout.
 Everyone sees your changes.* (*…for narrow windows…* on the narrow grid, in
 place of the narrow-window note). Each edit is saved to the default after

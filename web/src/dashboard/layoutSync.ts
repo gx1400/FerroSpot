@@ -416,8 +416,10 @@ const fresh = (): SyncState => ({
 })
 
 /** `[dashboard] disable_user_layouts` as the hotspot last said (#426 part
- * B6c): everyone sees the station default; only an admin edits it. */
-export const layoutEnforced = createStore(false)
+ * B6c): everyone sees the station default; only an admin edits it.
+ * `undefined` until `/layout/policy` first answers (#846), so the toolbar
+ * shows neither *Edit layout* nor the owner's note before it knows which. */
+export const layoutEnforced = createStore<boolean | undefined>(undefined)
 
 /** Why an enforced admin's last edit didn't reach the default (B6-36);
  * `n` counts them, so the same words again are said again. */
@@ -728,6 +730,6 @@ export function resetLayoutSync(): void {
   sync = fresh()
   layoutRevision.set(0)
   layoutEdits.set(0)
-  layoutEnforced.set(false)
+  layoutEnforced.set(undefined)
   defaultFault.set(null)
 }

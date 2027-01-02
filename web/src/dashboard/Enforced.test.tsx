@@ -51,6 +51,52 @@ afterEach(() => {
 })
 
 describe('an enforced default layout (#426 part B6c)', () => {
+  /** The hotspot with `/layout/policy` held until `answer` is called. */
+  function heldPolicy(enforced: boolean) {
+    const f = hotspot(enforced)
+    let answer = () => {}
+    const real = f.getMockImplementation()!
+    f.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== '/api/v1/layout/policy') return real(url, init)
+      return new Promise<Response>((resolve) => {
+        answer = () => resolve(Response.json({ user_layouts_disabled: enforced }))
+      })
+    })
+    return { answer: () => act(async () => answer()) }
+  }
+
+  for (const enforced of [false, true]) {
+    it(`keeps Edit layout's place empty until the policy answers, then shows ${enforced ? 'the note' : 'the button'} (#846)`, async () => {
+      const policy = heldPolicy(enforced)
+      await show('viewer')
+      // Not known yet: neither the button nor the note, an empty box of
+      // the button's size that is hidden from assistive technology.
+      expect(toolbar().queryByRole('button', { name: 'Edit layout' })).toBeNull()
+      expect(document.querySelector('.dash-toolbar')).not.toHaveTextContent('set by its owner')
+      const pending = toolbar().getByTestId('edit-layout-pending')
+      expect(pending).toHaveClass('icon-button', 'dash-edit-pending')
+      expect(pending).toHaveAttribute('aria-hidden', 'true')
+      expect(pending).toBeEmptyDOMElement()
+      await policy.answer()
+      expect(toolbar().queryByTestId('edit-layout-pending')).toBeNull()
+      if (enforced) {
+        expect(toolbar().queryByRole('button', { name: 'Edit layout' })).toBeNull()
+        expect(toolbar().getByText("This hotspot's layout is set by its owner.")).toBeInTheDocument()
+      } else {
+        expect(toolbar().getByRole('button', { name: 'Edit layout' })).toBeInTheDocument()
+      }
+    })
+  }
+
+  it('counts an unanswered policy request as not enforced, so Edit layout comes back (#846)', async () => {
+    const f = hotspot(false)
+    const real = f.getMockImplementation()!
+    f.mockImplementation((url: string, init?: RequestInit) => (url === '/api/v1/layout/policy' ? Promise.reject(new TypeError('offline')) : real(url, init)))
+    await show('viewer')
+    expect(toolbar().getByRole('button', { name: 'Edit layout' })).toBeInTheDocument()
+    expect(toolbar().queryByTestId('edit-layout-pending')).toBeNull()
+  })
+
   it('shows nothing new while the key is off', async () => {
     hotspot(false)
     await show('viewer')

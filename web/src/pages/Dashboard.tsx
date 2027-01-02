@@ -206,7 +206,8 @@ function Toolbar({
   const share = useLayoutShare(editing, tell)
   // The hotspot enforces its default (#426 part B6c): only an admin edits,
   // and an admin's edits are the default.
-  const enforced = useStore(layoutEnforced, (v) => v)
+  const policy = useStore(layoutEnforced, (v) => v)
+  const enforced = policy === true
   const auth = useAuth()
   const locked = enforced && !(auth.status === 'signed-in' && auth.user.role === 'admin')
   const editNote = enforced
@@ -271,7 +272,12 @@ function Toolbar({
             while editing. Its name changes, so it carries no pressed state
             (a toggle keeps one name; #426). Enforced, a note in its place for
             anyone but an admin (B6-32). */}
-        {locked && !editing ? (
+        {policy === undefined && !editing ? (
+          // Not known yet whether the owner sets the layout (#846): the
+          // button's place is kept, empty, so neither it nor the note
+          // flashes and nothing moves when the policy answers.
+          <span className="icon-button dash-edit-pending" aria-hidden="true" data-testid="edit-layout-pending" />
+        ) : locked && !editing ? (
           <EnforcedNote />
         ) : (
         <button

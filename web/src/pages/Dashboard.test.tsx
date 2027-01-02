@@ -7,7 +7,7 @@ import App from '../App.tsx'
 import { resetAuth } from '../auth/session.ts'
 import { GRACE_MS } from '../connection.ts'
 import { CARD_IDS, layoutKey, NARROW_KEY, packHeight, pageKey } from '../dashboard/layout.ts'
-import { layoutRevision, resetLayoutSync, SAVE_DELAY_MS } from '../dashboard/layoutSync.ts'
+import { layoutEnforced, layoutRevision, resetLayoutSync, SAVE_DELAY_MS } from '../dashboard/layoutSync.ts'
 import { deviceClass } from '../deviceClass.ts'
 import type { Call, Snapshot } from '../feed.ts'
 import { WIRE } from '../gps/fixture.ts'
@@ -97,6 +97,9 @@ beforeEach(() => {
   )
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
   window.localStorage.clear()
+  // The hotspot has said its layout policy: owners' layouts off (#846; the
+  // tests below that need another answer set one).
+  layoutEnforced.set(false)
 })
 
 afterEach(() => {

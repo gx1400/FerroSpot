@@ -834,6 +834,8 @@ describe('an enforced default (#426 part B6c)', () => {
     writeLocal(store, MINE)
     store.setItem(OWNER_KEY, 'admin')
     server.enforced = true
+    // Not known until the policy answers (#846).
+    expect(layoutEnforced.get()).toBeUndefined()
     // A signed-in user who isn't an admin.
     await startLayoutSync('user:admin')
     expect(layoutEnforced.get()).toBe(true)
