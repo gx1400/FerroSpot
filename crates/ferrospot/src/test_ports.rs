@@ -16,6 +16,10 @@ const _: () = assert!(FIRST + COUNT <= HANDED_OUT);
 /// process. It is below the range the OS picks from, so a server that another
 /// test starts on `127.0.0.1:0` can't get it either: not before this test
 /// binds it, and not after the test has let it go (#287, #797).
+///
+/// Tests use it for UDP too: only TCP is tried here, but the OS hands out no
+/// UDP port below that range either. Two test processes on one machine start
+/// at different ports and can still meet.
 pub fn free_port() -> u16 {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     // Two test runs on one machine start at different ports.

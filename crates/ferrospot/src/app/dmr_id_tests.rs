@@ -172,6 +172,27 @@ async fn a_network_with_another_suffix_gets_no_fix_and_both_are_named() {
 }
 
 #[tokio::test]
+async fn a_network_with_another_login_id_gets_no_fix_and_keeps_it() {
+    let before = with_station("1234567");
+    let t = stored("dmrid-other-login", &before);
+    let other = PISTAR.replace("pass_all_tg", "id = 319257704\npass_all_tg");
+    for (method, uri) in URIS {
+        let confirmed = format!("{uri}?fix=dmr_id");
+        let (status, body) = call(&t, send(method, &confirmed, &other)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {body}");
+        assert!(body.get("fix").is_none(), "{body}");
+        let message = body["errors"][0]["message"].as_str().expect("a message");
+        assert!(
+            message.contains("Put 3192577 here")
+                && message.contains("\"BM\" has `id = 319257704`")
+                && !message.contains("essid"),
+            "{message}"
+        );
+    }
+    assert_eq!(on_disk(&t), before);
+}
+
+#[tokio::test]
 async fn kept_login_ids_warn_and_are_saved_unchanged() {
     // A repeater ID with a suffix on BrandMeister, saved by an older image.
     let old = with_station("1234567").replace("pass_all_tg", "id = 31234501\npass_all_tg");

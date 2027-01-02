@@ -306,6 +306,74 @@ fn a_different_suffix_on_the_network_gets_no_fix_and_the_error_names_both() {
     );
 }
 
+/// Another `BrandMeister` network, logging in with `id`.
+fn and_network(name: &str, id: Option<u32>) -> String {
+    let id = id.map_or_else(String::new, |id| format!("id = {id}\n"));
+    format!("\n[[dmr.networks]]\nname = \"{name}\"\naddress = \"{BM}\"\npassword = \"pw\"\n{id}")
+}
+
+#[test]
+fn a_network_with_another_login_id_is_named_with_it_and_no_essid_is_suggested() {
+    let one = text(319_257_703, BM, Some(319_257_704));
+    let two = one.clone() + &and_network("BM2", Some(312_345_601));
+    for (text, has) in [
+        (&one, "\"BM\" has `id = 319257704`"),
+        (
+            &two,
+            "\"BM\" has `id = 319257704`, \"BM2\" has `id = 312345601`",
+        ),
+    ] {
+        assert_eq!(proposal(text), None);
+        assert_eq!(with_fix(text), None);
+        let config: Config = toml::from_str(text).expect("parses");
+        let message = station_problem(&config).expect("refused");
+        let todo = format!(
+            "Put 3192577 here, and check the login ID your hotspot has for BrandMeister: {has}"
+        );
+        assert!(message.ends_with(&todo), "{message}");
+    }
+}
+
+#[test]
+fn the_error_names_the_networks_the_suffix_can_go_on() {
+    let free = text(319_257_703, BM, None);
+    let same = text(319_257_703, BM, Some(319_257_703));
+    for (text, on, fix) in [
+        // One network, and it has this login ID: `essid` takes its place.
+        (same, "\"BM\"", Some(0)),
+        // Only one of two can take it.
+        (
+            text(319_257_703, BM, Some(319_257_704)) + &and_network("BM2", None),
+            "\"BM2\"",
+            Some(1),
+        ),
+        // The server can't tell which of these logs in with it.
+        (
+            free + &and_network("BM2", Some(319_257_703)) + &and_network("BM3", None),
+            "\"BM\" or \"BM2\" or \"BM3\"",
+            None,
+        ),
+    ] {
+        assert_eq!(proposal(&text).map(|f| f.network), fix, "{on}");
+        let config: Config = toml::from_str(&text).expect("parses");
+        let message = station_problem(&config).expect("refused");
+        let todo = format!(
+            "Put 3192577 here, and the suffix 03 on the BrandMeister network {on} \
+             (`essid = 3`, in place of any `id`)"
+        );
+        assert!(message.ends_with(&todo), "{message}");
+    }
+}
+
+#[test]
+fn other_networks_change_nothing_in_the_error() {
+    let tgif = text(319_257_703, "tgif.network", Some(319_257_704));
+    for text in [tgif.clone() + &and_network("BM2", None), tgif] {
+        let config: Config = toml::from_str(&text).expect("parses");
+        assert_eq!(station_problem(&config), station_id_problem(319_257_703));
+    }
+}
+
 #[test]
 fn a_fix_that_would_not_validate_is_not_offered() {
     // The split itself is sound, but the config it makes still breaks

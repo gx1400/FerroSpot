@@ -881,7 +881,11 @@ keeps it.
 
 A station ID that is a BrandMeister login ID (Pi-Star put it in the General
 ID) is refused with both values named: "Put 3192577 here, and the suffix 03
-on your BrandMeister network (`essid = 3` under [[dmr.networks]])". Every station ID error names the value
+on your BrandMeister network (`essid = 3` under [[dmr.networks]])". With
+several BrandMeister networks it names the ones the suffix can go on. Where
+each has another login ID it names those instead, without `essid`, which is
+refused beside an `id`: "Put 3192577 here, and check the login ID your hotspot
+has for BrandMeister: "BM" has `id = 319257704`". Every station ID error names the value
 and why ("12345601 has 8 digits", "319257700 ends in 00").
 
 Such a config also gets a proposed fix, the same edit the error describes:

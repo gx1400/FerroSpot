@@ -92,30 +92,55 @@ fn login_id_as_station(id: u32, what_to_do: &str) -> String {
 }
 
 /// [`station_id_problem`] for `config`'s station ID. When it is a radio ID
-/// plus a suffix and the `BrandMeister` network that would take the suffix
-/// already has another one, the message names both, as no fix is offered.
+/// plus a suffix, the message goes by the `BrandMeister` networks `config`
+/// has ([`on_the_networks`]).
 pub(crate) fn station_problem(config: &Config) -> Option<String> {
     let old = config.station.dmr_id;
     let message = station_id_problem(old)?;
-    let other = split(old).and_then(|_| {
-        let (_, net) = taker(config)?;
-        net.essid
-            .filter(|&e| u32::from(e) != old % 100)
-            .map(|e| (net, e))
+    let named = split(old).and_then(|base| {
+        let then = on_the_networks(config)?;
+        Some(login_id_as_station(old, &format!("Put {base} here{then}")))
     });
-    let Some((net, essid)) = other else {
-        return Some(message);
-    };
-    Some(login_id_as_station(
-        old,
-        &format!(
-            "Put {base} here. Its suffix {suffix:02} isn't the suffix {essid:02} your \
-             BrandMeister network \"{name}\" has (`essid = {essid}`): set `essid` to the one \
-             you log in with",
-            base = old / 100,
-            suffix = old % 100,
-            name = net.name,
-        ),
+    Some(named.unwrap_or(message))
+}
+
+/// Where the suffix of `config`'s station ID goes, by network name. An
+/// `essid` beside an `id` is refused ([`essid_problem`]), so a network with
+/// another login ID is only named with it. `None` when "your `BrandMeister`
+/// network" is clear: there is one without a login ID, or none yet.
+fn on_the_networks(config: &Config) -> Option<String> {
+    let old = config.station.dmr_id;
+    let suffix = old % 100;
+    let networks = &config.dmr.networks;
+    let all: Vec<&DmrNetwork> = networks.iter().filter(|n| n.is_brandmeister()).collect();
+    let takers: Vec<&DmrNetwork> = networks.iter().filter(|n| takes_suffix(n, old)).collect();
+    if let [net] = takers[..]
+        && let Some(essid) = net.essid.filter(|&e| u32::from(e) != suffix)
+    {
+        return Some(format!(
+            ". Its suffix {suffix:02} isn't the suffix {essid:02} your BrandMeister network \
+             \"{}\" has (`essid = {essid}`): set `essid` to the one you log in with",
+            net.name
+        ));
+    }
+    if all.is_empty() || (all.len() == 1 && takers.iter().any(|n| n.id.is_none())) {
+        return None;
+    }
+    if takers.is_empty() {
+        let own: Vec<String> = all
+            .iter()
+            .filter_map(|n| Some(format!("\"{}\" has `id = {}`", n.name, n.id?)))
+            .collect();
+        return Some(format!(
+            ", and check the login ID your hotspot has for BrandMeister: {}",
+            own.join(", ")
+        ));
+    }
+    let names: Vec<String> = takers.iter().map(|n| format!("\"{}\"", n.name)).collect();
+    Some(format!(
+        ", and the suffix {suffix:02} on the BrandMeister network {} (`essid = {suffix}`, in \
+         place of any `id`)",
+        names.join(" or ")
     ))
 }
 
@@ -247,8 +272,14 @@ pub struct Fix {
     pub network_name: String,
 }
 
-/// The one `BrandMeister` network that can take the suffix of `config`'s
-/// station ID: it has no login ID, or that one. `None` for none or several.
+/// Whether `net` can take the suffix of the station ID `old`: a
+/// `BrandMeister` network with no login ID, or that one.
+fn takes_suffix(net: &DmrNetwork, old: u32) -> bool {
+    net.is_brandmeister() && net.id.is_none_or(|id| id == old)
+}
+
+/// The one network that takes the suffix of `config`'s station ID
+/// ([`takes_suffix`]). `None` for none or several.
 fn taker(config: &Config) -> Option<(usize, &DmrNetwork)> {
     let old = config.station.dmr_id;
     let mut takers = config
@@ -256,7 +287,7 @@ fn taker(config: &Config) -> Option<(usize, &DmrNetwork)> {
         .networks
         .iter()
         .enumerate()
-        .filter(|(_, n)| n.is_brandmeister() && n.id.is_none_or(|id| id == old));
+        .filter(|(_, n)| takes_suffix(n, old));
     let found = takers.next()?;
     takers.next().is_none().then_some(found)
 }
