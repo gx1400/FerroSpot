@@ -108,6 +108,25 @@ test('the resize handle drags a card bigger by whole cells, and stops at its sma
   expect(await stored(page, 'networks')).toEqual({ id: 'networks', x: 6, y: 17, w: 4, h: 5 })
 })
 
+test('a wheel that scrolls <main> while a handle is held counts in the drag', { annotation: issue(956) }, async ({ page }) => {
+  await editDashboard(page)
+  const p = await pitch(page)
+  const slot = page.locator('[data-card="networks"]')
+  const rows = Math.round(((await slot.boundingBox())!.height + (p.y - 24)) / p.y)
+  const main = page.locator('main')
+  const scrolled = () => main.evaluate((el) => el.scrollTop)
+  // The pointer stays put; the wheel scrolls <main> (the window never does, decision 76).
+  await hold(page, 'Resize Networks', 0, 0)
+  const from = await scrolled()
+  await page.mouse.wheel(0, 2 * p.y)
+  await expect.poll(scrolled).toBeGreaterThan(from + p.y)
+  const by = Math.round(((await scrolled()) - from) / p.y)
+  await expect.poll(async () => Math.round(((await slot.boundingBox())!.height + (p.y - 24)) / p.y)).toBe(rows + by)
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  await page.mouse.up()
+  expect((await stored(page, 'networks'))?.h).toBe(rows + by)
+})
+
 test('a window that crosses the narrow breakpoint ends a drag, as Escape does, and stays in edit mode', { annotation: issue(426) }, async ({
   page,
 }) => {

@@ -971,6 +971,47 @@ describe('desktop layout manager', () => {
     expect(status().textContent).not.toBe(said)
   })
 
+  it('counts what <main> scrolls while a card is held, with or without the pointer moving (#956)', () => {
+    // <main> is the desktop's scroller (decision 76); the window never scrolls.
+    const real = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+      el.classList.contains('grid')
+        ? ({ gridAutoRows: '24px', rowGap: '16px', direction: 'ltr' } as CSSStyleDeclaration)
+        : el.tagName === 'MAIN'
+          ? ({ ...real(el, pseudo), overflowY: 'auto' } as CSSStyleDeclaration)
+          : real(el, pseudo),
+    )
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200)
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width: 288, height: 304 } as DOMRect)
+    mockViewport(1440)
+    render(<App />)
+    feed()
+    edit()
+    const main = document.querySelector('main')!
+    let top = 0
+    Object.defineProperty(main, 'scrollTop', { configurable: true, get: () => top })
+    // Resizing: the card's height follows the pointer's travel (304 px drawn).
+    const handle = screen.getByRole('button', { name: 'Resize Networks' })
+    const networks = document.querySelector<HTMLElement>('[data-card="networks"]')!
+    fireEvent.pointerDown(handle, { pointerId: 1, isPrimary: true, button: 0, clientX: 500, clientY: 100 })
+    expect(networks.style.height).toBe('304px')
+    // A wheel scrolls <main> 80 px with the pointer still.
+    top = 80
+    fireEvent.scroll(main)
+    expect(networks.style.height).toBe('384px')
+    // A pointer move afterwards keeps the scroll in its travel.
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 500, clientY: 112 })
+    expect(networks.style.height).toBe('396px')
+    fireEvent.pointerUp(handle, { pointerId: 1 })
+    // 304 + 92 px: 10 rows of 40 px, not the 8 the pointer alone gives.
+    expect(stored('networks')).toMatchObject({ h: 10 })
+    // Dropped: a later scroll changes nothing.
+    top = 0
+    fireEvent.scroll(main)
+    expect(networks.style.height).toBe('')
+    expect(stored('networks')).toMatchObject({ h: 10 })
+  })
+
   it('drags a card by its handles: cells, placeholder, push-down, Escape and the drop (#426)', () => {
     // A 1200 px grid of 24 px rows and 16 px gaps: a column every 101⅓ px, a row every 40.
     const real = window.getComputedStyle.bind(window)

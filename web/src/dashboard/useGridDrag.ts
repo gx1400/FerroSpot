@@ -67,6 +67,16 @@ export function draggedStyle(d: Dragging, specs: Specs): CSSProperties {
   return { ...resizeBox(d.drag, d.from, d.dx, d.dy, d.metrics, specs), justifySelf: 'start', alignSelf: 'start' }
 }
 
+/** What scrolls the grid up and down: its nearest ancestor that scrolls
+ * (`<main>` on a desktop, decision 76), else the page (#956). */
+export function scrollerOf(el: HTMLElement): { top: () => number; target: EventTarget } {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const node = p
+    if (/^(auto|scroll)$/.test(getComputedStyle(node).overflowY)) return { top: () => node.scrollTop, target: node }
+  }
+  return { top: () => window.scrollY, target: window }
+}
+
 /** The drawn cards in the order they had when the drag began. */
 export const inOrder = (items: readonly Item[], order: readonly string[]): Item[] =>
   [...items].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
@@ -86,8 +96,12 @@ export function useGridDrag(o: DragOptions) {
     const metrics: Metrics = { width: el.clientWidth, cols: o.cols, ...rowMetrics(el) }
     const drag: Drag = { kind, id, start: o.wide, item }
     const { width, height } = slot.getBoundingClientRect()
+    // The pointer's travel counts what the grid scrolled under it meanwhile
+    // (a wheel or touchpad with the card held, #956).
+    const scroller = scrollerOf(el)
     const x0 = e.clientX
-    const y0 = e.clientY + window.scrollY
+    const y0 = e.clientY + scroller.top()
+    let at = { x: e.clientX, y: e.clientY }
     const { absent, specs, onDrop, onCancel } = o
     let last: Dragging = {
       drag,
@@ -99,18 +113,23 @@ export function useGridDrag(o: DragOptions) {
       from: { width, height },
       order: o.drawn.map((i) => i.id),
     }
-    const move = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointer) return
-      const dx = (rtl ? -1 : 1) * (ev.clientX - x0)
-      const dy = ev.clientY + window.scrollY - y0
+    const follow = () => {
+      const dx = (rtl ? -1 : 1) * (at.x - x0)
+      const dy = at.y + scroller.top() - y0
       last = { ...last, dx, dy, edit: dragTo(drag, dx, dy, metrics, absent, specs) }
       setNow(last)
+    }
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointer) return
+      at = { x: ev.clientX, y: ev.clientY }
+      follow()
     }
     const end = (drop: boolean) => {
       stop.current = null
       handle.removeEventListener('pointermove', move)
       handle.removeEventListener('pointerup', up)
       handle.removeEventListener('pointercancel', lost)
+      scroller.target.removeEventListener('scroll', follow)
       window.removeEventListener('keydown', key, true)
       if (handle.hasPointerCapture?.(pointer)) handle.releasePointerCapture(pointer)
       setNow(null)
@@ -129,6 +148,7 @@ export function useGridDrag(o: DragOptions) {
     handle.addEventListener('pointermove', move)
     handle.addEventListener('pointerup', up)
     handle.addEventListener('pointercancel', lost)
+    scroller.target.addEventListener('scroll', follow, { passive: true })
     window.addEventListener('keydown', key, true)
     stop.current = () => end(false)
     setNow(last)

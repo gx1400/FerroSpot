@@ -1103,7 +1103,9 @@ under the pointer (`overflow-anchor: none` on the cards; #888, #941).
   `dashboard/grid/drag.ts`). While a grid is edited, faint guides
   show its columns (`--grid-guide`, no meaning of their own). Either
   handle can be dragged with a mouse, a pen or a finger (pointer events;
-  the handle captures the pointer).
+  the handle captures the pointer). The pointer's travel counts what the
+  grid's scroller (`<main>` on a desktop) scrolled meanwhile, so a wheel or
+  touchpad with a card held takes it further down (#956).
   - The **move handle** carries the card with the pointer; the **resize
     handle** sizes it from its end corner, and the card stops at its
     `minW`, `minH` and `maxW` and the grid's edge instead of shrinking past
