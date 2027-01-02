@@ -511,20 +511,31 @@ export interface Messages {
   'links.m17.already': { target: string | number }
   'links.m17.badModule': Record<never, never>
   'links.m17.cancel': Record<never, never>
+  'links.m17.chooseModule': Record<never, never>
+  'links.m17.chooseModuleError': Record<never, never>
+  'links.m17.encryptedModule': { reflector: string | number; module: string | number }
   'links.m17.find': Record<never, never>
   'links.m17.how': Record<never, never>
   'links.m17.howLive': Record<never, never>
+  'links.m17.howModules': Record<never, never>
   'links.m17.link': Record<never, never>
   'links.m17.linkTo': { target: string | number }
   'links.m17.linkedNow': { target: string | number }
   'links.m17.linking': { target: string | number }
   'links.m17.matches': { total: number; shown: number }
   'links.m17.module': Record<never, never>
+  'links.m17.moduleOf': { reflector: string | number }
+  'links.m17.moduleOption': { letter: string | number; name: string | number }
+  'links.m17.moduleSaid': { letter: string | number; name: string | number }
   'links.m17.noList': Record<never, never>
   'links.m17.noMatch': Record<never, never>
   'links.m17.noReflector': Record<never, never>
   'links.m17.notKept': Record<never, never>
   'links.m17.notListed': { reflector: string | number }
+  'links.m17.notListedModule': { reflector: string | number; module: string | number }
+  'links.m17.onlyEncrypted': { reflector: string | number }
+  'links.m17.otherModule': Record<never, never>
+  'links.m17.otherModuleOption': Record<never, never>
   'links.m17.placeholder': Record<never, never>
   'links.m17.relinkTo': { target: string | number }
   'links.m17.restartFailed': { system: string | number }
@@ -539,6 +550,10 @@ export interface Messages {
   'links.m17.unlink': Record<never, never>
   'links.m17.unlinkedNow': Record<never, never>
   'links.m17.unlinking': Record<never, never>
+  'links.m17.unlistedWarn': { reflector: string | number; module: string | number }
+  'links.m17.urfHelp': Record<never, never>
+  'links.m17.urfSaid': { name: string | number }
+  'links.m17.urfType': Record<never, never>
   'links.m17.waitingCall': Record<never, never>
   'links.m17.whyRefused': Record<never, never>
   'links.m17.whyRefusedBody': Record<never, never>

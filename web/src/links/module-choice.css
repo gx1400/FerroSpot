@@ -1,0 +1,98 @@
+/* The module choice (#844, docs/ux.md → Link control): its own row at full
+ * width. Segments are native radios in labels, 44 px each way, that wrap
+ * rather than scroll (WCAG 1.4.10). Selected: bold, a 2 px inset accent
+ * border and a check, not colour alone, as the card size control. No
+ * transition: it appears at once. The field's and select's look is the
+ * panel's (`m17-control.css`). */
+.module-choice {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.module-segments-set {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.module-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+}
+
+.module-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.module-segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: var(--target-touch);
+  min-height: var(--target-touch);
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.module-segment-letter {
+  font-weight: var(--weight-strong);
+}
+
+.module-segment-name {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.module-segment:has(:checked) {
+  z-index: var(--z-raised);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.module-segment:has(:focus-visible) {
+  z-index: var(--z-raised);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.module-segments-set:disabled .module-segment {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.module-other {
+  min-height: var(--target-touch);
+  min-width: var(--target-touch);
+}
+
+.module-letter {
+  width: 6rem;
+  text-transform: uppercase;
+}
+
+.module-encrypted {
+  margin: 0;
+}
+
+/* An unlisted module typed for a downloaded reflector: the panel's only
+ * amber, an inline-start rule and the icon with the words (WCAG 1.4.1). */
+.module-choice .module-warning {
+  padding-inline-start: var(--space-2);
+  border-inline-start: 3px solid var(--warn-fg);
+}

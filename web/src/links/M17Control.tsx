@@ -7,7 +7,8 @@
 // request; *Stop waiting* ends it, and nothing is changed. On a hotspot
 // whose m17-gateway changes links live (`how: live`, #819) nothing restarts
 // or is saved, and m17-gateway itself holds the change for a call. The rules
-// (matching, checking, what counts as linked) are `m17.ts`.
+// (matching, checking, what counts as linked) are `m17.ts`; the module is
+// chosen among those the reflector list offers (`ModuleChoice.tsx`, #844).
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { feedSlice, useFeedSlice } from '../connection.ts'
 import type { M17GatewayLink } from '../feed.ts'
@@ -23,7 +24,11 @@ import { m17RowStatus, m17Target } from '../status.ts'
 import Toggletip from '../Toggletip.tsx'
 import { alreadyLinked, checkTarget, failedFor, linkedTo, listedReflector, M17_MAX_RESULTS, matchReflectors, notLinked, ownEntry, refused, relinkTarget, splitTarget, stillLinking } from './m17.ts'
 import './m17-control.css'
+import { loadM17List, type M17Reflector } from './m17List.ts'
+import ModuleChoice, { type ModuleChoiceHandle } from './ModuleChoice.tsx'
+import { moduleProblem, offerFor, preselect } from './modules.ts'
 import { refreshLinks } from './store.ts'
+import { addRecent, targetPref } from './targetPrefs.ts'
 
 /** How long to wait for m17-gateway to report the new link once it restarted. */
 export const M17_SETTLE_MS = 20_000
@@ -45,7 +50,8 @@ type Phase =
    * the link asked for; `late` once m17-gateway has been linking to it for
    * longer than the settle time (live only, #819): still followed. */
   | { kind: 'settling'; text: ReactNode; done: ReactNode; until: (link: M17GatewayLink | undefined) => boolean; failed?: (link: M17GatewayLink | undefined) => boolean; started: number; to?: Target; late?: boolean }
-  | { kind: 'done'; text: ReactNode }
+  /** `linked`: the link the stream confirmed, which Recent records. */
+  | { kind: 'done'; text: ReactNode; linked?: Target }
   /** `refused`: the reflector refused it (#847); the row already shows the
    * sentence, so it is only read out here. */
   | { kind: 'failed'; text: ReactNode; refused?: boolean }
@@ -72,6 +78,27 @@ export function M17RefusedWhy() {
   return <Toggletip label={t('links.m17.whyRefused')} name={t('links.m17.whyRefused')} text={t('links.m17.whyRefusedBody')} />
 }
 
+/** What the reflector list says about each reflector, by name; undefined
+ * until it has loaded, or when it can't be (then every module is typed).
+ * Asked for again on each mount and each new answer about the targets
+ * (`asked`, one object per `GET /api/v1/links`), so it follows the names
+ * the panel lists; the browser revalidates it with its `ETag`. Only the
+ * newest request's answer is kept. */
+function useM17Details(asked: unknown): Map<string, M17Reflector> | undefined {
+  const [details, setDetails] = useState<Map<string, M17Reflector>>()
+  useEffect(() => {
+    let live = true
+    loadM17List(true).then(
+      (list) => live && setDetails(new Map(list.reflectors.map((r) => [r.name, r]))),
+      () => undefined,
+    )
+    return () => {
+      live = false
+    }
+  }, [asked])
+  return details
+}
+
 /** The M17 panel, for someone signed in on a hotspot that can change it. */
 export default function M17Control({ provider }: { provider: Provider }) {
   const id = useId()
@@ -80,13 +107,19 @@ export default function M17Control({ provider }: { provider: Provider }) {
   const list = provider.m17?.reflectors ?? []
   const own = provider.m17?.own ?? []
   const current = provider.m17?.current
+  const details = useM17Details(provider.m17)
   const [reflector, setReflector] = useState('')
-  const [module, setModule] = useState(current?.module?.toUpperCase() ?? '')
+  const [module, setModule] = useState('')
+  // A module typed or picked since the reflector was chosen: what the list
+  // says later doesn't replace it.
+  const [touched, setTouched] = useState(false)
   const [invalid, setInvalid] = useState<{ field: 'reflector' | 'module'; text: ReactNode }>()
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   const request = useRef<AbortController | undefined>(undefined)
   const reflectorField = useRef<HTMLInputElement>(null)
-  const moduleField = useRef<HTMLInputElement>(null)
+  const moduleChoice = useRef<ModuleChoiceHandle>(null)
+  // Counts the matches chosen, so choosing one moves focus (line 29).
+  const [picked, setPicked] = useState(0)
   const linkButton = useRef<HTMLButtonElement>(null)
   const relinkButton = useRef<HTMLButtonElement>(null)
   const focusLink = useRef(false)
@@ -101,9 +134,12 @@ export default function M17Control({ provider }: { provider: Provider }) {
   // A live change held for a call isn't late: wait for the call.
   const heldLive = live && settling !== undefined && callOnAir
   if (settling?.until(link)) {
-    setPhase({ kind: 'done', text: settling.done })
+    setPhase({ kind: 'done', text: settling.done, linked: settling.to })
     // Linked: the field is free for the next reflector.
-    if (settling.failed) setReflector('')
+    if (settling.failed) {
+      setReflector('')
+      setModule('')
+    }
   } else if (settling?.failed?.(link)) {
     setPhase(refused(link) ? { kind: 'failed', text: m17RowStatus(link, true).detail, refused: true } : { kind: 'failed', text: failedText(link) })
   }
@@ -137,6 +173,12 @@ export default function M17Control({ provider }: { provider: Provider }) {
     )
     return () => clearTimeout(timer)
   }, [settling, heldLive, live])
+  // Recent records each link the stream confirms, reflector and module
+  // (`M17-SEC K`, UI criteria line 12).
+  const confirmed = phase.kind === 'done' ? phase.linked : undefined
+  useEffect(() => {
+    if (confirmed) addRecent('m17', confirmed.target)
+  }, [confirmed])
   // A request still held when the panel goes away is ended: nothing changes.
   useEffect(() => () => request.current?.abort(), [])
   const busy = phase.kind === 'sending' || phase.kind === 'settling'
@@ -164,6 +206,19 @@ export default function M17Control({ provider }: { provider: Provider }) {
   const matches = matchReflectors(list, reflector, M17_MAX_RESULTS, own)
   const selected = listedReflector(list, reflector)
   const check = checkTarget(list, reflector, module)
+  const entry = selected === undefined ? undefined : details?.get(selected)
+  const chosenOwn = selected !== undefined && ownEntry(own, selected) !== undefined
+  const problem = selected === undefined ? undefined : moduleProblem(entry, chosenOwn, module)
+  const ready = check.ok && problem === undefined ? check : undefined
+  // A match was chosen: on to what is still to choose (line 29), or Link
+  // when a module is chosen already.
+  useEffect(() => {
+    if (picked === 0) return
+    if (ready && offerFor(entry, chosenOwn) !== 'field') linkButton.current?.focus()
+    else moduleChoice.current?.focus()
+    // Only on a pick, not as the module changes afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked])
 
   /** Send one request; whether it was taken (a refusal is shown). */
   const send = async (body: LinkRequest, text: ReactNode) => {
@@ -213,20 +268,40 @@ export default function M17Control({ provider }: { provider: Provider }) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (busy || noList) return
-    if (!check.ok) {
+    if (selected === undefined) {
       const typed = reflector.trim().toUpperCase()
       const text =
-        check.problem === 'badModule'
-          ? t('links.m17.badModule')
-          : typed === ''
-            ? t('links.m17.noReflector')
-            : (
-                <>
-                  {tRich('links.m17.notListed', { reflector: name(typed) })} <Link to={M17_OWN_ENTRIES}>{t('links.addOwn')}</Link>
-                </>
-              )
-      setInvalid({ field: check.field, text })
-      ;(check.field === 'reflector' ? reflectorField : moduleField).current?.focus()
+        typed === '' ? (
+          t('links.m17.noReflector')
+        ) : (
+          <>
+            {tRich('links.m17.notListed', { reflector: name(typed) })} <Link to={M17_OWN_ENTRIES}>{t('links.addOwn')}</Link>
+          </>
+        )
+      setInvalid({ field: 'reflector', text })
+      reflectorField.current?.focus()
+      return
+    }
+    // Nothing is sent for a module the reflector can't take (lines 8, 22, 23).
+    // In the one-letter field (*Other module*), nothing typed is the field's
+    // own mistake (line 34).
+    const why = moduleChoice.current?.typing() ? moduleProblem(entry, chosenOwn, module, true) : problem
+    if (why === 'encrypted') {
+      setInvalid(undefined)
+      setPhase({ kind: 'failed', text: tRich('links.m17.onlyEncrypted', { reflector: name(selected) }) })
+      return
+    }
+    if (why || !check.ok) {
+      const text =
+        why === 'choose'
+          ? t('links.m17.chooseModuleError')
+          : why === 'notListed'
+            ? tRich('links.m17.notListedModule', { reflector: name(selected), module: name(module) })
+            : why === 'encryptedModule'
+              ? tRich('links.m17.encryptedModule', { reflector: name(selected), module: name(module) })
+              : t('links.m17.badModule')
+      setInvalid({ field: 'module', text })
+      moduleChoice.current?.focus()
       return
     }
     setInvalid(undefined)
@@ -259,20 +334,52 @@ export default function M17Control({ provider }: { provider: Provider }) {
     setPhase({ kind: 'idle' })
   }
 
+  /** The module a reflector starts with (line 11): the current link's on
+   * it, then the newest Recent entry for it, then its only one. */
+  const startModule = (next: string) => {
+    const on = (r: string | undefined, m: string | undefined) => (r?.toUpperCase() === next.toUpperCase() ? m?.toUpperCase() : undefined)
+    const recent = targetPref('m17', 'recent').get().map(splitTarget)
+    const remembered = [
+      link?.action === 'linking' ? on(link.reflector, link.module) : undefined,
+      on(current?.reflector, current?.module),
+      ...recent.map((r) => on(r.reflector, r.module)),
+    ]
+    return preselect(details?.get(next), ownEntry(own, next) !== undefined, undefined, remembered)
+  }
+
+  // The list arrived, or changed, for the chosen reflector: it starts with
+  // its module again (line 11) unless one was typed or picked since, and a
+  // module error about the old list goes (state adjusted while rendering).
+  const listedNow = selected === undefined ? undefined : `${selected} ${JSON.stringify(entry ?? null)}`
+  const [listedWas, setListedWas] = useState(listedNow)
+  if (listedWas !== listedNow) {
+    setListedWas(listedNow)
+    if (selected !== undefined && !touched) {
+      setModule(startModule(selected))
+      setInvalid((was) => (was?.field === 'module' ? undefined : was))
+    }
+  }
+
+  /** A new reflector name starts with its module; `M17-XOR C` typed is the
+   * reflector and its module. */
+  const choose = (value: string, typedModule?: string) => {
+    const next = listedReflector(list, value)
+    setReflector(value)
+    if (typedModule) setModule(typedModule)
+    else if (next !== selected) setModule(next === undefined ? '' : startModule(next))
+    if (typedModule || next !== selected) setTouched(typedModule !== undefined)
+    setInvalid((was) => (was?.field === 'reflector' || typedModule || next !== selected ? undefined : was))
+  }
+
   const typeReflector = (value: string) => {
     const typed = splitTarget(value)
-    // `M17-XOR C` is the reflector and its module.
-    if (typed.module) {
-      setReflector(typed.reflector)
-      setModule(typed.module)
-    } else setReflector(value)
-    setInvalid((was) => (was?.field === 'reflector' || typed.module ? undefined : was))
+    if (typed.module) choose(typed.reflector, typed.module)
+    else choose(value)
   }
 
   const pick = (listed: string) => {
-    setReflector(listed)
-    setInvalid((was) => (was?.field === 'reflector' ? undefined : was))
-    moduleField.current?.focus()
+    setPicked((n) => n + 1)
+    choose(listed)
   }
 
   const restarts = provider.how === 'restart'
@@ -288,7 +395,7 @@ export default function M17Control({ provider }: { provider: Provider }) {
 
   return (
     <form className="m17-control" noValidate onSubmit={submit}>
-      <div className="m17-fields">
+      <div className="m17-fields m17-stack">
         <div className="m17-field m17-reflector">
           <label htmlFor={`${id}-reflector`}>{t('links.m17.find')}</label>
           <input
@@ -326,7 +433,9 @@ export default function M17Control({ provider }: { provider: Provider }) {
               // name is said (WCAG 2.5.3); the tag is shown before the
               // address (`m17-control.css`).
               const address = yours && !yours.replaces ? yours.address : undefined
-              const said = yours && (address ? t('links.m17.yoursAt', { name: r, address }) : t('links.m17.yours', { name: r }))
+              // A URF (#845) says so after its name, as plain text.
+              const urf = !yours && details?.get(r)?.type === 'urf'
+              const said = yours ? (address ? t('links.m17.yoursAt', { name: r, address }) : t('links.m17.yours', { name: r })) : urf ? t('links.m17.urfSaid', { name: r }) : undefined
               return (
                 <li key={r}>
                   <button type="button" className="button link-result" aria-label={said} aria-pressed={r === selected} disabled={busy} onClick={() => pick(r)}>
@@ -348,35 +457,36 @@ export default function M17Control({ provider }: { provider: Provider }) {
                         <span className="link-tag">{t('links.browse.yoursTag')}</span>
                       </>
                     )}
+                    {urf && (
+                      <>
+                        {' '}
+                        <span className="link-tag">{t('links.m17.urfType')}</span>
+                      </>
+                    )}
                   </button>
                 </li>
               )
             })}
           </ul>
         )}
-        <div className="m17-field m17-module">
-          <label htmlFor={`${id}-module`}>{t('links.m17.module')}</label>
-          <input
+        {/* No module control until a reflector is chosen (line 2). */}
+        {selected !== undefined && (
+          <ModuleChoice
             id={`${id}-module`}
-            ref={moduleField}
-            type="text"
-            className="mono"
-            maxLength={1}
-            autoCapitalize="characters"
-            autoComplete="off"
-            spellCheck={false}
-            translate="no"
-            aria-describedby={describe('module')}
-            aria-invalid={invalid?.field === 'module' || undefined}
-            disabled={busy || noList}
+            ref={moduleChoice}
+            reflector={selected}
+            entry={entry}
+            own={chosenOwn}
             value={module}
-            onChange={(e) => {
-              setModule(e.target.value.toUpperCase())
+            onChange={(letter) => {
+              setModule(letter)
+              setTouched(true)
               setInvalid((was) => (was?.field === 'module' ? undefined : was))
             }}
+            disabled={busy || noList}
+            error={invalid?.field === 'module' && invalid.text}
           />
-          {error('module')}
-        </div>
+        )}
       </div>
       {restarts && (
         <p className="detail m17-restarts" id={`${id}-restarts`}>
@@ -427,7 +537,7 @@ export default function M17Control({ provider }: { provider: Provider }) {
         {!late && (
           <button type="submit" ref={linkButton} className={back ? 'button' : 'button primary'} disabled={busy || noList} aria-describedby={describedBy} data-testid="link-m17-link">
             {/* One piece of text, so the button's gap doesn't split the sentence. */}
-            <span>{check.ok ? tRich('links.m17.linkTo', { target: name(check.target) }) : t('links.m17.link')}</span>
+            <span>{ready ? tRich('links.m17.linkTo', { target: name(ready.target) }) : t('links.m17.link')}</span>
           </button>
         )}
         {/* Refused: nothing is linked to unlink. */}
@@ -455,6 +565,7 @@ export default function M17Control({ provider }: { provider: Provider }) {
       </p>
       <HelpDetails testId="link-help-m17">
         <p>{live ? t('links.m17.howLive') : t('links.m17.how')}</p>
+        <p>{t('links.m17.howModules')}</p>
       </HelpDetails>
     </form>
   )

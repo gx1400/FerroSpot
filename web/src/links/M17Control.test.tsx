@@ -1,13 +1,16 @@
 // The M17 panel of the link control (#704, UI criteria lines 4–22): what it
 // shows, what it checks before anything is sent, the requests it sends, the
-// wait for a call on air, and the result from the live stream.
+// wait for a call on air, and the result from the live stream; and its
+// module choice (#844 part B).
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetAuth } from '../auth/session.ts'
 import type { Call, M17GatewayLink, Snapshot } from '../feed.ts'
 import LinkControl from './LinkControl.tsx'
 import { M17_OWN_ENTRIES, M17_SETTLE_MS } from './M17Control.tsx'
-import { resetLinks } from './store.ts'
+import { loadM17List, M17_REFLECTORS_PATH, resetM17List } from './m17List.ts'
+import { refreshLinks, resetLinks } from './store.ts'
+import { resetTargetPrefs } from './targetPrefs.ts'
 
 const conn = vi.hoisted(() => ({ snapshot: undefined as Partial<Snapshot> | undefined }))
 vi.mock('../connection.ts', () => ({
@@ -37,6 +40,16 @@ const linked = (reflector: string, module: string, since = '2026-12-20T19:50:00Z
 const onAir: Call = { mode: 'M17', source: 'rf', from: 'N0CALL', to: 'ALL', started: '2026-12-20T20:00:00Z', state: 'start' }
 
 type Reply = { status?: number; body?: unknown }
+/** The reflector list's entries (`app/targets.rs`); none by default, so
+ * every module is typed, as before the list. */
+let entries: unknown[] = []
+/** The reflector list request fails (offline, or the server refuses it). */
+let listFails = false
+/** The list's `state`: `missing` before the hotspot has downloaded it. */
+let listState = 'ok'
+/** Set to an array to hold reflector list requests: each is answered, with
+ * the list as it is then, when its function is called. */
+let listHeld: (() => void)[] | undefined
 let providers: unknown[] = []
 let posts: Record<string, unknown>[] = []
 let replies: Reply[] = []
@@ -52,6 +65,12 @@ beforeEach(() => {
   resetAuth({ status: 'signed-in', user: { username: 'admin', role: 'admin' }, csrf: 'tok' })
   conn.snapshot = { m17_gateway: linked('M17-DEMO', 'C'), last_heard: [] }
   providers = [provider()]
+  entries = []
+  listFails = false
+  listState = 'ok'
+  listHeld = undefined
+  localStorage.clear()
+  resetTargetPrefs()
   posts = []
   replies = []
   hold = undefined
@@ -60,6 +79,11 @@ beforeEach(() => {
     'fetch',
     vi.fn((path: string, init?: RequestInit) => {
       if (path === '/api/v1/links') return Promise.resolve(json({ providers }))
+      if (path === M17_REFLECTORS_PATH) {
+        if (listFails) return Promise.reject(new TypeError('offline'))
+        const answer = () => json({ state: listState, entries })
+        return listHeld ? new Promise<Response>((resolve) => listHeld!.push(() => resolve(answer()))) : Promise.resolve(answer())
+      }
       posts.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
       if (holding) {
         return new Promise<Response>((resolve, reject) => {
@@ -77,6 +101,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   resetLinks()
+  resetM17List()
   resetAuth()
 })
 
@@ -92,7 +117,7 @@ const feed = (rerender: (ui: React.ReactNode) => void, snapshot: Partial<Snapsho
 }
 
 describe('what the panel shows', () => {
-  it('opens with an empty search, the current module, the restart note and both buttons', async () => {
+  it('opens with an empty search and no module control, the restart note and both buttons', async () => {
     ui()
     const field = await reflector()
     expect(field).toHaveValue('')
@@ -100,9 +125,15 @@ describe('what the panel shows', () => {
     expect(field).toHaveAttribute('translate', 'no')
     expect(field).toHaveAttribute('placeholder', 'Name, like M17-M17')
     expect(screen.getByText('Type to list matching reflectors.')).toHaveAttribute('role', 'status')
+    // No module control until a reflector is chosen (#844 line 2).
+    expect(screen.queryByLabelText('Module (A–Z)')).toBeNull()
+    expect(screen.queryByRole('group', { name: /Module/ })).toBeNull()
+    // Chosen, it starts with the module linked on it now.
+    type(field, 'm17-demo')
     expect(moduleField()).toHaveValue('C')
     expect(moduleField()).toHaveAttribute('maxlength', '1')
     expect(moduleField()).toHaveAttribute('autocapitalize', 'characters')
+    type(field, '')
     const note = screen.getByText('Linking or unlinking restarts m17-gateway, so M17 is off the air for a few seconds.')
     for (const name of ['Link', 'Unlink']) {
       expect(screen.getByRole('button', { name })).toHaveAccessibleDescription(note.textContent!)
@@ -115,13 +146,14 @@ describe('what the panel shows', () => {
     expect(progress()).toBeEmptyDOMElement()
     expect(screen.getByTestId('link-help-m17')).not.toHaveAttribute('open')
     expect(screen.getByTestId('link-help-m17')).toHaveTextContent('The hotspot links to one reflector module at a time')
+    expect(screen.getByTestId('link-help-m17')).toHaveTextContent('Each reflector lists its modules; pick one. If a reflector lists none, type the letter.')
   })
 
   it('leaves the module empty with no link in the config, and offers no Unlink', async () => {
     providers = [provider({}, { current: { reflector: null, module: null } })]
     conn.snapshot = { last_heard: [] }
     ui()
-    await reflector()
+    type(await reflector(), 'm17-demo')
     expect(moduleField()).toHaveValue('')
     expect(screen.queryByRole('button', { name: 'Unlink' })).toBeNull()
   })
@@ -154,7 +186,7 @@ describe('what the panel shows', () => {
     providers = [provider({}, { reflectors: [] })]
     ui()
     expect(await reflector()).toBeDisabled()
-    expect(moduleField()).toBeDisabled()
+    expect(screen.queryByLabelText('Module (A–Z)')).toBeNull()
     expect(screen.getByText("The hotspot hasn't downloaded the M17 reflector list yet. It usually arrives within a few minutes.")).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Link' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Unlink' })).toBeEnabled()
@@ -196,7 +228,9 @@ describe('choosing a target', () => {
     expect(screen.getByText('No reflector matches. Check the spelling.')).toBeInTheDocument()
     type(field, 'm17-usa')
     expect(screen.getByRole('button', { name: 'M17-USA' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByTestId('link-m17-link')).toHaveAccessibleName('Link to M17-USA C')
+    // Not linked there and never linked there: no module yet (#844 line 11).
+    expect(moduleField()).toHaveValue('')
+    expect(screen.getByTestId('link-m17-link')).toHaveAccessibleName('Link')
     type(field, 'm17-xor d')
     expect(field).toHaveValue('M17-XOR')
     expect(moduleField()).toHaveValue('D')
@@ -747,5 +781,438 @@ describe('live link control (#819)', () => {
       await vi.advanceTimersByTimeAsync(M17_SETTLE_MS + 10)
     })
     expect(progress()).toHaveTextContent(/hasn't reported a new link yet/)
+  })
+})
+
+describe('the module choice (#844 part B)', () => {
+  const NINE = [...'ABCDEFGHT'].map((l) => [l, ''])
+  /** The list's entries: `[name, title, country, description, modules, encrypted, type]`. */
+  const withList = (current: { reflector: string | null; module: string | null } = { reflector: 'M17-DEMO', module: 'C' }) => {
+    providers = [provider({}, { reflectors: ['M17-BYG', 'M17-DEMO', 'M17-ENC', 'M17-M17', 'M17-SEC', 'M17-YOU', 'URF018'], own: [{ name: 'M17-YOU', address: 'm17.example.org', replaces: false }], current })]
+    entries = [
+      ['M17-BYG', '', '', '', [['A', '']], '', 'm17'],
+      ['M17-DEMO', '', '', '', [], '', 'm17'],
+      ['M17-ENC', '', '', '', [], 'AB', 'm17'],
+      ['M17-M17', '', '', '', NINE, '', 'm17'],
+      ['M17-SEC', '', '', '', [['C', 'Tri-State'], ['K', 'Kansas']], 'E', 'm17'],
+      ['URF018', '', '', '', [['A', 'All modes'], ['D', '']], '', 'urf'],
+    ]
+  }
+  /** The panel with the list loaded. */
+  const open = async () => {
+    const view = ui()
+    const field = await reflector()
+    await act(() => loadM17List())
+    return { ...view, field }
+  }
+  const pickMatch = (name: string) => fireEvent.click(within(screen.getByRole('list', { name: 'Matching M17 reflectors' })).getByRole('button', { name }))
+  const group = () => screen.getByRole('group', { name: 'Module of M17-SEC' })
+  const linkButton = () => screen.getByTestId('link-m17-link')
+  const remember = (...keys: string[]) => localStorage.setItem('ferrospot.links.m17.recent', JSON.stringify(keys))
+
+  it("types the module when the reflector list can't be loaded", async () => {
+    withList()
+    listFails = true
+    const view = ui()
+    const field = await reflector()
+    await act(() => loadM17List().catch(() => undefined))
+    type(field, 'M17-SEC')
+    // No list, so no segments: the one-letter field, as for an unknown reflector.
+    expect(screen.queryByRole('group', { name: 'Module of M17-SEC' })).toBeNull()
+    expect(moduleField()).toBeInTheDocument()
+    view.unmount()
+  })
+
+  describe('a list that arrives late or changes (review of #967)', () => {
+    /** Answer every held list request, newest first, and let the panel take them. */
+    const answerAll = async () => {
+      await act(async () => {
+        for (const answer of [...listHeld!].reverse()) answer()
+        await loadM17List()
+      })
+    }
+    const secOnly = (modules: unknown[]) => {
+      entries = entries.map((e) => ((e as unknown[])[0] === 'M17-SEC' ? ['M17-SEC', '', '', '', modules, 'E', 'm17'] : e))
+    }
+
+    it('asks for the list again when the reflector names arrive, and offers its modules without a remount', async () => {
+      withList()
+      const later = { providers, entries }
+      providers = [provider({}, { reflectors: [] })]
+      entries = []
+      listState = 'missing'
+      ui()
+      const field = await reflector()
+      await act(() => loadM17List())
+      expect(field).toBeDisabled()
+      // The hotspot downloads it: the next answer about the targets has the names.
+      ;({ providers, entries } = later)
+      listState = 'ok'
+      await act(() => refreshLinks())
+      await act(() => loadM17List())
+      expect(field).toBeEnabled()
+      type(field, 'M17-BYG')
+      expect(within(screen.getByRole('group', { name: 'Module of M17-BYG' })).getByRole('radio')).toBeChecked()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-BYG A')
+      // An only-encrypted reflector is refused again (line 8).
+      type(field, 'M17-ENC')
+      expect(screen.getByText(/lists only encrypted modules/)).toBeInTheDocument()
+    })
+
+    it('follows the modules the list gives between two answers about the targets, with the same names', async () => {
+      withList()
+      const { field } = await open()
+      type(field, 'M17-SEC')
+      expect(within(group()).getAllByRole('radio')).toHaveLength(2)
+      // The hourly download: M17-SEC now lists K only.
+      secOnly([['K', 'Kansas']])
+      await act(() => refreshLinks())
+      await act(() => loadM17List())
+      // Nothing picked yet, so it starts again: the only module (line 7).
+      const only = within(group()).getAllByRole('radio')
+      expect(only).toHaveLength(1)
+      expect(only[0]).toBeChecked()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-SEC K')
+      // It gains Q: a typed M17-SEC Q is no longer refused in the page.
+      secOnly([['K', 'Kansas'], ['Q', '']])
+      await act(() => refreshLinks())
+      await act(() => loadM17List())
+      type(field, 'm17-sec q')
+      expect(within(group()).getByRole('radio', { name: 'Q' })).toBeChecked()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-SEC Q')
+    })
+
+    it('keeps a module the user picked when the list changes', async () => {
+      withList()
+      const { field } = await open()
+      type(field, 'M17-SEC')
+      fireEvent.click(within(group()).getByRole('radio', { name: 'C, Tri-State' }))
+      secOnly([['C', 'Tri-State'], ['K', 'Kansas'], ['Q', '']])
+      await act(() => refreshLinks())
+      await act(() => loadM17List())
+      expect(within(group()).getAllByRole('radio')).toHaveLength(3)
+      expect(within(group()).getByRole('radio', { name: 'C, Tri-State' })).toBeChecked()
+    })
+
+    it('keeps the newest answer when an older one comes in after it', async () => {
+      withList()
+      listHeld = []
+      ui()
+      const field = await reflector()
+      await waitFor(() => expect(listHeld).toHaveLength(1))
+      await act(() => refreshLinks())
+      expect(listHeld).toHaveLength(2)
+      // The newer answer lists K only; the older one, coming in last, both.
+      const both = entries
+      secOnly([['K', 'Kansas']])
+      await act(async () => {
+        listHeld![1]!()
+        await loadM17List()
+      })
+      entries = both
+      await act(async () => {
+        listHeld![0]!()
+        await new Promise((r) => setTimeout(r, 0))
+      })
+      type(field, 'M17-SEC')
+      expect(within(group()).getAllByRole('radio')).toHaveLength(1)
+    })
+
+    it('a reflector chosen before the list loaded starts with its module once it has, focus kept in the choice', async () => {
+      withList()
+      listHeld = []
+      ui()
+      const field = await reflector()
+      type(field, 'm17-b')
+      pickMatch('M17-BYG')
+      // No list yet: the field, as for a reflector the list lacks.
+      expect(moduleField()).toHaveFocus()
+      submit()
+      expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent('A module is one letter, A to Z.')
+      await answerAll()
+      const only = within(screen.getByRole('group', { name: 'Module of M17-BYG' })).getAllByRole('radio')
+      expect(only).toHaveLength(1)
+      expect(only[0]).toBeChecked()
+      // The field it was in is gone: focus goes to its place in the choice.
+      expect(only[0]).toHaveFocus()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-BYG A')
+      // The field's error was about the field.
+      expect(screen.queryByTestId('link-error-m17-module')).toBeNull()
+      expect(posts).toEqual([])
+    })
+
+    it('skips a remembered module the loaded list no longer has, with no error, and leaves focus where it was', async () => {
+      withList()
+      remember('M17-SEC B')
+      listHeld = []
+      ui()
+      const field = await reflector()
+      field.focus()
+      type(field, 'M17-SEC')
+      // Before the list, any letter fits the field.
+      expect(moduleField()).toHaveValue('B')
+      await answerAll()
+      expect(within(group()).getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+      expect(screen.queryByTestId('link-error-m17-module')).toBeNull()
+      expect(field).toHaveFocus()
+      submit()
+      expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent('Choose a module.')
+      expect(posts).toEqual([])
+    })
+
+    it('keeps a module typed in the field before the list loaded', async () => {
+      withList()
+      listHeld = []
+      ui()
+      const field = await reflector()
+      type(field, 'm17-s')
+      pickMatch('M17-SEC')
+      type(moduleField(), 'k')
+      await answerAll()
+      expect(within(group()).getByRole('radio', { name: 'K, Kansas' })).toBeChecked()
+    })
+  })
+
+  it('offers two named modules as segments under the matches, none chosen, focus on the first', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'm17-s')
+    pickMatch('M17-SEC')
+    const radios = within(group()).getAllByRole('radio')
+    // Encrypted E isn't offered.
+    expect(radios.map((r) => r.getAttribute('aria-label'))).toEqual(['C, Tri-State', 'K, Kansas'])
+    expect(radios.some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    expect(radios[0]).toHaveFocus()
+    expect(linkButton()).toHaveAccessibleName('Link')
+    // Order: the matches, the choice, then Link.
+    const list = screen.getByRole('list', { name: 'Matching M17 reflectors' })
+    expect(list.compareDocumentPosition(group()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(group().compareDocumentPosition(linkButton()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(radios[1]!)
+    expect(linkButton()).toHaveAccessibleName('Link to M17-SEC K')
+  })
+
+  it('on Link with none chosen says Choose a module. on the group, focuses its first option, and sends nothing (line 22)', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'M17-SEC')
+    submit()
+    expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent('Choose a module.')
+    expect(group()).toHaveAccessibleDescription('Choose a module.')
+    expect(within(group()).getAllByRole('radio')[0]).toHaveFocus()
+    expect(linkButton()).toBeEnabled()
+    expect(posts).toEqual([])
+    // Choosing one clears it.
+    fireEvent.click(within(group()).getByRole('radio', { name: 'K, Kansas' }))
+    expect(screen.queryByTestId('link-error-m17-module')).toBeNull()
+  })
+
+  it("refuses a typed module an M17 reflector doesn't list, with none selected, and sends nothing (line 23)", async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'm17-sec b')
+    expect(within(group()).getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Other module' })).toBeNull()
+    submit()
+    expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent("M17-SEC doesn't list module B. Choose one of its modules.")
+    expect(within(group()).getAllByRole('radio')[0]).toHaveFocus()
+    expect(posts).toEqual([])
+  })
+
+  it('refuses a typed module the list has as encrypted in words of its own, and sends nothing', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'm17-sec e')
+    expect(within(group()).getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    submit()
+    expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent("M17-SEC's module E is encrypted, which the hotspot can't use. Choose one of its modules.")
+    expect(posts).toEqual([])
+  })
+
+  it('says a module is one letter when Link is pressed in an empty Other module field (line 34)', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'URF018')
+    fireEvent.click(screen.getByRole('button', { name: 'Other module' }))
+    submit()
+    expect(screen.getByTestId('link-error-m17-module')).toHaveTextContent('A module is one letter, A to Z.')
+    expect(moduleField()).toHaveAccessibleDescription('A module is one letter, A to Z.')
+    expect(moduleField()).toHaveFocus()
+    expect(posts).toEqual([])
+  })
+
+  describe('which module starts selected (line 11)', () => {
+    it('1. the module typed with the name', async () => {
+      withList({ reflector: 'M17-SEC', module: 'K' })
+      remember('M17-SEC K')
+      const { field } = await open()
+      type(field, 'm17-sec c')
+      expect(within(group()).getByRole('radio', { name: 'C, Tri-State' })).toBeChecked()
+    })
+
+    it('2. the current link, when it is on that reflector; focus goes to Link', async () => {
+      withList({ reflector: 'M17-SEC', module: 'K' })
+      conn.snapshot = { m17_gateway: linked('M17-SEC', 'K'), last_heard: [] }
+      remember('M17-SEC C')
+      const { field } = await open()
+      type(field, 'm17-s')
+      pickMatch('M17-SEC')
+      expect(within(group()).getByRole('radio', { name: 'K, Kansas' })).toBeChecked()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-SEC K')
+      expect(linkButton()).toHaveFocus()
+    })
+
+    it('3. the newest Recent entry for it, skipping a module it no longer lists', async () => {
+      withList()
+      remember('M17-SEC B', 'M17-BYG A', 'M17-SEC C', 'M17-SEC K')
+      const { field } = await open()
+      type(field, 'M17-SEC')
+      expect(within(group()).getByRole('radio', { name: 'C, Tri-State' })).toBeChecked()
+      // No error for the stale B.
+      expect(screen.queryByTestId('link-error-m17-module')).toBeNull()
+    })
+
+    it('4. the only module, as a checked one-option group; focus goes to Link', async () => {
+      withList()
+      const { field } = await open()
+      type(field, 'm17-b')
+      pickMatch('M17-BYG')
+      const only = within(screen.getByRole('group', { name: 'Module of M17-BYG' })).getAllByRole('radio')
+      expect(only).toHaveLength(1)
+      expect(only[0]).toBeChecked()
+      expect(linkButton()).toHaveAccessibleName('Link to M17-BYG A')
+      expect(linkButton()).toHaveFocus()
+    })
+
+    it('5. otherwise none', async () => {
+      withList()
+      remember('M17-BYG A')
+      const { field } = await open()
+      type(field, 'M17-SEC')
+      expect(within(group()).getAllByRole('radio').some((r) => (r as HTMLInputElement).checked)).toBe(false)
+    })
+  })
+
+  it('makes 9 modules a select with Choose a module first, focused after the pick', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'm17-m')
+    pickMatch('M17-M17')
+    const select = screen.getByRole('combobox', { name: 'Module of M17-M17' })
+    expect(select).toHaveFocus()
+    expect(select.querySelector('option')).toHaveTextContent('Choose a module')
+    fireEvent.change(select, { target: { value: 'T' } })
+    expect(linkButton()).toHaveAccessibleName('Link to M17-M17 T')
+  })
+
+  it('says a reflector offers only encrypted modules, and Link refuses with that, sending nothing (line 8)', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'M17-ENC')
+    expect(screen.getByText(/lists only encrypted modules/)).toHaveTextContent("M17-ENC lists only encrypted modules, which the hotspot can't use.")
+    expect(screen.queryByRole('radio')).toBeNull()
+    submit()
+    expect(progress()).toHaveTextContent("M17-ENC lists only encrypted modules, which the hotspot can't use.")
+    expect(progress()).toHaveAttribute('data-phase', 'failed')
+    expect(posts).toEqual([])
+  })
+
+  it('gives one listing none the field, focused after the pick, with the warning for a typed module', async () => {
+    withList({ reflector: null, module: null })
+    conn.snapshot = { last_heard: [] }
+    const { field } = await open()
+    type(field, 'm17-d')
+    pickMatch('M17-DEMO')
+    expect(moduleField()).toHaveFocus()
+    expect(screen.queryByTestId('link-warning-m17-module')).toBeNull()
+    type(moduleField(), 'c')
+    expect(screen.getByTestId('link-warning-m17-module')).toHaveTextContent("M17-DEMO doesn't list module C.")
+    submit()
+    await waitFor(() => expect(posts).toEqual([{ action: 'link', target: 'M17-DEMO C' }]))
+  })
+
+  it('gives your own entries the field, with no warning', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'm17-you')
+    type(moduleField(), 'q')
+    expect(screen.queryByTestId('link-warning-m17-module')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'About URF, multi-mode' })).toBeNull()
+  })
+
+  it('labels a URF in the matches and offers Other module, whose unlisted module is sent with the warning', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'urf')
+    const match = screen.getByRole('button', { name: 'URF018, URF, multi-mode' })
+    expect(match.querySelector('.link-tag')).toHaveTextContent('URF, multi-mode')
+    // An M17 reflector carries no such label.
+    type(field, 'm17-sec')
+    expect(screen.getByRole('button', { name: 'M17-SEC' }).querySelector('.link-tag')).toBeNull()
+    type(field, 'urf')
+    pickMatch('URF018, URF, multi-mode')
+    expect(screen.getByRole('button', { name: 'About URF, multi-mode' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Other module' }))
+    expect(moduleField()).toHaveFocus()
+    type(moduleField(), 'q')
+    expect(screen.getByTestId('link-warning-m17-module')).toHaveTextContent("URF018 doesn't list module Q. If it doesn't have one, the link fails and M17 stays unlinked.")
+    expect(linkButton()).toHaveAccessibleName('Link to URF018 Q')
+    submit()
+    await waitFor(() => expect(posts).toEqual([{ action: 'link', target: 'URF018 Q' }]))
+  })
+
+  it('keeps the tab order: search, matches, the group, Other module, Link, Unlink, How this works (line 28)', async () => {
+    withList()
+    const { field } = await open()
+    type(field, 'urf018')
+    const order = [
+      field,
+      screen.getByRole('button', { name: 'URF018, URF, multi-mode' }),
+      ...screen.getAllByRole('radio'),
+      screen.getByRole('button', { name: 'Other module' }),
+      linkButton(),
+      screen.getByRole('button', { name: 'Unlink' }),
+      screen.getByTestId('link-help-m17'),
+    ]
+    for (let i = 1; i < order.length; i++) expect(order[i - 1]!.compareDocumentPosition(order[i]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // One tab stop: the radios share a name, so arrows move within them.
+    expect(new Set(screen.getAllByRole('radio').map((r) => r.getAttribute('name'))).size).toBe(1)
+  })
+
+  it('disables the choice while busy', async () => {
+    withList()
+    holding = true
+    const { field } = await open()
+    type(field, 'm17-sec k')
+    submit()
+    await waitFor(() => expect(hold).toBeDefined())
+    for (const r of within(group()).getAllByRole('radio')) expect(r).toBeDisabled()
+  })
+
+  it('records reflector and module in Recent only once the stream confirms the link (line 12)', async () => {
+    withList()
+    const recent = () => JSON.parse(localStorage.getItem('ferrospot.links.m17.recent') ?? '[]') as string[]
+    const { field, rerender } = await open()
+    type(field, 'm17-sec k')
+    submit()
+    await waitFor(() => expect(posts).toEqual([{ action: 'link', target: 'M17-SEC K' }]))
+    await waitFor(() => expect(progress()).toHaveTextContent('Linking to M17-SEC K…'))
+    expect(recent()).toEqual([])
+    // A refusal isn't a link.
+    feed(rerender, { m17_gateway: { ...linked('M17-SEC', 'K', '2026-12-20T20:01:00Z'), action: 'failed', reason: 'rejected' }, last_heard: [] })
+    expect(progress()).toHaveAttribute('data-phase', 'failed')
+    expect(recent()).toEqual([])
+    submit()
+    await waitFor(() => expect(posts).toHaveLength(2))
+    await waitFor(() => expect(progress()).toHaveTextContent('Linking to M17-SEC K…'))
+    feed(rerender, { m17_gateway: linked('M17-SEC', 'K', '2026-12-20T20:02:00Z'), last_heard: [] })
+    expect(progress()).toHaveTextContent('Linked to M17-SEC K.')
+    await waitFor(() => expect(recent()).toEqual(['M17-SEC K']))
+    // Unlinking adds nothing.
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+    await waitFor(() => expect(posts).toHaveLength(3))
+    feed(rerender, { last_heard: [] })
+    expect(progress()).toHaveTextContent('Unlinked.')
+    expect(recent()).toEqual(['M17-SEC K'])
   })
 })

@@ -51,9 +51,10 @@
     background: HighlightText;
   }
 
-  /* The chosen card size (#811): its inset border is a shadow, which forced
+  /* The chosen card size (#811) and M17 module (#844): its inset border is a shadow, which forced
    * colours drop; a Highlight border instead, with the check in text. */
-  .size-segment:has(:checked) {
+  .size-segment:has(:checked),
+  .module-segment:has(:checked) {
     border: 0.125rem solid Highlight;
   }
 

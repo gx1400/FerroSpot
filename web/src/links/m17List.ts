@@ -96,7 +96,8 @@ export function loadM17List(force = false): Promise<M17List> {
   return cached
 }
 
-/** Forget the cached list (tests, sign-out). */
+/** Forget the cached list (tests). The list is the same for everyone
+ * signed in, so a sign-out keeps it. */
 export function resetM17List(): void {
   cached = undefined
 }

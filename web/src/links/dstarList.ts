@@ -75,7 +75,8 @@ export function loadDstarList(force = false): Promise<DstarList> {
   return cached
 }
 
-/** Forget the cached list (tests, sign-out). */
+/** Forget the cached list (tests). The list is the same for everyone
+ * signed in, so a sign-out keeps it. */
 export function resetDstarList(): void {
   cached = undefined
 }

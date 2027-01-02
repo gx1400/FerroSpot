@@ -1926,15 +1926,32 @@ the radio).
   *Find an M17 reflector* (a search over the hotspot's `M17Hosts.txt` names)
   with its count line; at most 8 matches, which only **choose** (the chosen
   one is pressed and carries a check mark, its name fills the field and
-  focus goes to Module; an exact name typed in any case is chosen too, and
-  `M17-XOR C` typed in the field fills both); *Module (A–Z)*, one letter,
-  filled with the configured module, beside the search field from 30rem and
-  under the matches below that; one line, *Linking or unlinking restarts
+  focus goes to the module choice; an exact name typed in any case is chosen
+  too, and `M17-XOR C` typed in the field fills both); the module choice,
+  on its own row and only once a reflector is chosen (below); one line, *Linking or unlinking restarts
   m17-gateway, so M17 is off the air for a few seconds.*, which both buttons
   are described by and which shows only while the provider's `how` is
   `restart`; *Link*, reading *Link to M17-XOR A* once both parts are valid,
   and *Unlink* while the config has a reflector (so a failed link can be
   dropped); then *How this works*. Enter in either field is Link.
+  - **Module choice (#844, `links/ModuleChoice.tsx`):** the modules the
+    reflector list offers, never encrypted ones: one to eight as wrapping
+    segments (native radios, *Module of M17-SEC*, **C** Tri-State), nine or
+    more as a native select starting *Choose a module*, a single one
+    checked already. It starts on the module typed with the name, else the
+    current link's on that reflector, else the newest *Recent* entry for it
+    (a module no longer listed is skipped), else the only one. Recent
+    records reflector and module once the stream confirms a link. Focus
+    after a pick goes to what is left to choose, or Link. Where the list
+    names none, and for your own entries, it is the one-letter *Module
+    (A–Z)* field. A URF says *URF, multi-mode* after its name, gets an (i)
+    and *Other module*, which swaps in the field (Esc on it empty, or a
+    listed letter, brings the choice back). An unlisted letter typed for a
+    downloaded reflector shows the amber warning *… doesn't list module Q.
+    If it doesn't have one, the link fails …*. Link with none chosen says
+    *Choose a module.* with focus on the first option; an unlisted module
+    on an M17 reflector, or one listing only encrypted modules, is refused
+    the same way. Nothing is sent. Screenshots: `networks-m17-modules-*`.
   - **Checked before anything is sent:** a mistake stays on its field
     (`aria-invalid`, the message tied to it, focus moved there) and Link
     stays enabled: *Type a reflector's name, then pick it from the matches.*,
@@ -1999,7 +2016,7 @@ the radio).
     After your own Link press the sentence is only read out in the progress
     line, and focus goes to Relink (or Link). Screenshots:
     `networks-m17-refused-desktop-light`, `networks-m17-unlisted-module-desktop-light`.
-  - **No reflector list yet:** both fields and Link are disabled under *The
+  - **No reflector list yet:** the search and Link are disabled under *The
     hotspot hasn't downloaded the M17 reflector list yet. It usually arrives
     within a few minutes.*; Unlink still works. **A viewer** sees the row
     and *Sign in to change links.* only.

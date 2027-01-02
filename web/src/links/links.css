@@ -58,7 +58,12 @@
 /* A text tag on a match (*Yours*, #740), in the look of the browse view's
  * *Recent* tag (`browse-grid.css`). */
 .link-tag {
-  flex: none;
+  /* Shrinks and wraps inside a narrow match row (320 px at 200 %, WCAG
+   * 1.4.10) instead of running past the card's edge. */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0 var(--space-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-control);

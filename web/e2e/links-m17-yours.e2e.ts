@@ -116,6 +116,11 @@ for (const scheme of ['light', 'dark'] as const) {
     await axeClean(page)
     // One of yours is a listed reflector: nothing warns about it.
     await expect(tile.getByTestId('link-error-m17-reflector')).toHaveCount(0)
+    // Yours: the one-letter field, focused, with no warning (#844).
+    const letter = tile.getByLabel('Module (A–Z)')
+    await expect(letter).toBeFocused()
+    await letter.fill('c')
+    await expect(tile.getByTestId('link-warning-m17-module')).toHaveCount(0)
     await expect(tile.getByRole('button', { name: 'Link to M17-SEC C' })).toBeEnabled()
   })
 }

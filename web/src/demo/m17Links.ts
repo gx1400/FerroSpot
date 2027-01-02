@@ -29,7 +29,7 @@ export const DEMO_M17_POLL_MS = 250
 export const DEMO_M17_HOLD_MS = 60_000
 
 /** The demo's `M17Hosts.txt`. Nothing is ever sent to a reflector. */
-export const DEMO_M17_REFLECTORS: readonly string[] = [M17_REFLECTOR, 'M17-M17', 'M17-XOR', 'M17-USA', 'M17-EUR']
+export const DEMO_M17_REFLECTORS: readonly string[] = [M17_REFLECTOR, 'M17-M17', 'M17-XOR', 'M17-USA', 'M17-EUR', 'M17-ENC', 'URF018']
 
 /** What the demo's `reflectors.json` says about each of those reflectors
  * (#844): `[listed name, country, modules with their names, encrypted
@@ -39,7 +39,9 @@ export const DEMO_M17_REFLECTORS: readonly string[] = [M17_REFLECTOR, 'M17-M17',
  * - `M17-M17` lists nine, more than fit as segments;
  * - `M17-XOR` lists two, both named;
  * - `M17-USA` lists one;
- * - `M17-EUR` lists two without names, and an encrypted one besides.
+ * - `M17-EUR` lists two without names, and an encrypted one besides;
+ * - `M17-ENC` lists only encrypted ones, which the hotspot can't use;
+ * - `URF018` is a URF, whose short list may be incomplete (*Other module*).
  * Illustrative, like the rest of the demo. */
 const DEMO_M17_DETAILS: Readonly<Record<string, readonly [string, string, readonly (readonly [string, string])[], string]>> = {
   [M17_REFLECTOR]: ['FerroSpot demo', 'US', [], ''],
@@ -77,6 +79,16 @@ const DEMO_M17_DETAILS: Readonly<Record<string, readonly [string, string, readon
       ['C', ''],
     ],
     'E',
+  ],
+  'M17-ENC': ['Encrypted net', 'NL', [], 'AB'],
+  'URF018': [
+    'URF018 multimode',
+    'US',
+    [
+      ['A', 'All modes'],
+      ['D', 'D-Star bridge'],
+    ],
+    '',
   ],
 }
 

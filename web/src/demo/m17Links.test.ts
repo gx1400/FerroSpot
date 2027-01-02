@@ -97,7 +97,7 @@ describe('demo M17 link control', () => {
     own(['# the club', 'URF999 urf.example.org 17000', '', 'M17-XOR 192.0.2.5 17010', 'M17-SEC m17.example.org 17000'])
     const listed = await targets()
     // The downloaded order stays; one only you have goes where its name sorts.
-    expect(listed.reflectors).toEqual(['M17-DEMO', 'M17-M17', 'M17-SEC', 'M17-XOR', 'M17-USA', 'M17-EUR', 'URF999'])
+    expect(listed.reflectors).toEqual(['M17-DEMO', 'M17-M17', 'M17-SEC', 'M17-XOR', 'M17-USA', 'M17-EUR', 'M17-ENC', 'URF018', 'URF999'])
     expect(listed.own).toEqual([
       { name: 'M17-SEC', address: 'm17.example.org', replaces: false },
       { name: 'M17-XOR', address: '192.0.2.5', replaces: true },
@@ -284,7 +284,13 @@ describe('the demo M17 reflector list (#844)', () => {
     ])
     expect(letters('M17-USA')).toBe('A')
     expect(by['M17-EUR']).toMatchObject({ modules: [{ name: '' }, { name: '' }], encrypted: ['E'] })
-    expect(decoded.reflectors.every((r) => r.type === 'm17')).toBe(true)
+    // Only encrypted modules: nothing the hotspot can use.
+    expect(by['M17-ENC']).toMatchObject({ modules: [], encrypted: ['A', 'B'] })
+    // A URF, with a short list for *Other module*; the rest are M17 only.
+    expect(by.URF018).toMatchObject({ type: 'urf', modules: [{ letter: 'A' }, { letter: 'D' }] })
+    expect(decoded.reflectors.filter((r) => r.type === 'urf').map((r) => r.name)).toEqual(['URF018'])
+    // In the demo's host list too, so the URF links (here, with a module its list lacks).
+    expect(post('m17', { action: 'link', target: 'URF018 Q' }).status).toBe(200)
   })
 
   it('has no list before it downloads, none on the MMDVM hotspot, and none signed out', async () => {
